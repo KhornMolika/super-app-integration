@@ -104,6 +104,12 @@ export const miniappsApi = {
     return unwrapItem<MiniApp>(res);
   },
 
+  /** Listing info only (Edit info page): live on save, no review. Other fields are refused. */
+  updateInfo: async (id: string, data: Record<string, unknown>): Promise<MiniApp> => {
+    const res = await apiClient<any>(`/api/mini-apps/${id}/info`, { method: 'PATCH', body: data });
+    return unwrapItem<MiniApp>(res);
+  },
+
   /** `confirm` (the App ID) is required to permanently delete an archived app. */
   delete: (id: string, confirm?: string) =>
     apiClient<MiniAppDeleteResult>(`/api/mini-apps/${id}`, {

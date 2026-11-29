@@ -319,7 +319,7 @@ const getMiniAppNavGroups = (miniAppId: string): NavGroupWithTab[] => [
         ),
       },
       {
-        name: 'Package & Integration',
+        name: 'Environment',
         href: `/miniapps/${miniAppId}?tab=integration`,
         tabKey: 'integration',
         icon: (

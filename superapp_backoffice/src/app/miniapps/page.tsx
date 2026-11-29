@@ -521,10 +521,16 @@ function MiniAppsContent() {
             ),
         },
         {
-          label: 'Edit Configuration',
-          href: `/miniapps/${app.id}?edit=true`,
+          label: 'Edit info',
+          href: `/miniapps/${app.id}/edit`,
           icon: <Pencil className="w-4 h-4 text-slate-400" />,
           divider: true,
+          hidden: !canUpdate,
+        },
+        {
+          label: 'Update environment',
+          href: `/miniapps/${app.id}/environment`,
+          icon: <Pencil className="w-4 h-4 text-slate-400" />,
           hidden: !canUpdate,
         },
         {

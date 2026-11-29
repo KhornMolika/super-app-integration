@@ -69,6 +69,7 @@ import {
   sameHomeWidget,
 } from '../home-widget';
 import { persistAppVersions } from '../versions/miniapp-versions.service';
+import { nonInfoKeys } from '../miniapp-field-registry';
 
 /**
  * Fields that are not mini_apps columns (they live on the version rows, or
@@ -555,6 +556,222 @@ export class MiniappMutationHelper {
     return savedApp;
   }
 
+  /**
+   * Applies listing info (miniapp-field-registry INFO_FIELDS) to the app
+   * directly: no new version, no scan, no review. Used by PATCH /:id/info and
+   * by the fast-track of PATCH /:id when nothing else changed.
+   */
+  private async applyInfoFields(
+    existing: MiniApp,
+    d: any,
+    actorId?: string,
+    logActivityFn?: (
+      miniAppId: string,
+      actorId: string,
+      actionType: string,
+      title: string,
+      description: string,
+      auditAction: string,
+      oldVal?: any,
+      newVal?: any,
+    ) => Promise<void>,
+  ): Promise<MiniApp> {
+    if (d.name !== undefined) existing.name = d.name;
+    if (d.tagline !== undefined || d.shortDescription !== undefined) {
+      existing.tagline = d.tagline ?? d.shortDescription;
+    }
+    if (d.description !== undefined || d.fullDescription !== undefined) {
+      existing.description = d.description ?? d.fullDescription;
+    }
+    if (d.logo !== undefined) existing.logo = d.logo;
+    if (
+      d.alertTelegramChatId !== undefined ||
+      d.teamTelegramChatId !== undefined
+    ) {
+      existing.alertTelegramChatId =
+        d.alertTelegramChatId ?? d.teamTelegramChatId;
+    }
+    if (d.supportEmail !== undefined) existing.supportEmail = d.supportEmail;
+    if (d.homeWidget !== undefined) {
+      existing.homeWidget = d.homeWidget;
+    }
+
+    if (
+      d.termsUrl !== undefined ||
+      d.termsDescription !== undefined ||
+      d.privacyPolicyUrl !== undefined ||
+      d.privacyPolicyDescription !== undefined
+    ) {
+      const legalRepo =
+        this.miniappRepository.manager.getRepository(MiniAppLegal);
+      let legal =
+        existing.legal ||
+        (await legalRepo.findOne({ where: { miniAppId: existing.id } }));
+      if (!legal) {
+        legal = legalRepo.create({ miniAppId: existing.id });
+      }
+      if (d.termsUrl !== undefined) legal.termsUrl = d.termsUrl;
+      if (d.termsDescription !== undefined)
+        legal.termsDescription = d.termsDescription;
+      if (d.privacyPolicyUrl !== undefined)
+        legal.privacyPolicyUrl = d.privacyPolicyUrl;
+      if (d.privacyPolicyDescription !== undefined)
+        legal.privacyPolicyDescription = d.privacyPolicyDescription;
+      existing.legal = await legalRepo.save(legal);
+    }
+
+    // Keep pendingRevision branding in sync if one already exists
+    if (existing.pendingRevision) {
+      existing.pendingRevision = {
+        ...existing.pendingRevision,
+        name: existing.name,
+        tagline: existing.tagline,
+        shortDescription: existing.tagline,
+        description: existing.description,
+        fullDescription: existing.description,
+        logo: existing.logo,
+        termsUrl: existing.legal?.termsUrl || d.termsUrl,
+        termsDescription:
+          existing.legal?.termsDescription || d.termsDescription,
+        privacyPolicyUrl:
+          existing.legal?.privacyPolicyUrl || d.privacyPolicyUrl,
+        privacyPolicyDescription:
+          existing.legal?.privacyPolicyDescription ||
+          d.privacyPolicyDescription,
+        supportEmail: existing.supportEmail,
+        alertTelegramChatId: existing.alertTelegramChatId,
+        teamTelegramChatId: existing.alertTelegramChatId,
+        ...(d.homeWidget !== undefined ? { homeWidget: d.homeWidget } : {}),
+      };
+    }
+
+    await this.miniappRepository.save(existing);
+    await persistAppVersions(this.miniappRepository, existing);
+    const updated = await this.miniappRepository.findOne({
+      where: { id: existing.id },
+      relations: { issues: true, collaborators: true, legal: true },
+    });
+    if (logActivityFn) {
+      await logActivityFn(
+        existing.id,
+        actorId || 'system',
+        'UPDATE',
+        `General Information Updated for ${existing.name}`,
+        'Metadata updated directly (fast-tracked without SA review or security scan)',
+        'UPDATE_MINI_APP_METADATA',
+        existing,
+        updated,
+      );
+    }
+    const result: any = updated || existing;
+    // The Back Office shows "updated live" for this (it never got the flag)
+    result.isFastTrack = true;
+    return result;
+  }
+
+  /**
+   * PATCH /:id/info: listing info only. Any other key is refused, so a change
+   * that needs review can never go live through here.
+   */
+  async updateInfo(
+    existing: MiniApp,
+    body: Record<string, any>,
+    actorId?: string,
+    logActivityFn?: (
+      miniAppId: string,
+      actorId: string,
+      actionType: string,
+      title: string,
+      description: string,
+      auditAction: string,
+      oldVal?: any,
+      newVal?: any,
+    ) => Promise<void>,
+  ): Promise<MiniApp> {
+    const extra = nonInfoKeys(body);
+    if (extra.length) {
+      throw new BadRequestException(
+        `These fields can't be changed here: ${extra.join(', ')}. Use Update environment, which starts a new version.`,
+      );
+    }
+    const appStatus = String((existing as any).appStatus || '').toUpperCase();
+    if (existing.lifecycleStatus === 'ARCHIVED' || appStatus === 'ARCHIVED') {
+      throw new BadRequestException(
+        'This mini app is archived. A Super Admin must restore it before it can be edited.',
+      );
+    }
+    if (
+      appStatus === 'SUSPENDED' ||
+      existing.availabilityStatus === 'SUSPENDED'
+    ) {
+      throw new BadRequestException(
+        'This mini app is suspended. Resume it before editing it.',
+      );
+    }
+    const d: any = { ...body };
+    if (d.shortDescription !== undefined && d.tagline === undefined)
+      d.tagline = d.shortDescription;
+    if (d.fullDescription !== undefined && d.description === undefined)
+      d.description = d.fullDescription;
+    if (d.iconUrl !== undefined && d.logo === undefined) d.logo = d.iconUrl;
+    if (typeof d.name === 'string') {
+      d.name = d.name.trim();
+      if (!d.name) throw new BadRequestException("The name can't be empty.");
+    }
+    await this.storeInlineLogo(existing, d);
+    return this.applyInfoFields(existing, d, actorId, logActivityFn);
+  }
+
+  /** A logo sent as image data is stored in MinIO; the app keeps its URL. */
+  private async storeInlineLogo(existing: MiniApp, data: any): Promise<void> {
+    const isBase64Logo =
+      data.logo &&
+      (data.logo.startsWith('data:') ||
+        (data.logo.length > 500 && !data.logo.startsWith('http')));
+    if (!isBase64Logo) return;
+    try {
+      const rawTargetId = String(data.appId || existing.appId || existing.id);
+      const targetId = rawTargetId
+        .replace(/:\/\/.*/, '')
+        .replace(/[^a-zA-Z0-9_.-]/g, '_');
+      data.logo = await this.storageService.uploadBase64(
+        data.logo,
+        `miniapps/${targetId}/logos/logo.png`,
+      );
+    } catch (err: any) {
+      this.logger.error(`Failed to store logo in MinIO: ${err.message}`);
+    }
+  }
+
+  /**
+   * App ID and slug are generated from the name at registration, then fixed:
+   * phones, stored builds and links point to them. Renaming the app keeps
+   * them. A draft that was never released may still adjust them.
+   */
+  private assertIdentityUnchanged(existing: MiniApp, data: any): void {
+    const unreleasedDraft =
+      String(existing.lifecycleStatus) === 'DRAFT' &&
+      !isMiniAppLive(existing) &&
+      !(existing as any).liveVersionId;
+    for (const [key, label] of [
+      ['appId', 'App ID'],
+      ['slug', 'URL slug'],
+    ] as const) {
+      const raw = data[key];
+      const next = typeof raw === 'string' ? raw.trim() : raw;
+      if (next === undefined || next === null || next === '') {
+        delete data[key];
+        continue;
+      }
+      const current = (existing as any)[key];
+      if (!current || next === current) continue;
+      if (unreleasedDraft) continue;
+      throw new BadRequestException(
+        `The ${label} can't be changed after registration (it stays ${current}). Renaming the app keeps it.`,
+      );
+    }
+  }
+
   async update(
     existing: MiniApp,
     data: any,
@@ -584,6 +801,7 @@ export class MiniappMutationHelper {
         delete data[key];
       }
     }
+    this.assertIdentityUnchanged(existing, data);
     const effectiveMethod = data.integrationMethod ?? existing.integrationMethod;
     const effectiveConfig =
       data.integrationConfig ??
@@ -622,7 +840,13 @@ export class MiniappMutationHelper {
       data.logo = data.iconUrl;
       existing.logo = data.iconUrl;
     }
-    if (data.targetAudience !== undefined) {
+    // Audience decides who can open the app: on a live app it changes with
+    // the next version (staged in pendingRevision below), not on save.
+    const liveForAudience =
+      isMiniAppLive(existing) ||
+      (existing as any).status === 'ACTIVE' ||
+      existing.availabilityStatus === MiniAppAvailabilityStatus.SUSPENDED;
+    if (data.targetAudience !== undefined && !liveForAudience) {
       existing.targetAudience = data.targetAudience;
     }
     if (
@@ -676,22 +900,7 @@ export class MiniappMutationHelper {
     }
 
     // Automatically upload base64 image data to MinIO object storage on submission
-    const isBase64Logo =
-      data.logo &&
-      (data.logo.startsWith('data:') ||
-        (data.logo.length > 500 && !data.logo.startsWith('http')));
-    if (isBase64Logo) {
-      try {
-        const rawTargetId = String(data.appId || existing.appId || existing.id);
-        const targetId = rawTargetId.replace(/:\/\/.*/, '').replace(/[^a-zA-Z0-9_.-]/g, '_');
-        data.logo = await this.storageService.uploadBase64(
-          data.logo,
-          `miniapps/${targetId}/logos/logo.png`,
-        );
-      } catch (err: any) {
-        this.logger.error(`Failed to store logo in MinIO: ${err.message}`);
-      }
-    }
+    await this.storeInlineLogo(existing, data);
 
     if (isLive) {
       const hasSecurityImpact = VersionDiffHelper.hasSecurityChanges(
@@ -700,103 +909,8 @@ export class MiniappMutationHelper {
       );
 
       if (!hasSecurityImpact) {
-        // SMART FAST-TRACK: Only General Metadata / Contact / Legal info modified
-        const d = data;
-        if (d.name !== undefined) existing.name = d.name;
-        if (d.slug !== undefined) existing.slug = d.slug;
-        if (d.tagline !== undefined || d.shortDescription !== undefined) {
-          existing.tagline = d.tagline ?? d.shortDescription;
-        }
-        if (d.description !== undefined || d.fullDescription !== undefined) {
-          existing.description = d.description ?? d.fullDescription;
-        }
-        if (d.logo !== undefined) existing.logo = d.logo;
-        if (
-          d.alertTelegramChatId !== undefined ||
-          d.teamTelegramChatId !== undefined
-        ) {
-          existing.alertTelegramChatId =
-            d.alertTelegramChatId ?? d.teamTelegramChatId;
-        }
-        if (d.supportEmail !== undefined)
-          existing.supportEmail = d.supportEmail;
-        if (d.homeWidget !== undefined) {
-          existing.homeWidget = d.homeWidget;
-        }
-        if (d.targetAudience !== undefined) {
-          existing.targetAudience = d.targetAudience;
-        }
-
-        if (
-          d.termsUrl !== undefined ||
-          d.termsDescription !== undefined ||
-          d.privacyPolicyUrl !== undefined ||
-          d.privacyPolicyDescription !== undefined
-        ) {
-          const legalRepo =
-            this.miniappRepository.manager.getRepository(MiniAppLegal);
-          let legal =
-            existing.legal ||
-            (await legalRepo.findOne({ where: { miniAppId: existing.id } }));
-          if (!legal) {
-            legal = legalRepo.create({ miniAppId: existing.id });
-          }
-          if (d.termsUrl !== undefined) legal.termsUrl = d.termsUrl;
-          if (d.termsDescription !== undefined)
-            legal.termsDescription = d.termsDescription;
-          if (d.privacyPolicyUrl !== undefined)
-            legal.privacyPolicyUrl = d.privacyPolicyUrl;
-          if (d.privacyPolicyDescription !== undefined)
-            legal.privacyPolicyDescription = d.privacyPolicyDescription;
-          existing.legal = await legalRepo.save(legal);
-        }
-
-        // Keep pendingRevision branding in sync if one already exists
-        if (existing.pendingRevision) {
-          existing.pendingRevision = {
-            ...existing.pendingRevision,
-            name: existing.name,
-            tagline: existing.tagline,
-            shortDescription: existing.tagline,
-            description: existing.description,
-            fullDescription: existing.description,
-            logo: existing.logo,
-            termsUrl: existing.legal?.termsUrl || d.termsUrl,
-            termsDescription:
-              existing.legal?.termsDescription || d.termsDescription,
-            privacyPolicyUrl:
-              existing.legal?.privacyPolicyUrl || d.privacyPolicyUrl,
-            privacyPolicyDescription:
-              existing.legal?.privacyPolicyDescription ||
-              d.privacyPolicyDescription,
-            supportEmail: existing.supportEmail,
-            alertTelegramChatId: existing.alertTelegramChatId,
-            teamTelegramChatId: existing.alertTelegramChatId,
-            ...(data.homeWidget !== undefined
-              ? { homeWidget: data.homeWidget }
-              : {}),
-          };
-        }
-
-        await this.miniappRepository.save(existing);
-        await persistAppVersions(this.miniappRepository, existing);
-        const updated = await this.miniappRepository.findOne({
-          where: { id: existing.id },
-          relations: { issues: true, collaborators: true, legal: true },
-        });
-        if (logActivityFn) {
-          await logActivityFn(
-            existing.id,
-            actorId || 'system',
-            'UPDATE',
-            `General Information Updated for ${existing.name}`,
-            'Metadata updated directly (fast-tracked without SA review or security scan)',
-            'UPDATE_MINI_APP_METADATA',
-            existing,
-            updated,
-          );
-        }
-        return updated || existing;
+        // SMART FAST-TRACK: only listing info changed (miniapp-field-registry)
+        return this.applyInfoFields(existing, data, actorId, logActivityFn);
       }
 
       // SECURITY GATEWAY: Changes include Permissions, URLs, Allowed Domains, or Packages

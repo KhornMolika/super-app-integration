@@ -1,4 +1,8 @@
 import { homeWidgetLabel, sameHomeWidget } from '../home-widget';
+import {
+  changedConfigKeys,
+  normalizeAudience,
+} from '../miniapp-field-registry';
 export interface VersionDiffResult {
   miniAppId: string;
   appName: string;
@@ -157,65 +161,35 @@ export class VersionDiffHelper {
     }
 
     // 2. Integration method check
-    if (base.integrationMethod !== target.integrationMethod) return true;
+    if (
+      target.integrationMethod !== undefined &&
+      base.integrationMethod !== target.integrationMethod
+    ) {
+      return true;
+    }
 
-    // 3. Integration config check
+    // 3. Audience: who can open the app
+    if (
+      target.targetAudience !== undefined &&
+      normalizeAudience(target.targetAudience) !==
+        normalizeAudience(base.targetAudience)
+    ) {
+      return true;
+    }
+
+    // 4. Integration config: any key the request changes, except the ones the
+    // backend fills in itself. An allowlist on purpose (see
+    // miniapp-field-registry): the old list of "security" keys let store URLs,
+    // every Native SDK field and the Flutter entry point go live unreviewed.
     const baseConfig = base.integrationConfig || {};
     const targetConfig =
       target.integrationConfig ||
       target.integrationConfigWebView ||
       target.integrationConfigFlutter ||
       target.integrationConfigDeepLink ||
+      target.integrationConfigNativeSdk ||
       {};
-
-    const securityConfigKeys = [
-      'productionUrl',
-      'stagingUrl',
-      'urlScheme',
-      'packageName',
-      'versionConstraint',
-      'sourceType',
-      'gitUrl',
-      'repoUrl',
-      'gitBranch',
-      'gitRef',
-      'gitPath',
-      'commitSha',
-      'lockedCommitSha',
-      'packageStoragePath',
-      'version',
-    ] as const;
-    for (const key of securityConfigKeys) {
-      if (
-        targetConfig[key] !== undefined &&
-        baseConfig[key] !== targetConfig[key]
-      ) {
-        return true;
-      }
-    }
-
-    // Allowed domains check
-    const baseDomains: string[] = Array.isArray(baseConfig.allowedDomains)
-      ? baseConfig.allowedDomains
-      : typeof baseConfig.allowedDomains === 'string'
-        ? baseConfig.allowedDomains
-            .split(',')
-            .map((s: string) => s.trim())
-            .filter(Boolean)
-        : [];
-    const targetDomains: string[] = Array.isArray(targetConfig.allowedDomains)
-      ? targetConfig.allowedDomains
-      : typeof targetConfig.allowedDomains === 'string'
-        ? targetConfig.allowedDomains
-            .split(',')
-            .map((s: string) => s.trim())
-            .filter(Boolean)
-        : [];
-
-    if (baseDomains.length !== targetDomains.length) return true;
-    for (const d of targetDomains) {
-      if (!baseDomains.includes(d)) return true;
-    }
+    if (changedConfigKeys(baseConfig, targetConfig).length > 0) return true;
 
     return false;
   }
