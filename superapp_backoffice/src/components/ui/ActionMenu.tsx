@@ -1,7 +1,20 @@
 'use client';
 
-import React, { useState, useRef, useEffect, ReactNode } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect, ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import Link from 'next/link';
+
+/** Where the open menu sits on screen (fixed position, next to its trigger). */
+interface MenuPosition {
+  top?: number;
+  bottom?: number;
+  left?: number;
+  right?: number;
+  upward: boolean;
+}
+
+const MENU_GAP = 4;
+const MENU_MIN_SPACE = 220;
 
 export type ActionMenuItemVariant = 'default' | 'primary' | 'warning' | 'danger';
 
@@ -34,43 +47,54 @@ export function ActionMenu({
   ariaLabel = 'Actions menu',
 }: ActionMenuProps) {
   const [isOpen, setIsOpen] = useState(false);
-  const [openUpward, setOpenUpward] = useState(false);
+  const [position, setPosition] = useState<MenuPosition | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
 
-  // Check available space below to decide if opening upward
-  useEffect(() => {
-    if (isOpen && menuRef.current) {
-      const rect = menuRef.current.getBoundingClientRect();
-      const spaceBelow = window.innerHeight - rect.bottom;
-      if (spaceBelow < 180 && rect.top > 180) {
-        setOpenUpward(true);
-      } else {
-        setOpenUpward(false);
-      }
-    }
-  }, [isOpen]);
+  // The menu is drawn in a layer above the page (a portal), placed next to
+  // its trigger: a table card or any scrolling parent can no longer clip it.
+  // Opens upward when there is not enough room below.
+  useLayoutEffect(() => {
+    if (!isOpen || !menuRef.current) return;
+    const rect = menuRef.current.getBoundingClientRect();
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const upward = spaceBelow < MENU_MIN_SPACE && rect.top > spaceBelow;
+    setPosition({
+      upward,
+      ...(upward
+        ? { bottom: window.innerHeight - rect.top + MENU_GAP }
+        : { top: rect.bottom + MENU_GAP }),
+      ...(align === 'left'
+        ? { left: rect.left }
+        : { right: window.innerWidth - rect.right }),
+    });
+  }, [isOpen, align]);
 
-  // Close dropdown on click outside or when Escape is pressed
+  // Close on click outside, Escape, scroll or resize (the menu would drift)
   useEffect(() => {
+    if (!isOpen) return;
     function handleClickOutside(event: MouseEvent) {
-      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
-        setIsOpen(false);
-      }
+      const target = event.target as Node;
+      if (menuRef.current?.contains(target) || popoverRef.current?.contains(target)) return;
+      setIsOpen(false);
     }
-
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') {
-        setIsOpen(false);
-      }
+      if (event.key === 'Escape') setIsOpen(false);
     }
-
-    if (isOpen) {
-      document.addEventListener('mousedown', handleClickOutside);
-      document.addEventListener('keydown', handleKeyDown);
+    function handleScroll(event: Event) {
+      if (popoverRef.current?.contains(event.target as Node)) return;
+      setIsOpen(false);
     }
+    const close = () => setIsOpen(false);
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('scroll', handleScroll, true);
+    window.addEventListener('resize', close);
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
       document.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('scroll', handleScroll, true);
+      window.removeEventListener('resize', close);
     };
   }, [isOpen]);
 
@@ -113,7 +137,7 @@ export function ActionMenu({
 
   return (
     <div
-      className={`relative inline-block text-left ${isOpen ? 'z-[9999]' : ''} ${className}`}
+      className={`relative inline-block text-left ${className}`}
       ref={menuRef}
       onClick={(e) => e.stopPropagation()}
     >
@@ -139,15 +163,18 @@ export function ActionMenu({
         )}
       </button>
 
-      {/* Popover Menu */}
-      {isOpen && (
+      {/* Popover Menu, in a layer above the page */}
+      {isOpen && position && typeof document !== 'undefined' && createPortal(
         <div
-          className={`absolute ${
-            openUpward
-              ? align === 'left' ? 'left-0 bottom-full mb-1 origin-bottom-left' : 'right-0 bottom-full mb-1 origin-bottom-right'
-              : align === 'left' ? 'left-0 top-full mt-1 origin-top-left' : 'right-0 top-full mt-1 origin-top-right'
-          } min-w-[140px] max-w-xs rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl py-1 z-[9999] animate-in fade-in zoom-in-95 duration-100 ${menuClassName}`}
+          ref={popoverRef}
+          style={{ top: position.top, bottom: position.bottom, left: position.left, right: position.right }}
+          className={`fixed ${
+            position.upward
+              ? align === 'left' ? 'origin-bottom-left' : 'origin-bottom-right'
+              : align === 'left' ? 'origin-top-left' : 'origin-top-right'
+          } min-w-[180px] max-w-xs max-h-[min(420px,calc(100vh-16px))] overflow-y-auto rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xl ring-1 ring-black/5 dark:ring-white/5 py-1 z-[9000] animate-in fade-in zoom-in-95 duration-100 ${menuClassName}`}
           role="menu"
+          onClick={(e) => e.stopPropagation()}
         >
           {visibleItems.map((item, index) => {
             const variantClass = getVariantStyles(item.variant, item.disabled);
@@ -183,7 +210,8 @@ export function ActionMenu({
               </React.Fragment>
             );
           })}
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );

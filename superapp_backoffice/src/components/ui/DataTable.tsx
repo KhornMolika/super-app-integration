@@ -73,6 +73,12 @@ export interface DataTableProps<T> {
   onSortChange?: (sortKey: string, direction: SortDirection) => void;
   manualSorting?: boolean;
   allowSortReset?: boolean;
+  /**
+   * Fit the table to its card: fixed column widths (from each column's
+   * `width`), long text truncates instead of widening the table, and tighter
+   * cell padding. No sideways scrolling.
+   */
+  fit?: boolean;
 }
 
 function getSortValue<T>(item: T, col: DataTableColumn<T>): any {
@@ -200,6 +206,7 @@ export function DataTable<T>({
   onSortChange,
   manualSorting = false,
   allowSortReset = true,
+  fit = false,
 }: DataTableProps<T>) {
   const showToolbar = onSearchChange !== undefined || filters.length > 0 || actions !== undefined;
   const totalCount = totalItemsCount ?? data.length;
@@ -347,8 +354,8 @@ export function DataTable<T>({
         )}
 
         {/* Tablet & Desktop Table View (>= sm: 640px with horizontal scroll) */}
-        <div className={`${renderMobileCard ? 'hidden sm:block ' : ''}overflow-x-auto min-h-[320px]`}>
-          <table className={`w-full text-left border-collapse ${tableClassName}`}>
+        <div className={`${renderMobileCard ? 'hidden sm:block ' : ''}${fit ? '' : 'overflow-x-auto '}min-h-[320px]`}>
+          <table className={`w-full text-left border-collapse ${fit ? 'table-fixed' : ''} ${tableClassName}`}>
             {/* Header */}
             <thead className="bg-slate-50/90 dark:bg-slate-900/90 backdrop-blur-sm border-b border-slate-200/80 dark:border-slate-800 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
               <tr>
@@ -385,7 +392,7 @@ export function DataTable<T>({
                     <th
                       key={col.key}
                       aria-sort={ariaSort}
-                      className={`px-6 py-4 ${col.width ? col.width : ''} ${col.headerClassName || ''}`}
+                      className={`${fit ? 'px-3 py-3.5 first:pl-5 last:pr-4' : 'px-6 py-4'} ${col.width ? col.width : ''} ${col.headerClassName || ''}`}
                     >
                       {isSortable ? (
                         <button
@@ -489,7 +496,7 @@ export function DataTable<T>({
                 Array.from({ length: 5 }).map((_, i) => (
                   <tr key={`skeleton-${i}`} className="animate-pulse">
                     {columns.map((col, cIdx) => (
-                      <td key={`col-${cIdx}`} className={`px-6 py-4 ${col.className || ''}`}>
+                      <td key={`col-${cIdx}`} className={`${fit ? 'px-3 py-3.5 first:pl-5 last:pr-4' : 'px-6 py-4'} ${col.className || ''}`}>
                         <div className="h-4 bg-slate-200 dark:bg-slate-800 rounded w-3/4" />
                       </td>
                     ))}
@@ -539,7 +546,7 @@ export function DataTable<T>({
                       className={`hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition-colors ${onRowClick ? 'cursor-pointer ' : ''}${dynamicRowClass}`}
                     >
                       {columns.map((col) => (
-                        <td key={`${key}-${col.key}`} className={`px-6 py-4 ${col.className || ''}`}>
+                        <td key={`${key}-${col.key}`} className={`${fit ? 'px-3 py-3.5 first:pl-5 last:pr-4 min-w-0 overflow-hidden' : 'px-6 py-4'} ${col.className || ''}`}>
                           {col.cell(item, index)}
                         </td>
                       ))}

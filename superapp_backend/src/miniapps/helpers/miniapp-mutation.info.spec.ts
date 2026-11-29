@@ -74,10 +74,10 @@ function setup() {
 }
 
 describe('Edit info (PATCH /mini-apps/:id/info)', () => {
-  it('applies listing info to a live app directly: no new version, no scan', async () => {
-    const { helper, validationHelper, legalRepo, log } = setup();
-    const app = nova();
-    const res: any = await helper.updateInfo(
+  it('on a live app, stages listing info as a new version: review, no scan', async () => {
+    const { helper, validationHelper, log } = setup();
+    const app = nova({ currentReleaseVersion: '1.2.0' });
+    await helper.updateInfo(
       app,
       {
         name: 'Nova Insurance',
@@ -87,23 +87,59 @@ describe('Edit info (PATCH /mini-apps/:id/info)', () => {
       'owner-1',
       log,
     );
-    expect(app.name).toBe('Nova Insurance');
-    expect(app.tagline).toBe('Nova insurance services for FSA staff');
-    expect(legalRepo.save).toHaveBeenCalledWith(
-      expect.objectContaining({ termsUrl: 'https://nova.kh/terms' }),
+    // Live listing unchanged until a Super Admin publishes the version
+    expect(app.name).toBe('Nova Insurance FSA');
+    expect(app.pendingRevision).toEqual(
+      expect.objectContaining({
+        name: 'Nova Insurance',
+        tagline: 'Nova insurance services for FSA staff',
+        termsUrl: 'https://nova.kh/terms',
+        infoOnly: true,
+        version: '1.2.1',
+        revisionStatus: 'IN_REVIEW',
+        validationStatus: 'PASSED',
+      }),
     );
-    expect(app.pendingRevision).toBeNull();
     expect(validationHelper.validateMiniAppAsync).not.toHaveBeenCalled();
-    expect(res.isFastTrack).toBe(true);
-    expect(log.mock.calls[0].slice(0, 3)).toEqual([
-      'app-nova',
-      'owner-1',
-      'UPDATE',
-    ]);
-    expect(log.mock.calls[0][5]).toBe('UPDATE_MINI_APP_METADATA');
+    expect(log.mock.calls[0][2]).toBe('UPDATE_REVISION');
     // Renaming keeps the App ID and slug
     expect(app.appId).toBe('com.fsa.nova_insurance_fsa');
     expect(app.slug).toBe('nova-insurance-fsa');
+  });
+
+  it('before release (draft, in review, testing), applies listing info directly', async () => {
+    for (const stage of [
+      { status: 'DRAFT', lifecycleStatus: 'DRAFT' },
+      { status: 'IN_REVIEW', lifecycleStatus: 'SUBMITTED' },
+      { status: 'TESTING', lifecycleStatus: 'TESTING' },
+    ]) {
+      const { helper, validationHelper, log } = setup();
+      const app = nova({ ...stage, availabilityStatus: 'TESTING' });
+      const res: any = await helper.updateInfo(app, { name: 'Nova Insurance' }, 'owner-1', log);
+      expect(app.name).toBe('Nova Insurance');
+      expect(app.pendingRevision).toBeNull();
+      expect(res.isFastTrack).toBe(true);
+      expect(validationHelper.validateMiniAppAsync).not.toHaveBeenCalled();
+      expect(log.mock.calls[0][5]).toBe('UPDATE_MINI_APP_METADATA');
+    }
+  });
+
+  it('a second listing edit updates the version in review, not a new one', async () => {
+    const { helper } = setup();
+    const app = nova({ currentReleaseVersion: '1.2.0' });
+    await helper.updateInfo(app, { name: 'Nova Insurance' });
+    await helper.updateInfo(app, { supportEmail: 'help@nova.kh' });
+    expect(app.pendingRevision).toEqual(
+      expect.objectContaining({ name: 'Nova Insurance', supportEmail: 'help@nova.kh', version: '1.2.1' }),
+    );
+  });
+
+  it('saving the same values creates no version; the alerts chat applies at once', async () => {
+    const { helper } = setup();
+    const app = nova();
+    await helper.updateInfo(app, { name: 'Nova Insurance FSA', teamTelegramChatId: '-100200' });
+    expect(app.pendingRevision).toBeNull();
+    expect(app.alertTelegramChatId).toBe('-100200');
   });
 
   it('refuses any field that is not listing info, and changes nothing', async () => {
@@ -124,17 +160,18 @@ describe('Edit info (PATCH /mini-apps/:id/info)', () => {
     expect(app.targetAudience).toBe('ORGANIZATION_ONLY');
   });
 
-  it('refuses an archived or suspended app, and an empty name', async () => {
+  it('refuses an archived app and an empty name; a suspended app gets a new version', async () => {
     const { helper } = setup();
     await expect(
       helper.updateInfo(nova({ lifecycleStatus: 'ARCHIVED' }), { name: 'X' }),
     ).rejects.toThrow(/archived/);
-    await expect(
-      helper.updateInfo(nova({ appStatus: 'SUSPENDED' }), { name: 'X' }),
-    ).rejects.toThrow(/suspended/);
     await expect(helper.updateInfo(nova(), { name: '  ' })).rejects.toThrow(
       BadRequestException,
     );
+    const suspended = nova({ availabilityStatus: 'SUSPENDED' });
+    await helper.updateInfo(suspended, { name: 'Nova Insurance' });
+    expect(suspended.name).toBe('Nova Insurance FSA');
+    expect(suspended.pendingRevision?.name).toBe('Nova Insurance');
   });
 
   it('stores a logo sent as image data and keeps its URL', async () => {
@@ -145,7 +182,67 @@ describe('Edit info (PATCH /mini-apps/:id/info)', () => {
       'data:image/png;base64,AAAA',
       'miniapps/com.fsa.nova_insurance_fsa/logos/logo.png',
     );
-    expect(app.logo).toBe('https://minio/miniapps/logo.png');
+    expect(app.pendingRevision?.logo).toBe('https://minio/miniapps/logo.png');
+  });
+});
+
+describe('Edit configuration by stage (PATCH /mini-apps/:id)', () => {
+  const draft = () =>
+    nova({ status: 'DRAFT', lifecycleStatus: 'DRAFT', availabilityStatus: 'TESTING' });
+  const newUrl = { integrationMethod: 'WEBVIEW', integrationConfig: { productionUrl: 'https://nova-v2.vercel.app' } };
+
+  it('draft: Save as draft keeps it a draft and does not scan', async () => {
+    const { helper, validationHelper } = setup();
+    const app = draft();
+    await helper.update(app, { ...newUrl, saveAsDraft: true });
+    expect(app.lifecycleStatus).toBe('DRAFT');
+    expect(validationHelper.validateMiniAppAsync).not.toHaveBeenCalled();
+  });
+
+  it('draft: submitting sends it to the scan', async () => {
+    const { helper, validationHelper } = setup();
+    const app = draft();
+    await helper.update(app, { ...newUrl });
+    expect(app.lifecycleStatus).toBe('SUBMITTED');
+    expect(validationHelper.validateMiniAppAsync).toHaveBeenCalled();
+  });
+
+  it('in review or testing: the change goes back through the scan', async () => {
+    for (const stage of [
+      { status: 'IN_REVIEW', lifecycleStatus: 'SUBMITTED' },
+      { status: 'TESTING', lifecycleStatus: 'TESTING' },
+    ]) {
+      const { helper, validationHelper } = setup();
+      const app = nova({ ...stage, availabilityStatus: 'TESTING' });
+      await helper.update(app, { ...newUrl });
+      expect(app.lifecycleStatus).toBe('SUBMITTED');
+      expect(validationHelper.validateMiniAppAsync).toHaveBeenCalled();
+    }
+  });
+
+  it('only a draft can be saved as a draft', async () => {
+    const { helper } = setup();
+    await expect(helper.update(nova(), { ...newUrl, saveAsDraft: true })).rejects.toThrow(/Only a draft/);
+  });
+
+  it('waits while a test build runs; listing info still saves', async () => {
+    const { helper } = setup();
+    const building = nova({ status: 'APPROVED', lifecycleStatus: 'APPROVED', availabilityStatus: 'TESTING', buildStatus: 'BUILDING' });
+    await expect(helper.update(building, { ...newUrl })).rejects.toThrow(/test build is running/);
+    await helper.updateInfo(building, { name: 'Nova Insurance' });
+    expect(building.name).toBe('Nova Insurance');
+  });
+
+  it('live: a setup change on top of a listing version makes it a scanned version', async () => {
+    const { helper, validationHelper } = setup();
+    const app = nova({ currentReleaseVersion: '1.2.0' });
+    await helper.updateInfo(app, { name: 'Nova Insurance' });
+    expect(app.pendingRevision?.infoOnly).toBe(true);
+    await helper.update(app, { ...newUrl });
+    expect(app.pendingRevision).toEqual(
+      expect.objectContaining({ name: 'Nova Insurance', infoOnly: false, validationStatus: 'RUNNING' }),
+    );
+    expect(validationHelper.validateMiniAppAsync).toHaveBeenCalled();
   });
 });
 
@@ -168,7 +265,8 @@ describe('App ID and slug are fixed after registration', () => {
       appId: 'com.fsa.nova_insurance_fsa',
       integrationMethod: 'WEBVIEW',
     });
-    expect(app.name).toBe('Nova Care');
+    // Live: the rename waits in the new version
+    expect(app.pendingRevision?.name).toBe('Nova Care');
     expect(app.appId).toBe('com.fsa.nova_insurance_fsa');
   });
 

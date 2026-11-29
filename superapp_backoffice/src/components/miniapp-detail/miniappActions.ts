@@ -90,7 +90,9 @@ export interface MiniAppAllowedActions {
 const DELETABLE = ['DRAFT', 'REJECTED', 'CHANGES_REQUESTED'];
 const NEEDS_SUBMIT = ['DRAFT', 'REJECTED', 'CHANGES_REQUESTED'];
 const IN_REVIEW = ['SUBMITTED', 'IN_REVIEW'];
-const NOT_EDITABLE = ['ARCHIVED', 'BUILDING', 'SUBMITTED', 'IN_REVIEW'];
+// Every stage can be edited except archived; what a save does per stage is in
+// lib/miniapp-edit-policy (a running build only holds configuration changes).
+const NOT_EDITABLE = ['ARCHIVED'];
 
 export function getMiniAppPhase(app: MiniAppActionSubject): MiniAppPhase {
   const status = (app.status || 'DRAFT').toUpperCase();
@@ -167,7 +169,9 @@ export function getAllowedActions(
     publishRevision: (() => {
       if (!(isLive && hasRevision && canApprove && !scanFailed)) return false;
       const revMethod = String((app.pendingRevision as any)?.integrationMethod || app.integrationMethod || '').toUpperCase();
-      const revRequiresTest = revMethod === 'FLUTTER_PACKAGE' || revMethod === 'NATIVE_SDK';
+      // A listing-only version (name, logo, contacts) changes nothing compiled: no test build
+      const revRequiresTest =
+        (revMethod === 'FLUTTER_PACKAGE' || revMethod === 'NATIVE_SDK') && !(app.pendingRevision as any)?.infoOnly;
       const revStatus = String((app.pendingRevision as any)?.revisionStatus || '').toUpperCase();
       return !revRequiresTest || ['TESTING', 'TEST_PASSED'].includes(revStatus);
     })(),
@@ -176,11 +180,13 @@ export function getAllowedActions(
       hasRevision &&
       canApprove &&
       !scanFailed &&
+      !(app.pendingRevision as any)?.infoOnly &&
       !['TESTING', 'TEST_PASSED'].includes(String((app.pendingRevision as any)?.revisionStatus || '').toUpperCase()),
     needsTestBeforePublish: (() => {
       if (!(isLive && hasRevision && canApprove && !scanFailed)) return false;
       const revMethod = String((app.pendingRevision as any)?.integrationMethod || app.integrationMethod || '').toUpperCase();
-      const revRequiresTest = revMethod === 'FLUTTER_PACKAGE' || revMethod === 'NATIVE_SDK';
+      const revRequiresTest =
+        (revMethod === 'FLUTTER_PACKAGE' || revMethod === 'NATIVE_SDK') && !(app.pendingRevision as any)?.infoOnly;
       const revStatus = String((app.pendingRevision as any)?.revisionStatus || '').toUpperCase();
       return revRequiresTest && !['TESTING', 'TEST_PASSED'].includes(revStatus);
     })(),

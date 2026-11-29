@@ -8,12 +8,14 @@ import { useAuth } from '@/lib/auth';
 import { miniappsApi } from '@/api/miniapps.api';
 import { unwrapItem } from '@/api';
 import { Card, CardHeader } from '@/components/ui/card';
+import { EditChip, EditNotice, EditPageShell, EditSummaryRail } from '@/components/miniapp-edit/EditPageShell';
+import { editPolicy, infoSaveLabel } from '@/lib/miniapp-edit-policy';
 import { Input, Label, Textarea } from '@/components/ui/inputs';
 import { LogoUploadInput } from '@/components/ui/LogoUploadInput';
 import { validateUrlFormat } from '@/components/ui/ValidatedUrlInput';
 import { toast } from '@/components/ui/Toast';
 import { useConfirm } from '@/components/ui/ConfirmationProvider';
-import { getAllowedActions, getMiniAppPhase } from '@/components/miniapp-detail/miniappActions';
+import { getAllowedActions } from '@/components/miniapp-detail/miniappActions';
 import { toAccessLevel } from '@/lib/miniappAccess';
 import type { InfoField } from '@/lib/miniapp-field-registry';
 
@@ -41,27 +43,47 @@ const METHOD_LABEL: Record<string, string> = {
   DEEP_LINK: 'Deep Link',
 };
 
+const FIELD_LABEL: Record<InfoField, string> = {
+  name: 'Name',
+  shortDescription: 'Tagline',
+  fullDescription: 'Description',
+  logo: 'Icon',
+  supportEmail: 'Support email',
+  teamTelegramChatId: 'Team Telegram chat',
+  termsUrl: 'Terms of use URL',
+  termsDescription: 'Terms summary',
+  privacyPolicyUrl: 'Privacy policy URL',
+  privacyPolicyDescription: 'Privacy summary',
+};
+
+/** The info being edited: a version already in review wins over the live values. */
 function infoOf(app: any): InfoForm {
+  const rev = app?.pendingRevision || {};
+  const pick = (...values: any[]) => {
+    for (const v of values) if (v !== undefined && v !== null) return String(v);
+    return '';
+  };
   return {
-    name: app?.name || '',
-    shortDescription: app?.shortDescription ?? app?.tagline ?? '',
-    fullDescription: app?.fullDescription ?? app?.description ?? '',
-    logo: app?.logo || '',
-    supportEmail: app?.supportEmail || '',
-    teamTelegramChatId: app?.teamTelegramChatId || app?.alertTelegramChatId || '',
-    termsUrl: app?.termsUrl ?? app?.legal?.termsUrl ?? '',
-    termsDescription: app?.termsDescription ?? app?.legal?.termsDescription ?? '',
-    privacyPolicyUrl: app?.privacyPolicyUrl ?? app?.legal?.privacyPolicyUrl ?? '',
-    privacyPolicyDescription: app?.privacyPolicyDescription ?? app?.legal?.privacyPolicyDescription ?? '',
+    name: pick(rev.name, app?.name),
+    shortDescription: pick(rev.shortDescription, rev.tagline, app?.shortDescription, app?.tagline),
+    fullDescription: pick(rev.fullDescription, rev.description, app?.fullDescription, app?.description),
+    logo: pick(rev.logo, app?.logo),
+    supportEmail: pick(rev.supportEmail, app?.supportEmail),
+    teamTelegramChatId: pick(rev.teamTelegramChatId, rev.alertTelegramChatId, app?.teamTelegramChatId, app?.alertTelegramChatId),
+    termsUrl: pick(rev.termsUrl, app?.termsUrl, app?.legal?.termsUrl),
+    termsDescription: pick(rev.termsDescription, app?.termsDescription, app?.legal?.termsDescription),
+    privacyPolicyUrl: pick(rev.privacyPolicyUrl, app?.privacyPolicyUrl, app?.legal?.privacyPolicyUrl),
+    privacyPolicyDescription: pick(rev.privacyPolicyDescription, app?.privacyPolicyDescription, app?.legal?.privacyPolicyDescription),
   };
 }
 
-const SECTIONS = [
-  { id: 'listing', label: 'Listing' },
-  { id: 'support', label: 'Support & alerts' },
-  { id: 'legal', label: 'Legal' },
-  { id: 'identity', label: 'Identity (locked)' },
-];
+/** Shown in the change summary: long text and image data are shortened. */
+function preview(value: string): string {
+  const v = value.trim();
+  if (!v) return '(empty)';
+  if (v.startsWith('data:')) return 'new image';
+  return v.length > 80 ? `${v.slice(0, 77)}…` : v;
+}
 
 export default function EditMiniAppInfoPage() {
   const params = useParams();
@@ -145,9 +167,8 @@ export default function EditMiniAppInfoPage() {
   const actions = app
     ? getAllowedActions(app, { role, userId: user?.id, can, access: toAccessLevel(app.myAccess) })
     : null;
-  const phase = app ? getMiniAppPhase(app) : null;
-  const blocked = phase === 'archived' || phase === 'suspended';
-  const canEdit = Boolean(actions?.edit) && !blocked;
+  const policy = editPolicy(app);
+  const canEdit = Boolean(actions?.edit) && policy.info !== 'blocked';
 
   const set = (key: InfoField) => (value: string) => {
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -182,11 +203,17 @@ export default function EditMiniAppInfoPage() {
     try {
       const body: Record<string, string> = {};
       for (const key of changed) body[key] = form[key].trim();
-      await miniappsApi.updateInfo(id, body);
-      toast.success(
-        `${changed.length} change${changed.length === 1 ? '' : 's'} saved. ${app?.status === 'ACTIVE' ? 'Live now.' : ''}`.trim(),
-        'Info updated',
-      );
+      const saved: any = unwrapItem<any>(await miniappsApi.updateInfo(id, body));
+      const count = `${changed.length} change${changed.length === 1 ? '' : 's'}`;
+      if (policy.info === 'new-version') {
+        const version = saved?.pendingRevision?.version;
+        toast.success(
+          `${count} sent for review${version ? ` as version ${version}` : ''}. The live listing changes when a Super Admin publishes it.`,
+          'New version submitted',
+        );
+      } else {
+        toast.success(`${count} saved.`, 'Info updated');
+      }
       router.push(`/miniapps/${id}`);
     } catch (err: any) {
       const msg = err?.data?.message || err?.message || 'The changes could not be saved.';
@@ -227,7 +254,6 @@ export default function EditMiniAppInfoPage() {
     );
   }
 
-  const isLive = Boolean(actions?.isLive);
   const fieldError = (key: InfoField) =>
     errors[key] ? <p className="mt-1.5 text-sm text-rose-600 dark:text-rose-400">{errors[key]}</p> : null;
   const changedNote = (key: InfoField) =>
@@ -235,60 +261,51 @@ export default function EditMiniAppInfoPage() {
       <p className="mt-1.5 text-xs font-medium text-amber-700 dark:text-amber-400">Changed</p>
     ) : null;
   const errorRing = 'border-rose-400 dark:border-rose-500 focus:ring-rose-500/20';
+  const configLabel = policy.info === 'new-version' ? 'Update environment' : 'Edit configuration';
 
   return (
-    <div className="w-full min-w-0 pb-28 animate-in fade-in duration-500">
-      <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400 mb-2 px-1">
-        <Link href="/miniapps" className="hover:text-brand-600 dark:hover:text-brand-400">MiniApps</Link>
-        <span aria-hidden="true">/</span>
-        <Link href={`/miniapps/${id}`} className="hover:text-brand-600 dark:hover:text-brand-400 truncate max-w-xs">{app.name}</Link>
-        <span aria-hidden="true">/</span>
-        <span className="text-slate-900 dark:text-white font-semibold">Edit info</span>
-      </nav>
-
-      <div className="mb-6 flex flex-col gap-2">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Edit app info</h1>
-          <span className="inline-flex items-center rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300 px-2.5 py-0.5 text-xs font-semibold">
-            {isLive ? 'Applies immediately · no review' : 'Saved directly · no scan'}
-          </span>
-        </div>
-        <p className="max-w-3xl text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-          This changes how the app is listed and who to contact.{' '}
-          {isLive ? 'Saving updates the live app straight away.' : 'It does not restart the security scan.'} To change URLs,
-          packages, capabilities or the audience, use{' '}
+    <EditPageShell
+      appId={id}
+      appName={app.name}
+      title="Edit info"
+      chips={
+        <>
+          <EditChip>{METHOD_LABEL[app.integrationMethod] || app.integrationMethod}</EditChip>
+          <EditChip tone={policy.info === 'direct' ? 'good' : policy.info === 'blocked' ? 'muted' : 'warn'}>
+            {policy.infoBadge}
+          </EditChip>
+        </>
+      }
+      description={
+        <p>
+          How the app is listed and who to contact. To change URLs, packages, capabilities or the audience, use{' '}
           <Link href={`/miniapps/${id}/environment`} className="font-semibold text-brand-600 dark:text-brand-400 hover:underline">
-            {isLive ? 'Update environment' : 'Edit configuration'}
+            {configLabel}
           </Link>
           .
         </p>
-      </div>
-
-      {!canEdit && (
-        <div className="mb-6 rounded-2xl border border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/30 px-5 py-4 text-sm text-amber-900 dark:text-amber-200">
-          {phase === 'archived'
-            ? 'This mini app is archived. A Super Admin must restore it before it can be edited.'
-            : phase === 'suspended'
-              ? 'This mini app is suspended. Resume it before editing it.'
-              : 'You can view this mini app but not edit it.'}
-        </div>
-      )}
-
-      <div className="flex flex-wrap gap-6 items-start">
-        <nav aria-label="Sections" className="hidden lg:flex flex-col gap-1 w-52 shrink-0 sticky top-4">
-          {SECTIONS.map((s) => (
-            <a
-              key={s.id}
-              href={`#${s.id}`}
-              className="px-3 py-2 rounded-xl text-sm text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white"
-            >
-              {s.label}
-            </a>
-          ))}
-        </nav>
-
-        <fieldset disabled={!canEdit || saving} className="flex-[999_1_560px] min-w-0 flex flex-col gap-6 m-0 p-0 border-0">
-          <Card id="listing" className="scroll-mt-4">
+      }
+      steps={policy.infoSteps}
+      notices={
+        !canEdit ? <EditNotice>{policy.infoBlockedReason || 'You can view this mini app but not edit it.'}</EditNotice> : null
+      }
+      rail={
+        <EditSummaryRail
+          meta={
+            policy.liveVersion ? (
+              <span className="font-mono text-xs tabular-nums text-slate-500 dark:text-slate-400">live {policy.liveVersion}</span>
+            ) : undefined
+          }
+          changes={changed.map((k) => ({ label: FIELD_LABEL[k], from: preview(initial[k]), to: preview(form[k]) }))}
+          note={policy.infoNote}
+          primary={canEdit ? { label: infoSaveLabel(policy), onClick: save, disabled: !dirty } : undefined}
+          onCancel={cancel}
+          busy={saving}
+        />
+      }
+    >
+      <fieldset disabled={!canEdit || saving} className="min-w-0 flex flex-col gap-6 m-0 p-0 border-0">
+          <Card>
             <CardHeader title="Listing" />
             <div className="flex flex-col gap-5">
               <LogoUploadInput
@@ -343,7 +360,7 @@ export default function EditMiniAppInfoPage() {
             </div>
           </Card>
 
-          <Card id="support" className="scroll-mt-4">
+          <Card>
             <CardHeader title="Support & alerts" />
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
               <div>
@@ -375,7 +392,7 @@ export default function EditMiniAppInfoPage() {
             </div>
           </Card>
 
-          <Card id="legal" className="scroll-mt-4">
+          <Card>
             <CardHeader title="Legal" />
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
               <div>
@@ -428,8 +445,7 @@ export default function EditMiniAppInfoPage() {
           </Card>
 
           <section
-            id="identity"
-            className="scroll-mt-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 p-6"
+            className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 p-6"
           >
             <div className="flex items-center gap-2 mb-4">
               <svg className="w-4 h-4 text-slate-500 dark:text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
@@ -464,42 +480,7 @@ export default function EditMiniAppInfoPage() {
               change the integration method, register a new mini app.
             </p>
           </section>
-        </fieldset>
-      </div>
-
-      <div className="fixed bottom-0 inset-x-0 z-40 border-t border-slate-200/80 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md shadow-xl">
-        <div className="mx-auto max-w-6xl px-6 py-3.5 flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm text-slate-600 dark:text-slate-300" aria-live="polite">
-            {dirty ? (
-              <>
-                <strong className="text-slate-900 dark:text-white tabular-nums">
-                  {changed.length} change{changed.length === 1 ? '' : 's'}
-                </strong>{' '}
-                · {isLive ? 'goes live when you save' : 'saved directly'}
-              </>
-            ) : (
-              'No changes yet'
-            )}
-          </p>
-          <div className="flex items-center gap-2.5">
-            <button
-              type="button"
-              onClick={cancel}
-              className="h-10 px-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={save}
-              disabled={!dirty || saving || !canEdit}
-              className="h-10 px-5 rounded-xl bg-brand-500 hover:bg-brand-600 text-white text-sm font-semibold shadow-xs disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-brand-500/20"
-            >
-              {saving ? 'Saving…' : isLive ? 'Save changes · live now' : 'Save changes'}
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
+      </fieldset>
+    </EditPageShell>
   );
 }

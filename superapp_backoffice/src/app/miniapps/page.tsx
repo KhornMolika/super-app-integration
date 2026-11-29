@@ -222,7 +222,7 @@ function AppOwnerCell({ name, email }: { name: string; email: string }) {
       ref={containerRef}
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
-      className="inline-flex items-center gap-2 min-w-0 cursor-default py-0.5 group"
+      className="flex items-center gap-2 min-w-0 max-w-full cursor-default py-0.5 group"
     >
       <div
         aria-hidden="true"
@@ -232,7 +232,7 @@ function AppOwnerCell({ name, email }: { name: string; email: string }) {
       >
         {initials}
       </div>
-      <span className="text-xs font-medium text-slate-800 dark:text-slate-200 truncate max-w-[130px]">
+      <span className="text-xs font-medium text-slate-800 dark:text-slate-200 truncate min-w-0">
         {displayName}
       </span>
 
@@ -273,9 +273,9 @@ function AppOwnerCell({ name, email }: { name: string; email: string }) {
 
 function StateLine({ dot, label }: { dot: Dot; label: string }) {
   return (
-    <span className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300 whitespace-nowrap">
-      <span aria-hidden="true" className={`w-1.5 h-1.5 rounded-full ${DOT_CLASS[dot]}`} />
-      {label}
+    <span className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300 min-w-0" title={label}>
+      <span aria-hidden="true" className={`w-1.5 h-1.5 rounded-full shrink-0 ${DOT_CLASS[dot]}`} />
+      <span className="truncate">{label}</span>
     </span>
   );
 }
@@ -591,7 +591,7 @@ function MiniAppsContent() {
       {
         key: 'name',
         header: 'App',
-        width: 'w-[28%]',
+        width: 'w-[24%]',
         sortable: true,
         cell: (app) => {
           const methodLabel = METHOD_LABEL[app.integrationMethod || ''] || app.integrationMethod;
@@ -620,7 +620,7 @@ function MiniAppsContent() {
       {
         key: 'organization',
         header: 'Org',
-        width: 'w-[7%]',
+        width: 'w-[6%]',
         headerClassName: 'hidden md:table-cell',
         className: 'hidden md:table-cell whitespace-nowrap',
         sortable: true,
@@ -636,7 +636,7 @@ function MiniAppsContent() {
       {
         key: 'owner',
         header: 'App Owner',
-        width: 'w-[15%]',
+        width: 'w-[13%]',
         headerClassName: 'hidden sm:table-cell',
         className: 'hidden sm:table-cell',
         sortable: true,
@@ -650,7 +650,7 @@ function MiniAppsContent() {
       {
         key: 'availability',
         header: 'Status',
-        width: 'w-[10%]',
+        width: 'w-[9%]',
         className: 'whitespace-nowrap',
         sortable: true,
         cell: (app) => <AppStatusBadge app={app} />,
@@ -658,7 +658,7 @@ function MiniAppsContent() {
       {
         key: 'stage',
         header: 'Stage',
-        width: 'w-[11%]',
+        width: 'w-[13%]',
         className: 'whitespace-nowrap',
         sortable: false,
         cell: (app) => (
@@ -671,12 +671,12 @@ function MiniAppsContent() {
       {
         key: 'checks',
         header: 'Checks',
-        width: 'w-[13%]',
+        width: 'w-[12%]',
         headerClassName: 'hidden lg:table-cell',
-        className: 'hidden lg:table-cell whitespace-nowrap',
+        className: 'hidden lg:table-cell',
         sortable: false,
         cell: (app) => (
-          <div className="space-y-1">
+          <div className="space-y-1 min-w-0">
             <StateLine {...scanState(app)} />
             <StateLine {...buildState(app)} />
           </div>
@@ -685,7 +685,7 @@ function MiniAppsContent() {
       {
         key: 'issues',
         header: 'Issues',
-        width: 'w-[9%]',
+        width: 'w-[7%]',
         headerClassName: 'hidden lg:table-cell',
         className: 'hidden lg:table-cell whitespace-nowrap',
         sortable: false,
@@ -753,7 +753,7 @@ function MiniAppsContent() {
       {
         key: 'actions',
         header: <span className="sr-only">Actions</span>,
-        width: 'w-[2%]',
+        width: 'w-12',
         className: 'text-right',
         sortable: false,
         cell: (app) => (
@@ -875,6 +875,7 @@ function MiniAppsContent() {
         </div>
       ) : (
         <DataTable<MiniApp>
+          fit
           data={apps}
           columns={columns}
           keyExtractor={(app) => app.id}

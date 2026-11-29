@@ -879,6 +879,8 @@ export function useMiniAppDetail(id: string, can: (permission: string) => boolea
     };
 
     if (changelog) payload.changelog = changelog;
+    // Keep it a draft: saved without starting the security scan
+    if (isDraftOnly) payload.saveAsDraft = true;
     if (justification) payload.justification = justification;
 
     if (formData.integrationMethod === IntegrationMethod.WEBVIEW) {
