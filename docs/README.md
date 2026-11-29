@@ -24,6 +24,10 @@ docs/
 ├── reports/                        # Technical audit reports and performance benchmarks
 │   └── apk-size-optimization-report.md
 │
+├── qa/                             # Manual testing on production
+│   ├── TESTER_GUIDE.md
+│   └── test-files/                 # Flutter archives and Native SDK AAR used by the guide
+│
 └── postman/                        # Postman collections and API test environments
     ├── superapp-api.postman_collection.json
     ├── superapp-environment.postman_environment.json
@@ -80,3 +84,12 @@ docs/
   *Production / Staging Postman environment variables.*
 - [**superapp-local-environment.postman_environment.json**](./postman/superapp-local-environment.postman_environment.json)  
   *Local development Postman environment variables (`http://localhost:3000`).*
+
+---
+
+## ✅ 6. QA & Manual Testing (`qa/`)
+
+- [**TESTER_GUIDE.md**](./qa/TESTER_GUIDE.md)  
+  *Step-by-step guide for testers on production.* Test accounts by role, test data for WebView, Flutter Package, Native SDK and Deep Link, the mini app lifecycle, checklists for every feature, the role matrix, known issues and how to report a bug.
+- [**test-files/**](./qa/test-files/)  
+  *Fixtures used by the guide*, with a README of what each file is for.
