@@ -25,6 +25,7 @@ export type MiniAppPhase =
 export interface MiniAppActionSubject {
   status?: string;
   availabilityStatus?: string;
+  integrationMethod?: string;
   ownerId?: string;
   buildStatus?: string;
   pendingRevision?: unknown;
@@ -66,6 +67,8 @@ export interface MiniAppAllowedActions {
   /** TEST_PASSED -> production release build -> ACTIVE. */
   activate: boolean;
   publishRevision: boolean;
+  testRevision: boolean;
+  needsTestBeforePublish: boolean;
   discardRevision: boolean;
   resume: boolean;
   decideArchive: boolean;
@@ -84,7 +87,7 @@ export interface MiniAppAllowedActions {
 }
 
 /** Never released: delete instead of archiving. */
-const DELETABLE = ['DRAFT', 'REJECTED'];
+const DELETABLE = ['DRAFT', 'REJECTED', 'CHANGES_REQUESTED'];
 const NEEDS_SUBMIT = ['DRAFT', 'REJECTED', 'CHANGES_REQUESTED'];
 const IN_REVIEW = ['SUBMITTED', 'IN_REVIEW'];
 const NOT_EDITABLE = ['ARCHIVED', 'BUILDING', 'SUBMITTED', 'IN_REVIEW'];
@@ -147,13 +150,40 @@ export function getAllowedActions(
     submit: phase === 'draft' && canUpdate && canMaintain && (!isSuper || isOwner),
     approve: phase === 'review' && canApprove && !scanFailed,
     requestChanges: phase === 'review' && canReject,
-    reject: phase === 'review' && canReject,
+    reject: false,
     startTesting: phase === 'approved' && canApprove,
     retryBuild: phase === 'build-failed' && canApprove,
-    rebuildTestBuild: phase === 'testing' && canApprove,
+    rebuildTestBuild:
+      (phase === 'testing' ||
+        (isLive &&
+          hasRevision &&
+          ['TESTING', 'TEST_PASSED'].includes(
+            String((app.pendingRevision as any)?.revisionStatus || '').toUpperCase(),
+          ))) &&
+      canApprove &&
+      !scanFailed,
     passTesting: phase === 'testing' && canApprove,
     activate: phase === 'test-passed' && canApprove,
-    publishRevision: isLive && hasRevision && canApprove && !scanFailed,
+    publishRevision: (() => {
+      if (!(isLive && hasRevision && canApprove && !scanFailed)) return false;
+      const revMethod = String((app.pendingRevision as any)?.integrationMethod || app.integrationMethod || '').toUpperCase();
+      const revRequiresTest = revMethod === 'FLUTTER_PACKAGE' || revMethod === 'NATIVE_SDK';
+      const revStatus = String((app.pendingRevision as any)?.revisionStatus || '').toUpperCase();
+      return !revRequiresTest || ['TESTING', 'TEST_PASSED'].includes(revStatus);
+    })(),
+    testRevision:
+      isLive &&
+      hasRevision &&
+      canApprove &&
+      !scanFailed &&
+      !['TESTING', 'TEST_PASSED'].includes(String((app.pendingRevision as any)?.revisionStatus || '').toUpperCase()),
+    needsTestBeforePublish: (() => {
+      if (!(isLive && hasRevision && canApprove && !scanFailed)) return false;
+      const revMethod = String((app.pendingRevision as any)?.integrationMethod || app.integrationMethod || '').toUpperCase();
+      const revRequiresTest = revMethod === 'FLUTTER_PACKAGE' || revMethod === 'NATIVE_SDK';
+      const revStatus = String((app.pendingRevision as any)?.revisionStatus || '').toUpperCase();
+      return revRequiresTest && !['TESTING', 'TEST_PASSED'].includes(revStatus);
+    })(),
     discardRevision: isLive && hasRevision && canUpdate && canMaintain,
     resume: phase === 'suspended' && canSuspend,
     decideArchive: isSuper && archiveRequested && phase !== 'archived',

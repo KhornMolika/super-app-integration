@@ -6,7 +6,8 @@ import Link from 'next/link';
 import { miniappsApi } from '@/api';
 import { useAuth } from '@/lib/auth';
 import { toast } from '@/components/ui/Toast';
-import ReasonPromptModal from '@/components/ui/ReasonPromptModal';
+import StructuredReviewDecisionModal from '@/components/ui/StructuredReviewDecisionModal';
+import { LoadingScreen } from '@/components/ui/LoadingScreen';
 import ChangesRequestedBanner from '@/components/miniapp-detail/ChangesRequestedBanner';
 import {
   ReviewDecisionBar,
@@ -17,7 +18,7 @@ import {
   ReviewDiffFile,
 } from '@/components/review/diffGenerator';
 import { ReviewOverviewTab } from '@/components/review/ReviewOverviewTab';
-import { ReviewPermissionsTab } from '@/components/review/ReviewPermissionsTab';
+import { ReviewCapabilitiesTab } from '@/components/review/ReviewCapabilitiesTab';
 import { ReviewWebviewTab } from '@/components/review/ReviewWebviewTab';
 import { ReviewDeepLinkTab } from '@/components/review/ReviewDeepLinkTab';
 import { ReviewSpecsTab } from '@/components/review/ReviewSpecsTab';
@@ -64,15 +65,10 @@ function MiniAppReviewPageContent() {
   const [viewMode, setViewMode] = useState<'split' | 'unified'>(queryView);
 
   const [actionLoading, setActionLoading] = useState<string | null>(null);
-  const [reasonModalState, setReasonModalState] = useState<{
+  const [structuredModalState, setStructuredModalState] = useState<{
     isOpen: boolean;
+    mode: 'request-changes' | 'reject';
     action: 'request-changes' | 'discard-revision';
-    title: string;
-    description: string;
-    confirmText: string;
-    confirmVariant: 'danger' | 'warning';
-    quickSuggestions: string[];
-    placeholder: string;
   } | null>(null);
 
   // Sync state with URL params
@@ -117,12 +113,14 @@ function MiniAppReviewPageContent() {
 
       setMiniApp(appData);
 
-      // Build version list
+      // Build version list (getVersions returns { versions: [...], ... })
       const rawVers: any[] = Array.isArray(versData)
         ? versData
-        : Array.isArray((versData as any)?.data)
-        ? (versData as any).data
-        : [];
+        : Array.isArray((versData as any)?.versions)
+          ? (versData as any).versions
+          : Array.isArray((versData as any)?.data)
+            ? (versData as any).data
+            : [];
 
       const options: VersionOption[] = rawVers.map((v) => ({
         version: v.version,
@@ -137,16 +135,32 @@ function MiniAppReviewPageContent() {
       }
 
       // Ensure pending revision or draft exists
-      if (appData.pendingRevision?.version) {
-        if (!options.some((o) => o.version === appData.pendingRevision.version)) {
+      const pendingVer =
+        appData.pendingRevision?.version ||
+        appData.pendingRevision?.integrationConfig?.packageVersion ||
+        (typeof appData.pendingRevision?.integrationConfig?.versionConstraint === 'string'
+          ? appData.pendingRevision.integrationConfig.versionConstraint.replace(/^[\^~>=<]+/, '').trim()
+          : undefined) ||
+        rawVers.find((v) => v.type === 'DRAFT')?.version ||
+        (versData as any)?.draftVersion;
+
+      if (appData.pendingRevision && pendingVer) {
+        const draftIdx = options.findIndex((o) => o.type === 'DRAFT' || o.type === 'REVISION');
+        if (draftIdx !== -1) {
+          options[draftIdx] = {
+            ...options[draftIdx],
+            version: pendingVer,
+            status: appData.pendingRevision.revisionStatus || options[draftIdx].status || 'IN_REVIEW',
+          };
+        } else if (!options.some((o) => o.version === pendingVer)) {
           options.push({
-            version: appData.pendingRevision.version,
+            version: pendingVer,
             type: 'REVISION',
             status: appData.pendingRevision.revisionStatus || 'IN_REVIEW',
           });
         }
       } else if (appData.status === 'IN_REVIEW' || appData.status === 'SUBMITTED') {
-        const stagedVer = appData.draftVersion || 'v1.1.0-draft';
+        const stagedVer = pendingVer || appData.draftVersion || 'v1.1.0-draft';
         if (!options.some((o) => o.version === stagedVer)) {
           options.push({ version: stagedVer, type: 'REVISION', status: appData.status });
         }
@@ -163,10 +177,10 @@ function MiniAppReviewPageContent() {
 
       const resolvedTarget =
         queryTarget ||
-        appData.pendingRevision?.version ||
+        (appData.pendingRevision ? pendingVer : undefined) ||
         (appData.status === 'IN_REVIEW' || appData.status === 'SUBMITTED'
-          ? appData.draftVersion || 'v1.1.0-draft'
-          : options[options.length - 1]?.version || resolvedBase);
+          ? pendingVer || appData.draftVersion || 'v1.1.0-draft'
+          : options.find((o) => o.version !== resolvedBase)?.version || options[options.length - 1]?.version || resolvedBase);
 
       setBaseVersion(resolvedBase);
       setTargetVersion(resolvedTarget);
@@ -219,45 +233,22 @@ function MiniAppReviewPageContent() {
   // Reviewer Decision Actions
   const handleAction = async (
     action: 'publish-revision' | 'start-testing' | 'request-changes' | 'discard-revision',
-    explicitReason?: string,
+    explicitReason?: string | Record<string, unknown>,
   ) => {
     if (action === 'request-changes' && explicitReason === undefined) {
-      setReasonModalState({
+      setStructuredModalState({
         isOpen: true,
+        mode: 'request-changes',
         action: 'request-changes',
-        title: 'Request Changes from Developer',
-        description:
-          'Specify the required code, capability, or security remediations. The staged revision will remain in draft for the developer.',
-        confirmText: 'Send Change Request',
-        confirmVariant: 'warning',
-        placeholder: 'e.g. Please justify why biometric capability is required, or update domain whitelist...',
-        quickSuggestions: [
-          'Permission purpose is too vague; provide explicit business context',
-          'Domain whitelist includes unverified external domains',
-          'Terms of Service / Privacy Policy URL is inaccessible or invalid',
-          'Security scan flagged potential SSRF risk on target endpoint',
-          'High-risk capabilities declared without required partner certification',
-        ],
       });
       return;
     }
 
     if (action === 'discard-revision' && explicitReason === undefined) {
-      setReasonModalState({
+      setStructuredModalState({
         isOpen: true,
+        mode: 'reject',
         action: 'discard-revision',
-        title: 'Reject & Discard Staged Revision',
-        description:
-          'Are you sure you want to reject this revision? All proposed changes will be discarded while the current live version remains active.',
-        confirmText: 'Reject Revision',
-        confirmVariant: 'danger',
-        placeholder: 'Explain why this revision cannot be accepted...',
-        quickSuggestions: [
-          'Violates SuperApp platform capability and security policies',
-          'High-risk permissions requested without required partner certification',
-          'Duplicate or conflicting capability with existing SuperApp core features',
-          'Incompatible technical architecture or failed automated security baseline',
-        ],
       });
       return;
     }
@@ -290,9 +281,11 @@ function MiniAppReviewPageContent() {
 
   if (loading) {
     return (
-      <div className="min-h-[75vh] flex flex-col items-center justify-center gap-3">
-        <div className="w-8 h-8 rounded-full border-2 border-brand-500 border-t-transparent animate-spin" />
-        <span className="text-sm font-semibold text-slate-500">Loading version review workspace...</span>
+      <div className="pt-[72px]">
+        <LoadingScreen
+          title="Loading Review Workspace..."
+          subtitle="Fetching version comparison and capability data"
+        />
       </div>
     );
   }
@@ -325,7 +318,17 @@ function MiniAppReviewPageContent() {
   const addedPerms = d?.permissions?.added || [];
   const removedPerms = d?.permissions?.removed || [];
   const modifiedPerms = d?.permissions?.modified || [];
-  const unchangedPerms = d?.permissions?.unchanged || [];
+  const rawUnchangedPerms = d?.permissions?.unchanged || [];
+  const fallbackCapabilities =
+    addedPerms.length + removedPerms.length + modifiedPerms.length + rawUnchangedPerms.length === 0 &&
+      Array.isArray(miniApp?.capabilities || miniApp?.permissions)
+      ? (miniApp.capabilities || miniApp.permissions).map((c: any) => ({
+        type: c.type || c.capabilityKey || String(c),
+        purpose: c.purpose,
+        riskLevel: c.riskLevel,
+      }))
+      : [];
+  const unchangedPerms = rawUnchangedPerms.length > 0 ? rawUnchangedPerms : fallbackCapabilities;
   const addedDomains = d?.integration?.allowedDomains?.added || [];
   const removedDomains = d?.integration?.allowedDomains?.removed || [];
   const unchangedDomains = d?.integration?.allowedDomains?.unchanged || [];
@@ -340,19 +343,19 @@ function MiniAppReviewPageContent() {
 
   const dynamicTechnicalTab = isWebview
     ? {
-        id: 'WEBVIEW' as AuditSubTab,
-        label: 'WebView & Endpoints',
-        icon: Globe,
-        badge: `${addedDomains.length + removedDomains.length} domains`,
-      }
+      id: 'WEBVIEW' as AuditSubTab,
+      label: 'WebView & Endpoints',
+      icon: Globe,
+      badge: `${addedDomains.length + removedDomains.length} domains`,
+    }
     : isDeepLink
-    ? {
+      ? {
         id: 'DEEPLINK' as AuditSubTab,
         label: 'Deep Link Routing',
         icon: Radio,
         badge: 'Intent Scheme',
       }
-    : {
+      : {
         id: 'SPECS' as AuditSubTab,
         label: 'Package & Specs',
         icon: Package,
@@ -362,27 +365,27 @@ function MiniAppReviewPageContent() {
   const auditTabs = [
     {
       id: 'OVERVIEW' as AuditSubTab,
-      label: 'Overview & Delta Hub',
+      label: 'Summary',
       icon: Layers,
-      badge: `${totalAdditions + totalDeletions} deltas`,
+      badge: `${totalAdditions + totalDeletions} changes`,
     },
     {
       id: 'PERMISSIONS' as AuditSubTab,
-      label: 'Capabilities & Scopes',
+      label: 'Capabilities',
       icon: KeyRound,
-      badge: `${addedPerms.length + removedPerms.length} deltas`,
+      badge: `+${addedPerms.length} -${removedPerms.length}`,
     },
     dynamicTechnicalTab,
     {
       id: 'DIFF' as AuditSubTab,
-      label: 'Code & Manifest Changes',
+      label: 'Diff',
       icon: FileCode2,
       badge: `+${totalAdditions} -${totalDeletions}`,
     },
   ];
 
   return (
-    <div className="w-full min-w-0 pb-16">
+    <div className="w-full min-w-0 pt-[72px] pb-16">
       {/* 1. Unified 2-Tier Sticky Command Header */}
       <ReviewDecisionBar
         miniAppId={id}
@@ -400,12 +403,20 @@ function MiniAppReviewPageContent() {
         securityScore={securityScore}
         scanFailed={scanFailed}
         canApprove={canApprove}
+        canPublish={
+          miniApp.status !== 'ACTIVE' ||
+          !(isFlutter && !['TESTING', 'TEST_PASSED'].includes(String(miniApp.pendingRevision?.revisionStatus || '').toUpperCase()))
+        }
         canReject={canReject}
         actionLoading={actionLoading}
         onRequestChanges={() => handleAction('request-changes')}
         onRejectRevision={() => handleAction('discard-revision')}
         onApproveTest={
-          miniApp.status === 'IN_REVIEW' || miniApp.status === 'SUBMITTED'
+          miniApp.status === 'IN_REVIEW' ||
+            miniApp.status === 'SUBMITTED' ||
+            (miniApp.status === 'ACTIVE' &&
+              Boolean(miniApp.pendingRevision) &&
+              miniApp.pendingRevision?.revisionStatus !== 'TESTING')
             ? () => handleAction('start-testing')
             : undefined
         }
@@ -420,7 +431,7 @@ function MiniAppReviewPageContent() {
         isHighRiskChange={isHighRisk}
       />
 
-      <div className="max-w-[1700px] mx-auto px-4 sm:px-6 pt-[196px] space-y-6 animate-in fade-in duration-300">
+      <div className="max-w-[1700px] mx-auto px-4 sm:px-6 pt-6 space-y-6 animate-in fade-in duration-300">
         {(miniApp.structuredFeedback?.checklist?.length > 0 || miniApp.rejectionReason) && (
           <ChangesRequestedBanner
             miniAppId={id}
@@ -429,16 +440,17 @@ function MiniAppReviewPageContent() {
             legacyReason={miniApp.rejectionReason}
             isOwnerOrMaintainer={false}
             isSubmitting={false}
-            onResubmit={() => {}}
+            onResubmit={() => { }}
             compact={true}
           />
         )}
         {/* 2. Sub-Tab Panel Content */}
         {diffLoading ? (
-          <div className="py-16 flex flex-col items-center justify-center gap-3">
-            <div className="w-8 h-8 rounded-full border-2 border-brand-500 border-t-transparent animate-spin" />
-            <span className="text-xs font-semibold text-slate-500">Computing diff comparison...</span>
-          </div>
+          <LoadingScreen
+            variant="inline"
+            title="Comparing Versions..."
+            subtitle="Computing configuration and capability changes"
+          />
         ) : (
           <>
             {/* Tab 1: Overview & Delta Hub */}
@@ -452,9 +464,9 @@ function MiniAppReviewPageContent() {
               />
             )}
 
-            {/* Tab 2: Capabilities & Permissions */}
+            {/* Tab 2: Capabilities */}
             {activeTab === 'PERMISSIONS' && (
-              <ReviewPermissionsTab
+              <ReviewCapabilitiesTab
                 added={addedPerms}
                 removed={removedPerms}
                 modified={modifiedPerms}
@@ -517,22 +529,19 @@ function MiniAppReviewPageContent() {
         )}
       </div>
 
-      {/* Reason Prompt Dialog for Request Changes or Discard */}
-      {reasonModalState?.isOpen && (
-        <ReasonPromptModal
-          isOpen={reasonModalState.isOpen}
-          title={reasonModalState.title}
-          description={reasonModalState.description}
-          placeholder={reasonModalState.placeholder}
-          confirmText={reasonModalState.confirmText}
-          confirmVariant={reasonModalState.confirmVariant}
-          quickSuggestions={reasonModalState.quickSuggestions}
+      {/* Structured Review Decision Modal (Request Changes / Reject) */}
+      {structuredModalState?.isOpen && (
+        <StructuredReviewDecisionModal
+          isOpen={structuredModalState.isOpen}
+          mode={structuredModalState.mode}
+          appName={miniApp?.name || miniApp?.appId || 'MiniApp'}
+          appId={miniApp?.appId || miniApp?.id || id}
           isLoading={Boolean(actionLoading)}
-          onClose={() => setReasonModalState(null)}
-          onConfirm={(reason) => {
-            const action = reasonModalState.action;
-            setReasonModalState(null);
-            handleAction(action, reason);
+          onClose={() => setStructuredModalState(null)}
+          onSubmit={async (decisionPayload) => {
+            const action = structuredModalState.action;
+            setStructuredModalState(null);
+            await handleAction(action, decisionPayload as any);
           }}
         />
       )}
@@ -544,8 +553,11 @@ export default function MiniAppReviewPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-[75vh] flex items-center justify-center">
-          <div className="w-8 h-8 rounded-full border-2 border-brand-500 border-t-transparent animate-spin" />
+        <div className="pt-[72px]">
+          <LoadingScreen
+            title="Loading Review Workspace..."
+            subtitle="Preparing review workspace"
+          />
         </div>
       }
     >

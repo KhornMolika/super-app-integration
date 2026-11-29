@@ -523,7 +523,8 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
     }
 
     // When a test build is ready, deliver the APK binary directly into the Telegram chats
-    if (type === 'TEST_BUILD_READY') {
+    // Never fetch or attach test APKs for official release build notifications.
+    if (type === 'TEST_BUILD_READY' && metadata?.miniAppSet !== 'release') {
       const rawVer = String(
         metadata?.version || metadata?.releaseVersion || 'v0.2.4',
       );

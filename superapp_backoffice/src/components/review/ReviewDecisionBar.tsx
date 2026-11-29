@@ -36,6 +36,7 @@ export interface ReviewDecisionBarProps {
   scanFailed: boolean;
   domainVerified?: boolean;
   canApprove: boolean;
+  canPublish?: boolean;
   canReject: boolean;
   actionLoading: string | null;
   onRequestChanges: () => void;
@@ -75,238 +76,70 @@ function UnifiedComparator({
   onChangeTargetVersion,
   isHighRiskChange,
 }: UnifiedComparatorProps) {
-  const [isOpen, setIsOpen] = useState(false);
-  const containerRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setIsOpen(false);
-      }
-    };
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setIsOpen(false);
-      }
-    };
-    if (isOpen) {
-      document.addEventListener('mousedown', handleClickOutside);
-      document.addEventListener('keydown', handleKeyDown);
-    }
-    return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [isOpen]);
-
-  const activeBase = versionsList.find((v) => v.version === baseVersion);
-  const activeTarget = versionsList.find((v) => v.version === targetVersion);
+  const options =
+    versionsList.length > 0
+      ? versionsList
+      : [{ version: baseVersion || '1.0.0', status: 'ACTIVE' }];
 
   return (
-    <div className="relative inline-block" ref={containerRef}>
-      {/* Option 1: Single Unified Capsule Button */}
-      <button
-        type="button"
-        onClick={() => setIsOpen(!isOpen)}
-        className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-mono text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 shadow-2xs transition-all cursor-pointer group"
-        title="Open Comparison Version Scope"
-      >
-        <span className="text-xs font-sans font-extrabold uppercase tracking-wider text-slate-400">
-          Compare:
-        </span>
+    <div className="inline-flex flex-wrap items-center gap-2 px-2.5 py-1 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/80 dark:bg-slate-800/70 text-xs">
+      <span className="font-semibold text-slate-500 dark:text-slate-400">Compare:</span>
 
-        {/* Base Version Chip */}
-        <span className="inline-flex items-center gap-1 font-bold text-slate-800 dark:text-slate-200">
-          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-          <span>{baseVersion || '1.0.0'}</span>
-        </span>
-
-        <ArrowRight className="w-3 h-3 text-slate-400 group-hover:text-slate-600 transition-colors shrink-0" />
-
-        {/* Target Version Chip */}
-        <span className="inline-flex items-center gap-1 font-bold text-amber-700 dark:text-amber-300">
-          <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
-          <span>{targetVersion || '1.0.0'}</span>
-        </span>
-
-        <span className="text-slate-200 dark:text-slate-700">|</span>
-
-        {/* Delta Risk Pill */}
-        <span
-          className={`inline-flex items-center gap-1 text-xs font-sans font-bold ${
-            isHighRiskChange
-              ? 'text-rose-600 dark:text-rose-400'
-              : 'text-emerald-600 dark:text-emerald-400'
-          }`}
+      <label className="inline-flex items-center gap-1.5">
+        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+        <select
+          aria-label="Base version"
+          value={baseVersion}
+          onChange={(e) => onChangeBaseVersion(e.target.value)}
+          className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 font-mono text-xs font-semibold text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-brand-500/20 cursor-pointer"
         >
-          {isHighRiskChange ? (
-            <>
-              <AlertTriangle className="w-3 h-3 text-rose-500 shrink-0" />
-              <span className="hidden xl:inline">High-Risk</span>
-            </>
-          ) : (
-            <>
-              <CheckCircle2 className="w-3 h-3 text-emerald-500 shrink-0" />
-              <span className="hidden xl:inline">Low-Risk</span>
-            </>
-          )}
-        </span>
+          {options.map((v) => (
+            <option key={`base-${v.version}`} value={v.version}>
+              {v.version}{v.status ? ` (${v.status})` : ''}
+            </option>
+          ))}
+        </select>
+      </label>
 
-        <ChevronDown
-          className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-200 ${
-            isOpen ? 'rotate-180 text-slate-700 dark:text-slate-200' : ''
-          }`}
-        />
-      </button>
+      <ArrowRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
 
-      {/* Unified Comparison Scope Popover */}
-      {isOpen && (
-        <div className="absolute top-full mt-2 right-0 z-50 w-[380px] sm:w-[480px] rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-4 animate-in fade-in zoom-in-95 duration-150">
-          {/* Header */}
-          <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
-            <div className="flex items-center gap-2">
-              <div className="p-1.5 rounded-lg bg-brand-500/10 text-brand-600 dark:text-brand-400">
-                <SlidersHorizontal className="w-4 h-4" />
-              </div>
-              <div>
-                <h4 className="text-xs font-extrabold text-slate-900 dark:text-slate-100">
-                  Version Comparison Scope
-                </h4>
-                <p className="text-xs text-slate-500">
-                  Select baseline and candidate versions to compute delta
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setIsOpen(false)}
-              className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
+      <label className="inline-flex items-center gap-1.5">
+        <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" />
+        <select
+          aria-label="Target version"
+          value={targetVersion}
+          onChange={(e) => onChangeTargetVersion(e.target.value)}
+          className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 font-mono text-xs font-semibold text-amber-700 dark:text-amber-300 focus:outline-none focus:ring-2 focus:ring-amber-500/20 cursor-pointer"
+        >
+          {options.map((v) => (
+            <option key={`target-${v.version}`} value={v.version}>
+              {v.version}{v.status ? ` (${v.status})` : ''}
+            </option>
+          ))}
+        </select>
+      </label>
 
-          {/* 2-Column Selectors */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 py-3">
-            {/* Column 1: Base Version */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                  <span>Base (Baseline)</span>
-                </span>
-                <span className="text-xs text-slate-400 font-mono">
-                  {versionsList.length} total
-                </span>
-              </div>
+      <span className="hidden sm:inline text-slate-300 dark:text-slate-700">|</span>
 
-              <div className="max-h-48 overflow-y-auto space-y-1 p-1 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-800 scrollbar-thin">
-                {versionsList.length === 0 ? (
-                  <div className="py-4 text-center text-xs text-slate-400">No versions declared</div>
-                ) : (
-                  versionsList.map((v) => {
-                    const isSelected = v.version === baseVersion;
-                    const isProd = v.type === 'PRODUCTION' || v.status === 'ACTIVE';
-                    return (
-                      <button
-                        key={`pop-base-${v.version}`}
-                        type="button"
-                        onClick={() => onChangeBaseVersion(v.version)}
-                        className={`w-full px-2.5 py-1.5 rounded-lg text-left text-xs font-mono flex items-center justify-between gap-1.5 transition-all cursor-pointer ${
-                          isSelected
-                            ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 font-bold border border-emerald-300/80 dark:border-emerald-700/80'
-                            : 'text-slate-700 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800'
-                        }`}
-                      >
-                        <span className="truncate">{v.version}</span>
-                        <div className="flex items-center gap-1 shrink-0">
-                          {isProd && (
-                            <span className="text-xs font-sans font-bold px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-300">
-                              Active
-                            </span>
-                          )}
-                          {isSelected && (
-                            <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                          )}
-                        </div>
-                      </button>
-                    );
-                  })
-                )}
-              </div>
-            </div>
-
-            {/* Column 2: Target Version */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400 flex items-center gap-1">
-                  <span className="w-2 h-2 rounded-full bg-amber-500" />
-                  <span>Target (Candidate)</span>
-                </span>
-                <span className="text-xs text-slate-400 font-mono">
-                  {versionsList.length} total
-                </span>
-              </div>
-
-              <div className="max-h-48 overflow-y-auto space-y-1 p-1 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-800 scrollbar-thin">
-                {versionsList.length === 0 ? (
-                  <div className="py-4 text-center text-xs text-slate-400">No versions declared</div>
-                ) : (
-                  versionsList.map((v) => {
-                    const isSelected = v.version === targetVersion;
-                    return (
-                      <button
-                        key={`pop-target-${v.version}`}
-                        type="button"
-                        onClick={() => onChangeTargetVersion(v.version)}
-                        className={`w-full px-2.5 py-1.5 rounded-lg text-left text-xs font-mono flex items-center justify-between gap-1.5 transition-all cursor-pointer ${
-                          isSelected
-                            ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-900 dark:text-amber-200 font-bold border border-amber-300/80 dark:border-amber-700/80'
-                            : 'text-slate-700 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800'
-                        }`}
-                      >
-                        <span className="truncate">{v.version}</span>
-                        <div className="flex items-center gap-1 shrink-0">
-                          {v.status && (
-                            <span className="text-xs font-sans font-bold px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-300">
-                              {v.status}
-                            </span>
-                          )}
-                          {isSelected && (
-                            <Check className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                          )}
-                        </div>
-                      </button>
-                    );
-                  })
-                )}
-              </div>
-            </div>
-          </div>
-
-          {/* Footer: Current Summary */}
-          <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs">
-            <span className="text-slate-500 text-xs">
-              Comparing{' '}
-              <strong className="text-slate-800 dark:text-slate-200 font-mono">
-                {baseVersion}
-              </strong>{' '}
-              ➔{' '}
-              <strong className="text-amber-600 dark:text-amber-400 font-mono">
-                {targetVersion}
-              </strong>
-            </span>
-
-            <button
-              type="button"
-              onClick={() => setIsOpen(false)}
-              className="px-3 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-slate-200 text-xs font-bold transition-colors cursor-pointer"
-            >
-              Apply Scope
-            </button>
-          </div>
-        </div>
-      )}
+      <span
+        className={`hidden sm:inline-flex items-center gap-1 font-semibold ${
+          isHighRiskChange
+            ? 'text-rose-600 dark:text-rose-400'
+            : 'text-emerald-600 dark:text-emerald-400'
+        }`}
+      >
+        {isHighRiskChange ? (
+          <>
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+            <span>High Risk</span>
+          </>
+        ) : (
+          <>
+            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+            <span>Low Risk</span>
+          </>
+        )}
+      </span>
     </div>
   );
 }
@@ -321,6 +154,7 @@ export function ReviewDecisionBar({
   securityScore,
   scanFailed,
   canApprove,
+  canPublish = true,
   canReject,
   actionLoading,
   onRequestChanges,
@@ -370,7 +204,7 @@ export function ReviewDecisionBar({
   const isScoreClean = securityScore >= 80;
 
   return (
-    <div className="fixed top-16 left-0 right-0 z-20 w-full bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 shadow-xs">
+    <div className="sticky top-[72px] z-20 w-full bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 shadow-xs">
       {/* Deck 1: Identity & Decision Actions (Aligned with max-w-[1700px] grid) */}
       <div className="border-b border-slate-100 dark:border-slate-800/70">
         <div className="max-w-[1700px] mx-auto px-4 sm:px-6 py-2.5 sm:py-3 flex items-center justify-between gap-3 flex-wrap sm:flex-nowrap">
@@ -443,19 +277,6 @@ export function ReviewDecisionBar({
                 <button
                   type="button"
                   disabled={Boolean(actionLoading)}
-                  onClick={onRejectRevision}
-                  className="px-3 py-1.5 rounded-xl text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 border border-rose-200 dark:border-rose-800 shadow-2xs transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                  title="Reject and discard this revision"
-                >
-                  <XCircle className="w-3.5 h-3.5 text-rose-500" />
-                  <span className="hidden sm:inline">Reject</span>
-                </button>
-              )}
-
-              {canReject && (
-                <button
-                  type="button"
-                  disabled={Boolean(actionLoading)}
                   onClick={onRequestChanges}
                   className="px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-700 hover:bg-amber-100 dark:hover:bg-amber-900/50 shadow-2xs transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                   title="Send actionable change requests to developer"
@@ -478,7 +299,7 @@ export function ReviewDecisionBar({
                 </button>
               )}
 
-              {canApprove && (
+              {canApprove && canPublish && (
                 <button
                   type="button"
                   disabled={Boolean(actionLoading) || scanFailed}
@@ -497,7 +318,7 @@ export function ReviewDecisionBar({
 
       {/* Deck 2: Sub-Tabs Navigation & Unified Comparator (Linear/Vercel Clean Style) */}
       {tabs && tabs.length > 0 && (
-        <div className="max-w-[1700px] mx-auto px-4 sm:px-6 pt-0.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="max-w-[1700px] mx-auto px-4 sm:px-6 pt-1.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           {/* Subnav Tabs: Crisp Underline Navigation with Muted Counters */}
           <div className="flex space-x-1 sm:space-x-2 overflow-x-auto scrollbar-none -mb-px">
             {tabs.map((tab) => {

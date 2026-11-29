@@ -37,6 +37,11 @@ import {
   getStepsCompletionMap,
   getWizardStepMissing,
 } from '../utils/stepValidation.utils';
+import {
+  clearGitFieldsForArtifact,
+  sanitizeFlutterConfigForSubmit,
+  GIT_ONLY_FLUTTER_KEYS,
+} from '../utils/flutterConfig.utils';
 import { STEP_SECTIONS, TOTAL_STEPS } from '../constants';
 
 export const DRAFT_STORAGE_KEY = 'fsa_register_miniapp_draft';
@@ -662,11 +667,15 @@ export function useMiniAppRegister() {
       setPendingArchiveFile(null);
     }
     setFormData((prev) => {
-      const nextFlutter: FlutterPackageConfigDto = {
+      const mergedFlutter: FlutterPackageConfigDto = {
         sourceType: SourceType.ARTIFACT,
         ...(prev.integrationConfigFlutter || {}),
         ...updates,
       };
+      const nextFlutter: FlutterPackageConfigDto =
+        updates.sourceType === SourceType.ARTIFACT || mergedFlutter.sourceType !== SourceType.GIT
+          ? (clearGitFieldsForArtifact(mergedFlutter) as FlutterPackageConfigDto)
+          : mergedFlutter;
       const nextPermissions =
         extraData?.detectedPermissions && extraData.detectedPermissions.length > 0
           ? extraData.detectedPermissions.map((p: any) => ({
@@ -687,6 +696,11 @@ export function useMiniAppRegister() {
       Object.keys(updates).forEach((key) => {
         delete next[`integrationConfigFlutter.${key}`];
       });
+      if (updates.sourceType === SourceType.ARTIFACT) {
+        GIT_ONLY_FLUTTER_KEYS.forEach((key) => {
+          delete next[`integrationConfigFlutter.${key}`];
+        });
+      }
       return next;
     });
   };
@@ -1083,7 +1097,13 @@ export function useMiniAppRegister() {
     setModalState((prev) => ({ ...prev, status: 'loading' }));
     const payload = { ...formData };
     if (payload.integrationMethod !== 'WEBVIEW') delete payload.integrationConfigWebView;
-    if (payload.integrationMethod !== 'FLUTTER_PACKAGE') delete payload.integrationConfigFlutter;
+    if (payload.integrationMethod !== 'FLUTTER_PACKAGE') {
+      delete payload.integrationConfigFlutter;
+    } else if (payload.integrationConfigFlutter) {
+      payload.integrationConfigFlutter = sanitizeFlutterConfigForSubmit(
+        payload.integrationConfigFlutter,
+      ) as FlutterPackageConfigDto;
+    }
 
     try {
       await miniappsApi.createDraft(payload);

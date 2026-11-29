@@ -104,6 +104,16 @@ export class BuildStageUpdateDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(32)
+  buildType?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  miniAppSet?: string;
+
+  @IsOptional()
+  @IsString()
   @MaxLength(2000)
   details?: string;
 }
@@ -137,6 +147,26 @@ export class BuildCallbackDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(32)
+  miniAppSet?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  repoName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  targetPlatform?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  miniAppId?: string;
+
+  @IsOptional()
+  @IsString()
   @MaxLength(2048)
   apkUrl?: string;
 
@@ -152,4 +182,9 @@ export class BuildCallbackDto {
   @IsOptional()
   @IsString()
   error?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  details?: string;
 }

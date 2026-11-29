@@ -46,10 +46,45 @@ describe('BuildGitCredentialsService.list', () => {
       { appId: 'token_app', repoUrl: 'https://git.example.com/p/t.git', host: 'git.example.com', path: 'p/t.git', type: 'token', token: 'glpat-123' },
     ]);
     expect(r.skipped).toEqual([]);
-    // Only apps that will be in the build
+    // Debug queries all BUILD_CANDIDATE_STATUSES so cross-method pendingRevision switches are included
     const where = (repo.find.mock.calls[0] as any)[0].where;
-    expect(where.integrationMethod).toBe('FLUTTER_PACKAGE');
+    expect(where.integrationMethod).toBeUndefined();
     expect(where.appStatus._value).toEqual(BUILD_CANDIDATE_STATUSES);
+  });
+
+  it('filters release DB query to FLUTTER_PACKAGE and resolves pendingRevision git credentials in debug', async () => {
+    const { svc: releaseSvc, repo: releaseRepo } = serviceWith([]);
+    await releaseSvc.list('release');
+    expect((releaseRepo.find.mock.calls[0] as any)[0].where.integrationMethod).toBe('FLUTTER_PACKAGE');
+
+    const { svc: debugSvc } = serviceWith([
+      {
+        appId: 'rev_git_app',
+        lifecycleStatus: 'ACTIVE',
+        integrationMethod: 'WEBVIEW',
+        integrationConfig: { url: 'https://example.com' },
+        pendingRevision: {
+          revisionStatus: 'TESTING',
+          integrationMethod: 'FLUTTER_PACKAGE',
+          integrationConfig: {
+            sourceType: 'GIT',
+            repoUrl: 'https://git.example.com/p/rev.git',
+            gitAccessToken: 'glpat-rev',
+          },
+        },
+      },
+    ]);
+    const r = await debugSvc.list('debug');
+    expect(r.credentials).toEqual([
+      {
+        appId: 'rev_git_app',
+        repoUrl: 'https://git.example.com/p/rev.git',
+        host: 'git.example.com',
+        path: 'p/rev.git',
+        type: 'token',
+        token: 'glpat-rev',
+      },
+    ]);
   });
 
   it('says why a private repository cannot be set up, without secrets', async () => {

@@ -171,3 +171,27 @@ kubectl rollout status deployment/super-app-client -n super-app
 | **Nexus Registry** | `https://app.fintechcenterfsa.com/nexus/` | Package & SDK Artifact Repository |
 | **Jenkins CI/CD** | `https://app.fintechcenterfsa.com/jenkins/` | Pipeline Automation Engine (Test builds only) |
 | **Harbor Registry** | `https://registry.fintechcenterfsa.com/` | Container Image Registry (`super-app` project) |
+
+---
+
+## Troubleshooting: Active MiniApp Missing from Release / Test Build
+
+If a live or testing Flutter miniapp shows `"<App> is not in this Super App build, so this is a capability simulator"` on mobile, check these exact invariants in order:
+
+1. **Lifecycle & Entity Getters (`app-status.ts`, `build-miniapps.service.ts`)**:
+   - `lifecycleOf({ appStatus: 'DRAFT', stage: 'ACTIVE' })` must return `'ACTIVE'` (never fall back to `'DRAFT'`).
+   - When `BuildMiniAppsService.plan()` builds `effectiveApp` for a `TESTING` / `TEST_PASSED` `pendingRevision`, never strip `MiniApp.prototype` getters via `{ ...app }` without explicitly preserving `lifecycleStatus: app.lifecycleStatus` and `buildStatus: app.buildStatus` — otherwise `buildExclusionReason` sees `undefined` (`"no stage is not part of a test build"`).
+2. **Release vs Test Callback & Download Routing (`release-assembly-verification.service.ts`, `apk-download.controller.ts`)**:
+   - `superapp-test-build` compiles with `BUILD_TYPE=release` (AOT lean ARM64) and uploads to `apk-test-builds`. Always pass `miniAppSet: params.MINIAPP_SET` and check `body.miniAppSet === 'release' || body.repoName === 'apk-releases'` so test builds never get `type=release` download URLs (and release builds never overwrite `ACTIVE` apps to `TESTING` or `BUILD_FAILED`).
+   - `ApkDownloadController` (`type=release`) must never fall back to `superapp-test.apk`.
+   - `monitorJenkinsReleaseBuild` must poll `jobName: 'superapp-release-build'`.
+3. **Version Constraint & Package Name (`miniapp-dependency.util.ts`, `miniapp-registry.render.ts`)**:
+   - `normalizeVersionConstraint()` must strip leading `v` (e.g. `v1.0.0` → `^1.0.0`) before `SAFE_VERSION` validation.
+   - `canonicalPackageNameOf()` must check `nexusPublishedPackage`, `packageName`, `gitUrl`, and `appId` before `name`.
+   - Packages with custom entry widgets (e.g. `ma_flutter_trust_regulator` → `TrustRegulatorAppEntry`) must be mapped in `FIXED_ENTRIES` or `integrationConfig.entryPoint`, and export `typedef MiniAppEntry = ...;` for compatibility.
+4. **Jenkins Fail-Fast & Artifact Naming (`Jenkinsfile.superapp-release-build`, `Jenkinsfile.superapp-test-build`, `sync_miniapps.dart`)**:
+   - Both Jenkinsfiles run `sync_miniapps.dart --strict` and fail (`exit 1`) on missing `sync_miniapps.dart` or non-200 `build-miniapps` responses instead of silently building stale committed `pubspec.yaml`.
+   - `Jenkinsfile.superapp-release-build` must upload both `superapp-release-${RELEASE_VERSION}.apk` and `app-release.apk`, and `write-git-config.js` must read `c.repoUrl || c.repositoryUrl`.
+5. **Web Preview Caching (`superapp-web.controller.ts`, `superapp_backoffice/public/superapp-sandbox`)**:
+   - Non-HTML Flutter Web assets (`main.dart.js`, `flutter_bootstrap.js`) must return `Cache-Control: no-store, no-cache, must-revalidate, private` and `CDN-Cache-Control: no-store` to bypass Cloudflare's 4-hour `.js` cache (while keeping `Cache-Control: no-cache` on `index.html`).
+   - Ensure no static `superapp_backoffice/public/superapp-sandbox/` directory shadows `src/app/superapp-sandbox/[[...path]]/route.ts`.

@@ -7,6 +7,13 @@ import { superAppApi, miniappsApi, MiniApp } from '@/api';
 import { SuperAppReleaseCompareModal } from '@/components/releases/SuperAppReleaseCompareModal';
 import { SuperAppRebuildPanel } from '@/components/releases/SuperAppRebuildPanel';
 import { useAuth } from '@/lib/auth';
+import {
+  isReleaseQueueEligible,
+  resolveMiniAppPackageName,
+  resolveMiniAppReleaseVersion,
+  extractReleaseVerificationIssues,
+} from '@/lib/release-assembly.helper';
+import { toast } from '@/components/ui/Toast';
 import { SearchFilterBar } from '@/components/ui/SearchFilterBar';
 import { Pagination } from '@/components/ui/Pagination';
 import { AppLogoAvatar } from '@/components/ui/AppLogoAvatar';
@@ -27,6 +34,7 @@ export default function ReleasesPage() {
   const [releaseVersion, setReleaseVersion] = useState('v0.0.3');
   const [isAssembling, setIsAssembling] = useState(false);
   const [gate2Result, setGate2Result] = useState<any>(null);
+  const [verifyError, setVerifyError] = useState<string | null>(null);
   const [releaseBuildStages, setReleaseBuildStages] = useState<Record<string, any> | null>(null);
   const [releaseBuildStatus, setReleaseBuildStatus] = useState<'BUILDING' | 'COMPLETED' | 'FAILED' | null>(null);
   const [releaseBuildError, setReleaseBuildError] = useState<string | null>(null);
@@ -110,15 +118,9 @@ export default function ReleasesPage() {
     miniappsApi.getAll({ limit: 100 })
       .then((res) => {
         const list = Array.isArray(res) ? res : (res?.data ?? []);
-        // Only Live apps and apps with an Active (approved for release) version stage
+        // Only Live apps and non-suspended/non-archived apps with an Active version stage
         // are eligible for Official SuperApp Release assembly.
-        setApps(
-          list.filter((app) => {
-            const status = appStatusOf(app);
-            const stage = versionStageOf(app);
-            return status === 'LIVE' || stage === 'ACTIVE';
-          }),
-        );
+        setApps(list.filter(isReleaseQueueEligible));
         setIsLoading(false);
       })
       .catch(() => setIsLoading(false));
@@ -158,15 +160,16 @@ export default function ReleasesPage() {
 
   const handleRunGate2 = async () => {
     setIsAssembling(true);
+    setVerifyError(null);
     try {
       const payload = {
         releaseVersion,
         miniApps: apps.map(a => ({
           id: a.id,
           name: a.name || 'MiniApp',
-          packageName: a.integrationConfig?.packageName || (a.integrationMethod === 'FLUTTER_PACKAGE' ? 'ma_flutter_trust_regulator' : a.integrationMethod === 'DEEP_LINK' ? (a.integrationConfig?.urlScheme || a.appId) : 'webview_package'),
-          version: a.version || '0.0.2',
-          declaredPermissions: a.permissions || [{ type: 'NFC' }],
+          packageName: resolveMiniAppPackageName(a),
+          version: resolveMiniAppReleaseVersion(a),
+          declaredPermissions: a.permissions || a.capabilities || [],
         })),
       };
 
@@ -183,8 +186,11 @@ export default function ReleasesPage() {
       if (data?.success || data?.status === 'ASSEMBLY_STARTED') {
         fetchNextVersion();
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error('Failed to run Gate 2 assembly', err);
+      const msg = err?.response?.data?.message || err?.message || 'Failed to verify release assembly.';
+      setVerifyError(msg);
+      toast.error(msg, 'Release Verification Failed');
     } finally {
       setIsAssembling(false);
     }
@@ -368,8 +374,27 @@ export default function ReleasesPage() {
         </div>
       </div>
 
+      {/* Verification Error Alert */}
+      {verifyError && (
+        <div className="p-4 rounded-2xl border border-rose-200 dark:border-rose-800/70 bg-rose-50 dark:bg-rose-950/40 text-xs text-rose-900 dark:text-rose-200 flex items-start justify-between gap-3">
+          <div>
+            <p className="font-bold text-sm text-rose-800 dark:text-rose-100">Release Verification Error</p>
+            <p className="mt-1">{verifyError}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setVerifyError(null)}
+            className="text-rose-600 dark:text-rose-300 font-semibold hover:underline shrink-0"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {/* Security Gate 2 Live Audit Card */}
-      {gate2Result && (
+      {gate2Result && (() => {
+        const verificationIssues = extractReleaseVerificationIssues(gate2Result);
+        return (
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-sm animate-fade-in space-y-4">
           <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
             <div className="flex items-center space-x-3">
@@ -400,6 +425,68 @@ export default function ReleasesPage() {
               </span>
             </div>
           </div>
+
+          {verificationIssues.hasIssues && (
+            <div className="p-4 rounded-xl border border-rose-200 dark:border-rose-800/70 bg-rose-50/80 dark:bg-rose-950/40 space-y-3 text-xs">
+              <div className="flex items-center justify-between">
+                <h4 className="font-bold text-rose-900 dark:text-rose-100">
+                  Verification Issues &amp; Mismatches Detected
+                </h4>
+                <span className="font-mono text-[11px] font-bold text-rose-700 dark:text-rose-300">
+                  {verificationIssues.conflicts.length + verificationIssues.mismatches.length + verificationIssues.skipped.length + verificationIssues.failedApps.length} issue(s)
+                </span>
+              </div>
+              {verificationIssues.conflicts.length > 0 && (
+                <div className="space-y-1">
+                  <p className="font-semibold text-rose-800 dark:text-rose-200">Conflicts</p>
+                  <ul className="list-disc pl-5 space-y-1 text-rose-800 dark:text-rose-200">
+                    {verificationIssues.conflicts.map((conflict, idx) => (
+                      <li key={idx}>{conflict}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {verificationIssues.mismatches.length > 0 && (
+                <div className="space-y-1">
+                  <p className="font-semibold text-rose-800 dark:text-rose-200">Package Mismatches</p>
+                  <ul className="list-disc pl-5 space-y-1 text-rose-800 dark:text-rose-200">
+                    {verificationIssues.mismatches.map((m, idx) => (
+                      <li key={idx}>
+                        <span className="font-mono font-semibold">{m.packageName}</span>: {m.message}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {verificationIssues.failedApps.length > 0 && (
+                <div className="space-y-1">
+                  <p className="font-semibold text-rose-800 dark:text-rose-200">Checksum Verification Failures</p>
+                  <ul className="list-disc pl-5 space-y-1 text-rose-800 dark:text-rose-200">
+                    {verificationIssues.failedApps.map((app, idx) => (
+                      <li key={app.id || idx}>
+                        <span className="font-mono font-semibold">{app.packageName}</span>
+                        {app.version ? ` (${app.version})` : ''}: approved{' '}
+                        <span className="font-mono">{app.approvedChecksum || 'missing'}</span> vs Nexus{' '}
+                        <span className="font-mono">{app.nexusChecksum || 'missing'}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {verificationIssues.skipped.length > 0 && (
+                <div className="space-y-1">
+                  <p className="font-semibold text-rose-800 dark:text-rose-200">Skipped MiniApps</p>
+                  <ul className="list-disc pl-5 space-y-1 text-rose-800 dark:text-rose-200">
+                    {verificationIssues.skipped.map((s, idx) => (
+                      <li key={idx}>
+                        <span className="font-mono font-semibold">{s.appId}</span>: {s.reason}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Release Build Steps */}
           {releaseBuildStages && (
@@ -507,7 +594,8 @@ export default function ReleasesPage() {
             </div>
           )}
         </div>
-      )}
+        );
+      })()}
 
       {/* Approved MiniApps List Table with Clear Version Badging */}
       <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm overflow-hidden">
@@ -593,11 +681,11 @@ export default function ReleasesPage() {
                 ? matchingResult.verifiedApps.map((a: any) => ({
                     id: a.id,
                     packageName: a.packageName,
-                    verified: a.digestMatched !== false,
+                    verified: a.checksumMatched !== false && a.digestMatched !== false,
                   }))
                 : filteredApps.map((a) => ({
                     id: a.id,
-                    packageName: a.integrationConfig?.packageName || a.appId,
+                    packageName: resolveMiniAppPackageName(a),
                     verified: true,
                   }));
             const sortedArtifacts = [...artifactRows].sort((a, b) => Number(a.verified) - Number(b.verified));
@@ -606,11 +694,12 @@ export default function ReleasesPage() {
               ? matchingResult.manifest.consolidatedPermissions
               : Array.from(
                   new Set(
-                    filteredApps.flatMap((a) =>
-                      Array.isArray(a.permissions)
-                        ? a.permissions.map((p: any) => (typeof p === 'string' ? p : p?.type)).filter(Boolean)
-                        : [],
-                    ),
+                    filteredApps.flatMap((a) => {
+                      const list = a.permissions || a.capabilities || [];
+                      return Array.isArray(list)
+                        ? list.map((p: any) => (typeof p === 'string' ? p : p?.type)).filter(Boolean)
+                        : [];
+                    }),
                   ),
                 );
             const verifiedCount = sortedArtifacts.filter((a) => a.verified).length;
@@ -735,10 +824,10 @@ export default function ReleasesPage() {
                 </tr>
               ) : (
                 paginatedApps.map(app => {
-                  const hasLiveVersion = Boolean(app.currentReleaseVersion || app.status === 'ACTIVE');
-                  const liveVerStr = app.currentReleaseVersion || (hasLiveVersion ? '1.0.0' : '-');
-                  const candidateVerStr = app.version || '0.0.2';
-                  const isUpgraded = liveVerStr !== '-' && liveVerStr !== candidateVerStr;
+                  const candidateVerStr = resolveMiniAppReleaseVersion(app) || '-';
+                  const hasLiveVersion = Boolean(app.currentReleaseVersion || appStatusOf(app) === 'LIVE' || app.status === 'ACTIVE');
+                  const liveVerStr = app.currentReleaseVersion || (hasLiveVersion ? candidateVerStr : '-');
+                  const isUpgraded = liveVerStr !== '-' && candidateVerStr !== '-' && liveVerStr !== candidateVerStr;
 
                   return (
                     <tr key={app.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors">
@@ -750,7 +839,7 @@ export default function ReleasesPage() {
                               {app.name || 'Unknown'}
                             </Link>
                             <div className="font-mono text-xs text-slate-400">
-                              {app.integrationConfig?.packageName || app.appId || 'ma_flutter_trust_regulator'}
+                              {resolveMiniAppPackageName(app)}
                             </div>
                           </div>
                         </div>
@@ -775,7 +864,7 @@ export default function ReleasesPage() {
                             : 'bg-accent-50 text-accent-800 dark:bg-accent-950/40 dark:text-accent-300 border border-accent-200'
                         }`}>
                           <DotBadge color="bg-accent-500" />
-                          <span>{isUpgraded ? 'Update:' : 'Candidate:'} v{candidateVerStr}</span>
+                          <span>{isUpgraded ? 'Update:' : 'Candidate:'} {candidateVerStr !== '-' ? (candidateVerStr.startsWith('v') ? candidateVerStr : `v${candidateVerStr}`) : '-'}</span>
                         </span>
                       </td>
                       <td className="px-6 py-4 text-xs font-semibold text-slate-600 dark:text-slate-400">

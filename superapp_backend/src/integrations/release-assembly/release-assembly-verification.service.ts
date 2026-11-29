@@ -22,6 +22,12 @@ import { NotificationsService, MailService } from '../../notifications';
 import { resolveBackofficeBaseUrl } from '../../common/utils/network.utils';
 import { PubspecInjectorService } from '../flutter/pubspec-injector.service';
 import {
+  canonicalPackageNameOf,
+} from '../flutter/miniapp-dependency.util';
+import { gitSourceUrlOf, isGitSource } from '../flutter/git-source.util';
+import { BuildMiniAppsService } from '../../native-sdk-codegen/build-miniapps.service';
+import { NativeSdkCodegenService } from '../../native-sdk-codegen/native-sdk-codegen.service';
+import {
   VerifyAndAssembleReleaseDto,
   ReleaseAssemblyAuditResult,
   BuildStageUpdateDto,
@@ -39,6 +45,9 @@ interface VerifiedAppRecord {
   checksumMatched: boolean;
   dependencies: Record<string, string>;
 }
+
+const stripLeadingV = (v?: string | null): string =>
+  String(v || '').trim().replace(/^v(?=\d)/i, '');
 
 @Injectable()
 export class ReleaseAssemblyVerificationService {
@@ -62,7 +71,29 @@ export class ReleaseAssemblyVerificationService {
     private readonly runs?: MiniAppRunsService,
     @Optional()
     private readonly superAppWebService?: SuperAppWebService,
+    @Optional()
+    private readonly buildMiniApps?: BuildMiniAppsService,
+    @Optional()
+    private readonly nativeSdkCodegen?: NativeSdkCodegenService,
   ) {}
+
+  private releaseManifestPath(): string {
+    const override = this.configService.get<string>('SUPER_APP_RELEASE_MANIFEST_PATH');
+    return override && override.trim()
+      ? path.resolve(override.trim())
+      : path.resolve(process.cwd(), 'data', 'super_app_release.json');
+  }
+
+  private isProtectedActiveApp(app: Partial<MiniApp> | null | undefined): boolean {
+    if (!app) return false;
+    return (
+      app.appStatus === AppStatus.LIVE ||
+      Boolean(app.liveVersionId) ||
+      String(app.versionStage || '').toUpperCase() === 'ACTIVE' ||
+      String(app.lifecycleStatus || '').toUpperCase() === 'ACTIVE' ||
+      (Array.isArray(app.versions) && app.versions.some((v) => v?.status === 'ACTIVE'))
+    );
+  }
 
   /**
    * Records that a build of [version] succeeded, so the next build gets a new
@@ -98,48 +129,304 @@ export class ReleaseAssemblyVerificationService {
     // Track shared dependencies to detect version collisions
     const sharedDependencyMap: Map<string, Set<string>> = new Map();
 
+    // Consult authoritative release planners & active DB miniapps
+    const [releasePlan, nativeManifest, candidateDbApps] = await Promise.all([
+      this.buildMiniApps ? this.buildMiniApps.plan('release') : Promise.resolve(null),
+      this.nativeSdkCodegen ? this.nativeSdkCodegen.buildManifest('release') : Promise.resolve(null),
+      this.miniappRepository.find({
+        where: {
+          appStatus: In([AppStatus.DRAFT, AppStatus.LIVE, AppStatus.SUSPENDED]),
+          integrationMethod: In(['FLUTTER_PACKAGE', 'NATIVE_SDK']),
+        },
+        relations: { versions: true },
+      }),
+    ]);
+
+    const dbApps = candidateDbApps || [];
+    const activeReleaseApps = dbApps.filter((a) => {
+      const rawStatus = String(a.appStatus || '').toUpperCase();
+      if (['ARCHIVED', 'REJECTED', 'INACTIVE'].includes(rawStatus)) return false;
+      return this.isProtectedActiveApp(a);
+    });
+
+    const dbById = new Map<string, MiniApp>();
+    const dbByAppId = new Map<string, MiniApp>();
+    const dbByPkg = new Map<string, MiniApp>();
+    for (const dbApp of dbApps) {
+      if (dbApp.id) dbById.set(dbApp.id, dbApp);
+      if (dbApp.appId) dbByAppId.set(dbApp.appId, dbApp);
+      if (String(dbApp.integrationMethod || '').toUpperCase() === 'FLUTTER_PACKAGE') {
+        dbByPkg.set(canonicalPackageNameOf(dbApp), dbApp);
+      }
+    }
+
+    const matchesDtoApp = (dbApp: MiniApp): boolean => {
+      const cfg = (dbApp.integrationConfig || {}) as Record<string, any>;
+      const pkgName =
+        String(dbApp.integrationMethod || '').toUpperCase() === 'FLUTTER_PACKAGE'
+          ? canonicalPackageNameOf(dbApp)
+          : undefined;
+      return dto.miniApps.some(
+        (m) =>
+          m.id === dbApp.id ||
+          (dbApp.appId && (m.id === dbApp.appId || m.packageName === dbApp.appId)) ||
+          (pkgName && m.packageName === pkgName) ||
+          (cfg.androidPackageName && m.packageName === cfg.androidPackageName) ||
+          (cfg.iosModuleName && m.packageName === cfg.iosModuleName),
+      );
+    };
+
+    if (releasePlan) {
+      for (const skipped of releasePlan.skipped) {
+        conflicts.push(
+          `Release build planner skipped Flutter miniapp '${skipped.appId}': ${skipped.reason}`,
+        );
+        allChecksumsMatched = false;
+      }
+
+      for (const activeApp of activeReleaseApps) {
+        if (String(activeApp.integrationMethod || '').toUpperCase() !== 'FLUTTER_PACKAGE') continue;
+        const pkgName = canonicalPackageNameOf(activeApp);
+        const inPlan = releasePlan.packages.some(
+          (p) => p.appId === activeApp.appId || p.packageName === pkgName,
+        );
+        const inSkipped = releasePlan.skipped.some((s) => s.appId === activeApp.appId);
+        if (!inPlan && !inSkipped) {
+          conflicts.push(
+            `Active Flutter miniapp '${activeApp.appId || activeApp.name || activeApp.id}' is missing from release build plan.`,
+          );
+          allChecksumsMatched = false;
+        }
+      }
+
+      for (const planPkg of releasePlan.packages) {
+        const included = dto.miniApps.some(
+          (m) =>
+            m.packageName === planPkg.packageName ||
+            m.packageName === planPkg.appId ||
+            m.id === planPkg.appId ||
+            dbById.get(m.id)?.appId === planPkg.appId,
+        );
+        if (!included) {
+          conflicts.push(
+            `Active Flutter miniapp '${planPkg.appId}' (package '${planPkg.packageName}') is in release build plan but omitted from release assembly request.`,
+          );
+          allChecksumsMatched = false;
+        }
+      }
+    } else {
+      for (const activeApp of activeReleaseApps) {
+        if (
+          String(activeApp.integrationMethod || '').toUpperCase() === 'FLUTTER_PACKAGE' &&
+          !matchesDtoApp(activeApp)
+        ) {
+          conflicts.push(
+            `Active Flutter miniapp '${activeApp.appId || activeApp.name || activeApp.id}' is omitted from release assembly request.`,
+          );
+          allChecksumsMatched = false;
+        }
+      }
+    }
+
+    if (nativeManifest) {
+      for (const skipped of nativeManifest.skipped) {
+        conflicts.push(
+          `Native SDK manifest skipped '${skipped.appId}': ${skipped.reason}`,
+        );
+        allChecksumsMatched = false;
+      }
+
+      for (const activeApp of activeReleaseApps) {
+        if (String(activeApp.integrationMethod || '').toUpperCase() !== 'NATIVE_SDK') continue;
+        if (!matchesDtoApp(activeApp)) {
+          conflicts.push(
+            `Active Native SDK miniapp '${activeApp.appId || activeApp.name || activeApp.id}' is omitted from release assembly request.`,
+          );
+          allChecksumsMatched = false;
+        }
+        const cfg = (activeApp.integrationConfig || {}) as Record<string, any>;
+        const hasAndroidCoord =
+          Boolean(cfg.androidMavenGroupId && cfg.androidMavenArtifactId && cfg.androidMavenVersion) &&
+          nativeManifest.dependencies.includes(
+            `${cfg.androidMavenGroupId}:${cfg.androidMavenArtifactId}:${cfg.androidMavenVersion}`,
+          );
+        const hasIosCoord =
+          Boolean(cfg.iosModuleName) &&
+          nativeManifest.iosPods.some((p) => p.name === cfg.iosModuleName);
+        const inSkipped = nativeManifest.skipped.some((s) => s.appId === activeApp.appId);
+        if (!hasAndroidCoord && !hasIosCoord && !inSkipped) {
+          conflicts.push(
+            `Active Native SDK miniapp '${activeApp.appId || activeApp.name || activeApp.id}' is missing from release native SDK manifest.`,
+          );
+          allChecksumsMatched = false;
+        }
+      }
+    } else {
+      for (const activeApp of activeReleaseApps) {
+        if (
+          String(activeApp.integrationMethod || '').toUpperCase() === 'NATIVE_SDK' &&
+          !matchesDtoApp(activeApp)
+        ) {
+          conflicts.push(
+            `Active Native SDK miniapp '${activeApp.appId || activeApp.name || activeApp.id}' is omitted from release assembly request.`,
+          );
+          allChecksumsMatched = false;
+        }
+      }
+    }
+
     for (const app of dto.miniApps) {
-      // 1. Fetch package info from Nexus
       let nexusChecksum = '';
       let dependencies: Record<string, string> = {};
+
+      let dbApp =
+        dbById.get(app.id) ||
+        dbByAppId.get(app.id) ||
+        dbByAppId.get(app.packageName) ||
+        dbByPkg.get(app.packageName);
+      if (!dbApp && app.id) {
+        dbApp =
+          (await this.miniappRepository.findOne({ where: { id: app.id } })) ??
+          undefined;
+      }
+
+      const method = String(dbApp?.integrationMethod || '').toUpperCase();
+      const cfg = (dbApp?.integrationConfig || {}) as Record<string, any>;
+      const planPkg = releasePlan?.packages.find(
+        (p) =>
+          p.packageName === app.packageName ||
+          p.appId === app.packageName ||
+          p.appId === dbApp?.appId ||
+          p.appId === app.id,
+      );
 
       const isExternalScheme =
         app.packageName?.includes('://') ||
         app.packageName?.startsWith('DEEP_LINK') ||
-        app.packageName === 'webview_package';
+        app.packageName === 'webview_package' ||
+        method === 'WEBVIEW' ||
+        method === 'DEEP_LINK';
+      const isNativeSdk = method === 'NATIVE_SDK';
+      const isGitFlutterPackage =
+        !isExternalScheme &&
+        !isNativeSdk &&
+        (Boolean(planPkg && 'git' in planPkg.dependency) ||
+          (method === 'FLUTTER_PACKAGE' && isGitSource(cfg)));
 
       if (isExternalScheme) {
         nexusChecksum = crypto
           .createHash('sha256')
           .update(`${app.packageName}-${app.version}`)
           .digest('hex');
+      } else if (isNativeSdk) {
+        if (nativeManifest) {
+          const hasAndroidCoord =
+            Boolean(cfg.androidMavenGroupId && cfg.androidMavenArtifactId && cfg.androidMavenVersion) &&
+            nativeManifest.dependencies.includes(
+              `${cfg.androidMavenGroupId}:${cfg.androidMavenArtifactId}:${cfg.androidMavenVersion}`,
+            );
+          const hasIosCoord =
+            Boolean(cfg.iosModuleName) &&
+            nativeManifest.iosPods.some((p) => p.name === cfg.iosModuleName);
+          if (!hasAndroidCoord && !hasIosCoord) {
+            conflicts.push(
+              `Native SDK '${app.packageName}' is missing published coordinates in release native SDK manifest.`,
+            );
+            allChecksumsMatched = false;
+          }
+        }
+        nexusChecksum = crypto
+          .createHash('sha256')
+          .update(
+            JSON.stringify({
+              appId: dbApp?.appId || app.packageName,
+              version: app.version,
+              androidMavenGroupId: cfg.androidMavenGroupId,
+              androidMavenArtifactId: cfg.androidMavenArtifactId,
+              androidMavenVersion: cfg.androidMavenVersion,
+              iosModuleName: cfg.iosModuleName,
+              iosVersion: cfg.iosVersion,
+            }),
+          )
+          .digest('hex');
+      } else if (isGitFlutterPackage) {
+        if (releasePlan && (!planPkg || !('git' in planPkg.dependency))) {
+          conflicts.push(
+            `Git Flutter miniapp '${app.packageName}' is missing from release build plan.`,
+          );
+          allChecksumsMatched = false;
+        }
+        const gitDescriptor =
+          planPkg && 'git' in planPkg.dependency
+            ? planPkg.dependency.git
+            : {
+                url: gitSourceUrlOf(cfg),
+                ref: cfg.gitTag || cfg.gitBranch || cfg.gitRef || app.version,
+              };
+        nexusChecksum = crypto
+          .createHash('sha256')
+          .update(JSON.stringify(gitDescriptor))
+          .digest('hex');
       } else {
         try {
           const pkgInfo: any = await this.nexusService.getPackageInfo(
             app.packageName,
           );
-          if (!pkgInfo.exists) {
+          if (!pkgInfo?.exists) {
             conflicts.push(
               `Package '${app.packageName}' not found on Nexus pub-group.`,
             );
             allChecksumsMatched = false;
           } else {
-            // Look up specific version
+            const targetVer = stripLeadingV(app.version);
             const versionDetail =
-              pkgInfo.versions?.find((v: any) => v.version === app.version) ||
-              pkgInfo.latest;
-            if (versionDetail && versionDetail.pubspec) {
+              (Array.isArray(pkgInfo.versionDetails)
+                ? pkgInfo.versionDetails.find(
+                    (v: any) => stripLeadingV(v?.version) === targetVer,
+                  )
+                : undefined) ||
+              (!pkgInfo.versionDetails && Array.isArray(pkgInfo.versions)
+                ? pkgInfo.versions.find(
+                    (v: any) =>
+                      typeof v === 'object' &&
+                      stripLeadingV(v?.version) === targetVer,
+                  )
+                : undefined) ||
+              (pkgInfo.latest &&
+              stripLeadingV(pkgInfo.latest.version) === targetVer
+                ? pkgInfo.latest
+                : undefined);
+
+            const hasStringVersion =
+              !pkgInfo.versionDetails &&
+              Array.isArray(pkgInfo.versions) &&
+              pkgInfo.versions.some(
+                (v: any) =>
+                  typeof v === 'string' && stripLeadingV(v) === targetVer,
+              );
+
+            if (!versionDetail && !hasStringVersion) {
+              conflicts.push(
+                `Version '${app.version}' of package '${app.packageName}' was not found on Nexus pub-group.`,
+              );
+              allChecksumsMatched = false;
+            } else if (versionDetail?.pubspec) {
               dependencies = versionDetail.pubspec.dependencies || {};
-              // Compute deterministic checksum of published metadata & archive
-              const payloadToHash = JSON.stringify(versionDetail.pubspec);
-              nexusChecksum = crypto
+              const pubspecDigest = crypto
                 .createHash('sha256')
-                .update(payloadToHash)
+                .update(JSON.stringify(versionDetail.pubspec))
                 .digest('hex');
+              nexusChecksum =
+                versionDetail.archive_sha256 &&
+                app.approvedChecksum === versionDetail.archive_sha256
+                  ? versionDetail.archive_sha256
+                  : pubspecDigest;
+            } else if (versionDetail?.archive_sha256) {
+              nexusChecksum = versionDetail.archive_sha256;
             } else {
               nexusChecksum = crypto
                 .createHash('sha256')
-                .update(`${app.packageName}-${app.version}`)
+                .update(`${app.packageName}-${targetVer}`)
                 .digest('hex');
             }
           }
@@ -147,10 +434,10 @@ export class ReleaseAssemblyVerificationService {
           this.logger.warn(
             `Could not verify Nexus package ${app.packageName}: ${err.message}`,
           );
-          nexusChecksum = crypto
-            .createHash('sha256')
-            .update(`${app.packageName}-${app.version}`)
-            .digest('hex');
+          conflicts.push(
+            `Could not verify Nexus package '${app.packageName}': ${err?.message || err}`,
+          );
+          allChecksumsMatched = false;
         }
       }
 
@@ -234,14 +521,11 @@ export class ReleaseAssemblyVerificationService {
 
     if (passed) {
       try {
-        const dataDir = path.resolve(process.cwd(), 'data');
+        const releaseManifestPath = this.releaseManifestPath();
+        const dataDir = path.dirname(releaseManifestPath);
         if (!fs.existsSync(dataDir)) {
           fs.mkdirSync(dataDir, { recursive: true });
         }
-        const releaseManifestPath = path.join(
-          dataDir,
-          'super_app_release.json',
-        );
         fs.writeFileSync(
           releaseManifestPath,
           JSON.stringify(manifest, null, 2),
@@ -298,6 +582,7 @@ export class ReleaseAssemblyVerificationService {
             stages: initialBuildStages,
             error: null,
             version: dto.releaseVersion ?? null,
+            buildType: 'release',
           });
 
           const appRecord = await this.miniappRepository.findOne({
@@ -405,6 +690,12 @@ export class ReleaseAssemblyVerificationService {
     );
 
     const buildingApps = await this.resolveBuildingApps(body);
+    const isReleaseBuild =
+      body.miniAppSet === 'release' ||
+      body.repoName === 'apk-releases' ||
+      (body.buildType === 'release' &&
+        body.repoName !== 'apk-test-builds' &&
+        body.miniAppSet !== 'test');
 
     for (const app of buildingApps) {
       const currentStages = app.buildStages || {};
@@ -416,11 +707,9 @@ export class ReleaseAssemblyVerificationService {
         updatedAt: new Date().toISOString(),
       };
       app.buildStages = { ...currentStages };
-      const isAlreadyActive =
-        String(app.lifecycleStatus || '').toUpperCase() === 'ACTIVE' ||
-        String(app.versionStage || '').toUpperCase() === 'ACTIVE';
+      const isProtected = isReleaseBuild || this.isProtectedActiveApp(app);
       if (body.status === 'FAILED') {
-        if (!isAlreadyActive) app.lifecycleStatus = 'BUILD_FAILED';
+        if (!isProtected) app.lifecycleStatus = 'BUILD_FAILED';
         app.buildStatus = 'FAILED';
         app.buildError =
           body.details ||
@@ -430,12 +719,16 @@ export class ReleaseAssemblyVerificationService {
         body.stageId === 'publish' &&
         (body.status === 'COMPLETED' || body.status === 'SUCCESS')
       ) {
-        if (!isAlreadyActive) app.lifecycleStatus = 'TESTING';
+        if (!isProtected) app.lifecycleStatus = 'TESTING';
         app.buildStatus = 'COMPLETED';
         app.buildError = undefined;
       }
-      await this.miniappRepository.save(app);
-      await this.runs?.syncBuildFromApp(app);
+      if (!isProtected) {
+        await this.miniappRepository.save(app);
+      }
+      await this.runs?.syncBuildFromApp(app, {
+        buildType: isReleaseBuild ? 'release' : undefined,
+      });
 
       this.notificationsService.emitBuildStageUpdate({
         miniAppId: app.id,
@@ -476,7 +769,7 @@ export class ReleaseAssemblyVerificationService {
 
     const apps = await this.miniappRepository.find({
       where: whereConditions,
-      relations: { owner: true },
+      relations: { owner: true, versions: true },
     });
 
     // Check by appName / appId / id
@@ -489,7 +782,7 @@ export class ReleaseAssemblyVerificationService {
             ? [{ id: body.appName }]
             : []),
         ],
-        relations: { owner: true },
+        relations: { owner: true, versions: true },
       });
       for (const na of namedApps) {
         if (!apps.some((a) => a.id === na.id)) {
@@ -505,7 +798,7 @@ export class ReleaseAssemblyVerificationService {
           ...(isPgUuid(body.miniAppId) ? [{ id: body.miniAppId }] : []),
           { appId: body.miniAppId },
         ],
-        relations: { owner: true },
+        relations: { owner: true, versions: true },
       });
       if (byId && !apps.some((a) => a.id === byId.id)) {
         apps.push(byId);
@@ -515,7 +808,7 @@ export class ReleaseAssemblyVerificationService {
     // If still empty, check recent apps whose integrationConfig has superAppTestVersion
     if (apps.length === 0 && candidateVersions.length > 0) {
       const recentApps = await this.miniappRepository.find({
-        relations: { owner: true },
+        relations: { owner: true, versions: true },
         order: { updatedAt: 'DESC' },
         take: 20,
       });
@@ -562,16 +855,14 @@ export class ReleaseAssemblyVerificationService {
       await this.superAppWebService?.refreshNow(true);
       await this.markVersionPublished(body.releaseVersion);
       const isReleaseBuild =
-        body.miniAppSet === 'release' ||
-        body.repoName === 'apk-releases' ||
-        (body.buildType === 'release' &&
-          body.repoName !== 'apk-test-builds' &&
-          body.miniAppSet !== 'test');
+        body.miniAppSet !== 'test' &&
+        body.repoName !== 'apk-test-builds' &&
+        (body.miniAppSet === 'release' || body.repoName === 'apk-releases');
       if (isReleaseBuild) {
         if (body.releaseVersion) {
           const clean = String(body.releaseVersion).trim().replace(/^v/, '');
           if (clean) {
-            const manifestPath = path.resolve(process.cwd(), 'data/super_app_release.json');
+            const manifestPath = this.releaseManifestPath();
             try {
               const existing = fs.existsSync(manifestPath)
                 ? JSON.parse(fs.readFileSync(manifestPath, 'utf-8'))
@@ -610,21 +901,24 @@ export class ReleaseAssemblyVerificationService {
       }
       const buildingApps = await this.resolveBuildingApps(body);
 
+      const inProgress = (await this.runs?.appIdsWithBuildInProgress()) ?? [];
       if (!isReleaseBuild) {
         // Every app in this test build is now under test
-        const inProgress = (await this.runs?.appIdsWithBuildInProgress()) ?? [];
         await applyLifecycle(this.miniappRepository, inProgress, 'TESTING');
-        for (const id of inProgress) {
-          await this.runs?.recordBuild(id, { status: 'COMPLETED' });
-        }
+      }
+      for (const id of inProgress) {
+        await this.runs?.recordBuild(id, {
+          status: 'COMPLETED',
+          buildType: isReleaseBuild ? 'release' : 'debug',
+        });
       }
 
       const repoName =
         body.repoName ||
-        (body.buildType === 'release' ? 'apk-releases' : 'apk-test-builds');
+        (isReleaseBuild ? 'apk-releases' : 'apk-test-builds');
       const filename =
         body.filename ||
-        (body.buildType === 'release' ? 'app-release.apk' : 'app-debug.apk');
+        (isReleaseBuild ? 'app-release.apk' : 'app-debug.apk');
 
       const appOwnerMap = new Map<string, MiniApp[]>();
       let sharedFinalApkUrl = '';
@@ -688,7 +982,9 @@ export class ReleaseAssemblyVerificationService {
             id: 'publish',
             name: '3. Publish to Nexus & Finalize',
             status: 'COMPLETED',
-            details: `Published test APK to Sonatype Nexus (apk-test-builds).`,
+            details: isReleaseBuild
+              ? `Published release APK to Sonatype Nexus (${repoName}).`
+              : `Published test APK to Sonatype Nexus (${repoName}).`,
             updatedAt: new Date().toISOString(),
           },
           ...currentStages,
@@ -703,7 +999,6 @@ export class ReleaseAssemblyVerificationService {
           app.buildStatus = 'COMPLETED';
           app.buildStages = allCompletedStages;
           app.buildError = null as any;
-          await this.miniappRepository.save(app);
           await this.runs?.syncBuildFromApp(app, {
             buildType: 'release',
           });
@@ -714,7 +1009,7 @@ export class ReleaseAssemblyVerificationService {
             releaseVersion: effectiveVersion,
             buildType: 'release',
             apkUrl: finalApkUrl,
-            status: 'ACTIVE',
+            status: 'COMPLETED',
           });
           continue;
         }
@@ -830,7 +1125,7 @@ export class ReleaseAssemblyVerificationService {
             version: sharedEffectiveVersion,
             apkUrl: sharedFinalApkUrl,
             nexusApkUrl: sharedNexusUrl,
-            buildType: body.buildType || 'release',
+            buildType: isReleaseBuild ? 'release' : (body.buildType || 'debug'),
             miniAppSet: isReleaseBuild ? 'release' : 'test',
             teamTelegramChatId:
               primaryApp?.alertTelegramChatId ||
@@ -860,13 +1155,17 @@ export class ReleaseAssemblyVerificationService {
           miniAppId: fallbackApp?.id || 'superapp',
           appName: body.appName || fallbackApp?.name || 'superapp',
           releaseVersion: effectiveVersion,
-          buildType: body.buildType || 'release',
+          buildType: isReleaseBuild ? 'release' : (body.buildType || 'debug'),
           apkUrl: standaloneApkUrl,
-          status: 'TESTING',
+          status: isReleaseBuild ? 'COMPLETED' : 'TESTING',
         });
         await this.notificationsService.notifyAdmins(
-          `🚀 SuperApp Test Build Ready (${effectiveVersion})`,
-          `SuperApp test build (${effectiveVersion}, ${body.buildType || 'release'}) is published to Sonatype Nexus and ready for download.`,
+          isReleaseBuild
+            ? `🚀 SuperApp Release Ready (${effectiveVersion})`
+            : `🚀 SuperApp Test Build Ready (${effectiveVersion})`,
+          isReleaseBuild
+            ? `SuperApp official release (${effectiveVersion}) is published to Sonatype Nexus and ready for download.`
+            : `SuperApp test build (${effectiveVersion}, ${body.buildType || 'debug'}) is published to Sonatype Nexus and ready for download.`,
           'TEST_BUILD_READY',
           fallbackApp?.id,
           {
@@ -875,7 +1174,8 @@ export class ReleaseAssemblyVerificationService {
             releaseVersion: effectiveVersion,
             version: effectiveVersion,
             apkUrl: standaloneApkUrl,
-            buildType: body.buildType || 'release',
+            buildType: isReleaseBuild ? 'release' : (body.buildType || 'debug'),
+            miniAppSet: isReleaseBuild ? 'release' : 'test',
             teamTelegramChatId:
               fallbackApp?.alertTelegramChatId ||
               (fallbackApp as any)?.teamTelegramChatId,
@@ -895,6 +1195,12 @@ export class ReleaseAssemblyVerificationService {
    */
   private async handleFailedBuild(body: BuildCallbackDto) {
     const buildingApps = await this.resolveBuildingApps(body);
+    const isReleaseBuild =
+      body.miniAppSet === 'release' ||
+      body.repoName === 'apk-releases' ||
+      (body.buildType === 'release' &&
+        body.repoName !== 'apk-test-builds' &&
+        body.miniAppSet !== 'test');
 
     const errorMessage =
       body.errorMessage ||
@@ -907,7 +1213,7 @@ export class ReleaseAssemblyVerificationService {
       buildingApps[0]?.integrationConfig?.superAppTestVersion ||
       'v0.2.1';
     const appName = body.appName || buildingApps[0]?.name || 'superapp';
-    const buildType = body.buildType || 'release';
+    const buildType = isReleaseBuild ? 'release' : (body.buildType || 'debug');
     const backofficeBase = resolveBackofficeBaseUrl(
       this.configService.get<string>('BACKOFFICE_BASE_URL') ||
         this.configService.get<string>('WEBAPP_URL'),
@@ -936,11 +1242,15 @@ export class ReleaseAssemblyVerificationService {
         };
       }
 
-      await applyLifecycle(this.miniappRepository, app.id, 'BUILD_FAILED');
+      const isProtected = isReleaseBuild || this.isProtectedActiveApp(app);
+      if (!isProtected) {
+        await applyLifecycle(this.miniappRepository, app.id, 'BUILD_FAILED');
+      }
       await this.runs?.recordBuild(app.id, {
         status: 'FAILED',
         error: errorMessage,
         stages: currentStages,
+        buildType: isReleaseBuild ? 'release' : 'debug',
       });
 
       this.notificationsService.emitBuildCompleted({
@@ -971,7 +1281,9 @@ export class ReleaseAssemblyVerificationService {
         await this.notificationsService.createNotification(
           targetOwnerId,
           `🚨 SuperApp Build Failed: ${app.name || app.appId}`,
-          `SuperApp test build (${effectiveVersion}) failed on Jenkins for MiniApp "${app.name}": ${errorMessage}. Please review the failure diagnostics and retry the build.`,
+          isReleaseBuild
+            ? `SuperApp release build (${effectiveVersion}) failed on Jenkins for MiniApp "${app.name}": ${errorMessage}. Please review the failure diagnostics and retry the release.`
+            : `SuperApp test build (${effectiveVersion}) failed on Jenkins for MiniApp "${app.name}": ${errorMessage}. Please review the failure diagnostics and retry the build.`,
           'BUILD_FAILED',
           app.id,
           {
@@ -980,6 +1292,7 @@ export class ReleaseAssemblyVerificationService {
             releaseVersion: effectiveVersion,
             version: effectiveVersion,
             buildType,
+            ...(isReleaseBuild ? { miniAppSet: 'release' } : {}),
             error: errorMessage,
             failedAt: new Date().toISOString(),
             teamTelegramChatId:
@@ -988,7 +1301,7 @@ export class ReleaseAssemblyVerificationService {
         );
       }
 
-      if (targetEmail) {
+      if (targetEmail && !isReleaseBuild) {
         const detailsUrl = `${backofficeBase}/miniapps/${app.id}`;
         await this.mailService.sendTestBuildFailedEmail(
           targetEmail,
@@ -1061,8 +1374,22 @@ export class ReleaseAssemblyVerificationService {
       );
       return { ok: false, updated: 0 };
     }
-    if (isFailure) {
-      await applyLifecycle(this.miniappRepository, rows.map((r) => r.miniAppId), 'BUILD_FAILED');
+    const isReleaseBuild =
+      dto.miniAppSet === 'release' ||
+      (dto.buildType === 'release' && dto.miniAppSet !== 'test');
+    if (isFailure && !isReleaseBuild) {
+      const rowIds = rows.map((r) => r.miniAppId);
+      const apps = await this.miniappRepository.find({
+        where: { id: In(rowIds) },
+        relations: { versions: true },
+      });
+      const protectedIds = new Set(
+        apps.filter((a) => this.isProtectedActiveApp(a)).map((a) => a.id),
+      );
+      const downgradableIds = rowIds.filter((id) => !protectedIds.has(id));
+      if (downgradableIds.length > 0) {
+        await applyLifecycle(this.miniappRepository, downgradableIds, 'BUILD_FAILED');
+      }
     }
 
     for (const row of rows) {
@@ -1085,11 +1412,15 @@ export class ReleaseAssemblyVerificationService {
    */
   private monitorJenkinsReleaseBuild(miniAppIds: string[], releaseVersion: string, queueId?: number) {
     // Only the run this trigger queued: lastBuild can still be an older (e.g. aborted) run
+    const jobName =
+      this.configService.get<string>('JENKINS_RELEASE_BUILD_JOB') ||
+      process.env.JENKINS_RELEASE_BUILD_JOB ||
+      'superapp-release-build';
     const tracker = this.jenkinsService.trackTestBuild({
       queueId,
       releaseVersion,
       triggeredAt: Date.now(),
-      jobName: 'superapp-release-build',
+      jobName,
     });
     let polls = 0;
     // The Jenkinsfile aborts itself after 60 minutes; allow for time in the queue
@@ -1144,6 +1475,7 @@ export class ReleaseAssemblyVerificationService {
         this.logger.debug(`Jenkins release build watchdog poll error: ${err.message}`);
       }
     }, 10_000);
+    interval.unref?.();
   }
 
   /**
@@ -1155,7 +1487,10 @@ export class ReleaseAssemblyVerificationService {
     errorMessage: string,
   ) {
     for (const id of miniAppIds) {
-      const app = await this.miniappRepository.findOne({ where: { id } });
+      const app = await this.miniappRepository.findOne({
+        where: { id },
+        relations: { versions: true },
+      });
       if (!app) continue;
 
       const stages: Record<string, any> = {
@@ -1180,22 +1515,20 @@ export class ReleaseAssemblyVerificationService {
         },
       };
 
-      const isLiveApp =
-        app.appStatus === AppStatus.LIVE ||
-        String(app.lifecycleStatus || '').toUpperCase() === 'ACTIVE';
-      if (!isLiveApp) {
-        app.lifecycleStatus = 'BUILD_FAILED' as any;
-      }
-      app.buildStatus = 'FAILED';
-      app.buildError = errorMessage;
-      app.buildStages = stages;
-      await this.miniappRepository.save(app);
-      await this.runs?.syncBuildFromApp(app);
+      // Release build failures must never downgrade LIVE/ACTIVE miniapps or trigger MiniAppVersionSyncSubscriber.
+      await this.runs?.recordBuild(app.id, {
+        status: 'FAILED',
+        error: errorMessage,
+        stages,
+        version: releaseVersion,
+        buildType: 'release',
+      });
 
       this.notificationsService.emitBuildCompleted({
         miniAppId: app.id,
         appName: app.name || 'superapp',
         releaseVersion,
+        buildType: 'release',
         status: 'FAILED',
         error: errorMessage,
       } as any);
@@ -1212,10 +1545,10 @@ export class ReleaseAssemblyVerificationService {
         await this.notificationsService.createNotification(
           app.ownerId,
           'SuperApp Build Failed',
-          `SuperApp build (${releaseVersion}) failed: ${errorMessage}`,
+          `SuperApp release build (${releaseVersion}) failed: ${errorMessage}`,
           'BUILD_FAILED',
           app.id,
-          { releaseVersion, error: errorMessage },
+          { releaseVersion, buildType: 'release', miniAppSet: 'release', error: errorMessage },
         );
       }
     }

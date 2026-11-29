@@ -102,10 +102,100 @@ try {
     }
 } catch {}
 
-# Native SDK mini apps for this build (android/app/build.gradle.kts and ios/Podfile read the file)
-$NativeSdkFile = Join-Path $MobileAppDir "native_sdks.json"
+# Resolve buildType ('release' for OfficialRelease, 'debug' for test/QA builds)
+$BuildSetType = if ($OfficialRelease) { "release" } else { "debug" }
 $BackendPort = if ($env:PORT) { $env:PORT } else { "3000" }
-$ManifestUrl = if ($env:NATIVE_SDK_MANIFEST_URL) { $env:NATIVE_SDK_MANIFEST_URL } else { "http://localhost:$BackendPort/api/release-assembly/native-sdk-manifest" }
+$BackendBaseUrl = if ($env:CALLBACK_URL) {
+    $env:CALLBACK_URL.Trim().TrimEnd('/') `
+        -replace '/api/release-assembly/(build-callback|stage)$', '' `
+        -replace '/release-assembly/(build-callback|stage)$', '' `
+        -replace '/(build-callback|stage)$', ''
+} else {
+    "http://localhost:$BackendPort"
+}
+$BackendBaseUrl = $BackendBaseUrl.TrimEnd('/')
+
+$DartBin = "dart"
+try {
+    $foundDart = Get-Command "dart" -ErrorAction SilentlyContinue
+    if ($foundDart) {
+        $DartBin = $foundDart.Source
+    } else {
+        $flutterDir = Split-Path -Parent $FlutterBin
+        $candidateDart = Join-Path $flutterDir "dart.bat"
+        if (Test-Path $candidateDart) { $DartBin = $candidateDart }
+    }
+} catch {}
+
+# 1. Sync Flutter mini apps from backend (/api/release-assembly/build-miniapps?buildType=...)
+$MiniAppsFile = Join-Path $MobileAppDir "build-miniapps.json"
+$MiniAppsUrl = if ($env:BUILD_MINIAPPS_URL) {
+    $sep = if ($env:BUILD_MINIAPPS_URL -match '\?') { '&' } else { '?' }
+    if ($env:BUILD_MINIAPPS_URL -match 'buildType=') { $env:BUILD_MINIAPPS_URL } else { "$($env:BUILD_MINIAPPS_URL)${sep}buildType=$BuildSetType" }
+} else {
+    "$BackendBaseUrl/api/release-assembly/build-miniapps?buildType=$BuildSetType"
+}
+$SyncScript = Join-Path $MobileAppDir "tool/sync_miniapps.dart"
+
+try {
+    $headers = @{}
+    if ($env:RELEASE_CALLBACK_TOKEN) { $headers["x-callback-token"] = $env:RELEASE_CALLBACK_TOKEN }
+    $planResp = Invoke-WebRequest -Uri $MiniAppsUrl -Headers $headers -TimeoutSec 30 -UseBasicParsing
+    [System.IO.File]::WriteAllText($MiniAppsFile, $planResp.Content)
+    $plan = $planResp.Content | ConvertFrom-Json
+    if ($null -eq $plan.packages -or -not ($plan.registryDart -is [string]) -or -not $plan.registryDart.StartsWith("// AUTO-GENERATED")) {
+        throw "Invalid build-miniapps.json response from $MiniAppsUrl"
+    }
+    $skippedList = @($plan.skipped) | Where-Object { $_ -ne $null }
+    if ($OfficialRelease -and $skippedList.Count -gt 0) {
+        throw "Release build-miniapps skipped $($skippedList.Count) mini app(s): $(($skippedList | ConvertTo-Json -Compress))"
+    }
+    if (-not $OfficialRelease) {
+        $allowedDebugReasons = @("security scan failed", "its last test build failed", "approved, but its test build has not been started")
+        foreach ($s in $skippedList) {
+            $st = if ($s.stage) { "$($s.stage)".ToUpper() } elseif ($s.status) { "$($s.status)".ToUpper() } else { "" }
+            if ($st -eq "ACTIVE" -or $st -eq "LIVE") {
+                throw "Debug build-miniapps skipped ACTIVE/LIVE mini app: $($s.appId) ($($s.reason))"
+            }
+            $reasonStr = "$($s.reason)"
+            $isExpected = $false
+            foreach ($allowed in $allowedDebugReasons) {
+                if ($reasonStr.Contains($allowed)) { $isExpected = $true; break }
+            }
+            if (-not $isExpected) {
+                throw "Debug build-miniapps skipped mini app for unexpected reason: $($s.appId) ($reasonStr)"
+            }
+        }
+    }
+    if (-not (Test-Path $SyncScript)) {
+        throw "sync_miniapps.dart not found at $SyncScript"
+    }
+    $syncArgs = @("run", $SyncScript)
+    if ($OfficialRelease -and (Select-String -Path $SyncScript -Pattern "--strict" -SimpleMatch -Quiet)) {
+        $syncArgs += "--strict"
+    }
+    $syncArgs += @($MiniAppsFile, $MobileAppDir)
+    & $DartBin @syncArgs
+    if ($LASTEXITCODE -ne 0) {
+        throw "tool/sync_miniapps.dart exited with code $LASTEXITCODE"
+    }
+    Write-Host "Mini app packages synced ($BuildSetType): $(@($plan.packages).Count)" -ForegroundColor Cyan
+} catch {
+    if ($OfficialRelease -or $env:CALLBACK_URL -or $env:BUILD_MINIAPPS_URL) {
+        Write-Error "Mini app sync failed ($MiniAppsUrl): $($_.Exception.Message)"
+        exit 1
+    }
+    Write-Host "WARNING: Could not sync mini apps ($MiniAppsUrl): $($_.Exception.Message). Continuing local non-release build." -ForegroundColor DarkYellow
+}
+
+# 2. Native SDK mini apps for this build (android/app/build.gradle.kts and ios/Podfile read the file)
+$NativeSdkFile = Join-Path $MobileAppDir "native_sdks.json"
+$ManifestUrl = if ($env:NATIVE_SDK_MANIFEST_URL) {
+    $sep = if ($env:NATIVE_SDK_MANIFEST_URL -match '\?') { '&' } else { '?' }
+    if ($env:NATIVE_SDK_MANIFEST_URL -match 'buildType=') { $env:NATIVE_SDK_MANIFEST_URL } else { "$($env:NATIVE_SDK_MANIFEST_URL)${sep}buildType=$BuildSetType" }
+} else {
+    "$BackendBaseUrl/api/release-assembly/native-sdk-manifest?buildType=$BuildSetType"
+}
 try {
     $headers = @{}
     if ($env:RELEASE_CALLBACK_TOKEN) { $headers["x-callback-token"] = $env:RELEASE_CALLBACK_TOKEN }
@@ -117,6 +207,10 @@ try {
     foreach ($s in @($manifest.skipped)) { if ($s) { Write-Host "  skipped $($s.appId): $($s.reason)" -ForegroundColor DarkYellow } }
 } catch {
     if (Test-Path $NativeSdkFile) { Remove-Item $NativeSdkFile -Force }
+    if ($OfficialRelease -or $env:CALLBACK_URL -or $env:NATIVE_SDK_MANIFEST_URL) {
+        Write-Error "Native SDK manifest fetch failed ($ManifestUrl): $($_.Exception.Message)"
+        exit 1
+    }
     Write-Host "Could not read the Native SDK list ($ManifestUrl): $($_.Exception.Message). Building without Native SDK mini apps." -ForegroundColor DarkYellow
 }
 
@@ -132,14 +226,27 @@ if ($env:RELEASE_CALLBACK_TOKEN) {
 
 Write-Host "Resolving Flutter dependencies with $FlutterBin..." -ForegroundColor Yellow
 & $FlutterBin pub get
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "flutter pub get failed!"
+    exit 1
+}
 
+$SuperAppBuildDefine = "--dart-define=SUPERAPP_BUILD=$BuildSetType"
 if ($BuildType -eq "release") {
-    Write-Host "Building size-optimized ARM64 release APK (AOT + Tree-Shaking, API: $ApiBaseUrl)..." -ForegroundColor Yellow
-    & $FlutterBin build apk --release --target-platform android-arm64 --tree-shake-icons "--dart-define=API_BASE_URL=$ApiBaseUrl" "--dart-define=ALLOW_CLEARTEXT=true"
+    Write-Host "Building size-optimized ARM64 release APK (AOT + Tree-Shaking, API: $ApiBaseUrl, SUPERAPP_BUILD=$BuildSetType)..." -ForegroundColor Yellow
+    $buildArgs = @("build", "apk", "--release", "--target-platform", "android-arm64", "--tree-shake-icons", "--dart-define=API_BASE_URL=$ApiBaseUrl", $SuperAppBuildDefine)
+    if (-not $OfficialRelease -and -not $IsProd -and $ApiBaseUrl -match "^http://") {
+        $buildArgs += "--dart-define=ALLOW_CLEARTEXT=true"
+    }
+    & $FlutterBin @buildArgs
     $OutputApk = Join-Path $MobileAppDir "build/app/outputs/flutter-apk/app-release.apk"
 } else {
-    Write-Host "Building ARM64 debug test APK for internal QA & testing (API: $ApiBaseUrl)..." -ForegroundColor Yellow
-    & $FlutterBin build apk --debug --target-platform android-arm64 "--dart-define=API_BASE_URL=$ApiBaseUrl" "--dart-define=ALLOW_CLEARTEXT=true"
+    Write-Host "Building ARM64 debug test APK for internal QA & testing (API: $ApiBaseUrl, SUPERAPP_BUILD=$BuildSetType)..." -ForegroundColor Yellow
+    $buildArgs = @("build", "apk", "--debug", "--target-platform", "android-arm64", "--dart-define=API_BASE_URL=$ApiBaseUrl", $SuperAppBuildDefine)
+    if (-not $OfficialRelease -and -not $IsProd) {
+        $buildArgs += "--dart-define=ALLOW_CLEARTEXT=true"
+    }
+    & $FlutterBin @buildArgs
     $OutputApk = Join-Path $MobileAppDir "build/app/outputs/flutter-apk/app-debug.apk"
 }
 
@@ -151,8 +258,8 @@ if ($LASTEXITCODE -ne 0) {
 $BackofficePublic = Join-Path $ProjectRoot "superapp_backoffice/public"
 
 if (Test-Path $OutputApk) {
-    # Keep only 1 active superapp-test.apk cache in public/ to prevent multi-gigabyte accumulation
-    if (Test-Path $BackofficePublic) {
+    # Keep only 1 active superapp-test.apk cache in public/ (never overwrite it on -OfficialRelease)
+    if (-not $OfficialRelease -and (Test-Path $BackofficePublic)) {
         Copy-Item -Path $OutputApk -Destination (Join-Path $BackofficePublic "superapp-test.apk") -Force
         Write-Host "[OK] Updated active superapp-test.apk in backoffice public directory." -ForegroundColor Cyan
     }
@@ -197,8 +304,11 @@ if (Test-Path $OutputApk) {
                 } else {
                     & $curlCmd.Source -s -S -f --upload-file "$OutputApk" "$destUrl"
                 }
+                if ($LASTEXITCODE -ne 0) {
+                    throw "curl upload failed with exit code $LASTEXITCODE for $destUrl"
+                }
             } else {
-                Invoke-RestMethod -Uri $destUrl -Method Put -Headers $headers -InFile $OutputApk -ErrorAction SilentlyContinue | Out-Null
+                Invoke-RestMethod -Uri $destUrl -Method Put -Headers $headers -InFile $OutputApk | Out-Null
             }
             Write-Host "[OK] Published ($targetName) to Nexus: $destUrl" -ForegroundColor Cyan
         }
@@ -212,12 +322,19 @@ if (Test-Path $OutputApk) {
                 } else {
                     & $curlCmd.Source -s -S -f --upload-file "$NativeSdkFile" "$sdkListUrl"
                 }
+                if ($LASTEXITCODE -ne 0) {
+                    throw "curl upload failed with exit code $LASTEXITCODE for $sdkListUrl"
+                }
             } else {
                 Invoke-RestMethod -Uri $sdkListUrl -Method Put -Headers @{ Authorization = "Basic $b64"; "Content-Type" = "application/json" } -InFile $NativeSdkFile | Out-Null
             }
             Write-Host "[OK] Native SDK list saved: $sdkListUrl" -ForegroundColor Cyan
         }
     } catch {
+        if ($OfficialRelease) {
+            Write-Error "[ERROR] Official release Nexus upload failed: $($_.Exception.Message)"
+            exit 1
+        }
         Write-Host "[WARN] Could not publish to Nexus: $($_.Exception.Message)" -ForegroundColor Yellow
     }
 }

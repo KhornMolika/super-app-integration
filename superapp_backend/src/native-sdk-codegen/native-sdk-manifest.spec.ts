@@ -35,10 +35,33 @@ describe('NativeSdkCodegenService.buildManifest', () => {
       iosPods: [],
       skipped: [],
     });
-    // Only apps that belong in a build; archived/rejected/draft are not asked for
+    // Debug queries all BUILD_CANDIDATE_STATUSES so cross-method pendingRevision switches are included
     const where = (repo.find.mock.calls[0] as any)[0].where;
-    expect(where.integrationMethod).toBe('NATIVE_SDK');
+    expect(where.integrationMethod).toBeUndefined();
     expect(where.appStatus._value).toEqual(BUILD_CANDIDATE_STATUSES);
+  });
+
+  it('filters release DB query to NATIVE_SDK and resolves pendingRevision in debug', async () => {
+    const { svc: releaseSvc, repo: releaseRepo } = serviceWith([]);
+    await releaseSvc.buildManifest('release');
+    expect((releaseRepo.find.mock.calls[0] as any)[0].where.integrationMethod).toBe('NATIVE_SDK');
+
+    const { svc: debugSvc } = serviceWith([
+      {
+        appId: 'wv_to_sdk',
+        integrationMethod: 'WEBVIEW',
+        lifecycleStatus: 'ACTIVE',
+        integrationConfig: { url: 'https://example.com' },
+        pendingRevision: {
+          revisionStatus: 'TESTING',
+          integrationMethod: 'NATIVE_SDK',
+          integrationConfig: spa().integrationConfig,
+        },
+      },
+    ]);
+    const m = await debugSvc.buildManifest('debug');
+    expect(m.dependencies).toEqual(['com.fintech.vendor:spa-booking-sdk:1.0.0']);
+    expect(m.skipped).toEqual([]);
   });
 
   it('skips, with a reason, an SDK not published to Nexus or with bad coordinates', async () => {

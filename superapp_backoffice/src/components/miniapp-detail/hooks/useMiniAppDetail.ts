@@ -13,6 +13,11 @@ import { SubmissionModalState } from '@/components/ui/SubmissionModal';
 import { BuildProgressModalState } from '@/components/ui/BuildProgressModal';
 import { MiniAppDetailFormData, INITIAL_MINIAPP_FORM_DATA } from '../types';
 import { hasAccess, toAccessLevel } from '@/lib/miniappAccess';
+import {
+  clearGitFieldsForArtifact,
+  sanitizeFlutterConfigForSubmit,
+  GIT_ONLY_FLUTTER_KEYS,
+} from '@/components/miniapp-register/utils/flutterConfig.utils';
 
 export function useMiniAppDetail(id: string, can: (permission: string) => boolean) {
   const router = useRouter();
@@ -311,9 +316,33 @@ export function useMiniAppDetail(id: string, can: (permission: string) => boolea
               };
             }
 
-            // Priority 2: If completed, transition to success
+            // Priority 2: If actively building, keep spinner running (even if app.status is TESTING during a rebuild)
+            const hasRunningStage =
+              updated.buildStages &&
+              Object.values(updated.buildStages).some(
+                (s: any) => s?.status === 'RUNNING',
+              );
+            const isCurrentlyBuilding =
+              updated.status === 'BUILDING' ||
+              updated.buildStatus === 'BUILDING' ||
+              updated.buildStatus === 'QUEUED' ||
+              updated.buildStatus === 'RUNNING' ||
+              Boolean(hasRunningStage);
+
+            if (isCurrentlyBuilding) {
+              return {
+                ...prev,
+                status: 'building',
+                stages: updated.buildStages || prev.stages,
+                releaseVersion: updated.activeTestVersion || prev.releaseVersion,
+              };
+            }
+
+            // Priority 3: If completed, transition to success
             const isSuccess =
-              updated.status === 'TESTING' || updated.buildStatus === 'COMPLETED';
+              updated.buildStatus === 'COMPLETED' ||
+              updated.buildStatus === 'SUCCESS' ||
+              (updated.status === 'TESTING' && updated.buildStatus !== 'BUILDING');
             if (isSuccess) {
               return {
                 ...prev,
@@ -323,18 +352,8 @@ export function useMiniAppDetail(id: string, can: (permission: string) => boolea
               };
             }
 
-            // Priority 3: Otherwise check if actively building
-            const isCurrentlyBuilding =
-              updated.status === 'BUILDING' ||
-              updated.buildStatus === 'BUILDING' ||
-              (updated.buildStages &&
-                Object.values(updated.buildStages).some(
-                  (s: any) => s?.status === 'RUNNING',
-                ));
-
             return {
               ...prev,
-              status: isCurrentlyBuilding ? 'building' : prev.status,
               stages: updated.buildStages || prev.stages,
               releaseVersion: updated.activeTestVersion || prev.releaseVersion,
             };
@@ -534,10 +553,20 @@ export function useMiniAppDetail(id: string, can: (permission: string) => boolea
         Object.keys(updates).forEach((k) => {
           delete nextValidationErrors[`integrationConfigFlutter.${k}`];
         });
+        if (updates.sourceType === SourceType.ARTIFACT) {
+          GIT_ONLY_FLUTTER_KEYS.forEach((k) => {
+            delete nextValidationErrors[`integrationConfigFlutter.${k}`];
+          });
+        }
       }
+      const mergedFlutter = { ...(prev.integrationConfigFlutter || {}), ...updates };
+      const nextFlutter =
+        updates.sourceType === SourceType.ARTIFACT || mergedFlutter.sourceType !== SourceType.GIT
+          ? clearGitFieldsForArtifact(mergedFlutter)
+          : mergedFlutter;
       return {
         ...prev,
-        integrationConfigFlutter: { ...(prev.integrationConfigFlutter || {}), ...updates },
+        integrationConfigFlutter: nextFlutter,
         permissions:
           extraData?.detectedPermissions && extraData.detectedPermissions.length > 0
             ? extraData.detectedPermissions
@@ -807,7 +836,9 @@ export function useMiniAppDetail(id: string, can: (permission: string) => boolea
           toast.warning(`Draft saved without the new package archive${reason}. Upload it again before submitting.`, 'Archive Not Uploaded');
         }
       }
-      payload.integrationConfigFlutter = formData.integrationConfigFlutter;
+      payload.integrationConfigFlutter = sanitizeFlutterConfigForSubmit(
+        formData.integrationConfigFlutter,
+      );
     } else if (formData.integrationMethod === IntegrationMethod.DEEP_LINK) {
       payload.integrationConfigDeepLink = formData.integrationConfigDeepLink;
     } else if (formData.integrationMethod === IntegrationMethod.NATIVE_SDK) {

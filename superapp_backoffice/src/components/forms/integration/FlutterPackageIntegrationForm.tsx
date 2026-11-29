@@ -7,6 +7,7 @@ import type { GitCommit } from "@/api/integrations.api";
 import { useAuth } from "@/lib/auth";
 import { inferPackageNameFromGitUrl } from "@/lib/miniapp-form.validator";
 import { toast } from "@/components/ui/Toast";
+import { GIT_ONLY_FLUTTER_KEYS } from "@/components/miniapp-register/utils/flutterConfig.utils";
 import {
   FlutterModeSelector,
   FlutterIntegrationMode,
@@ -62,8 +63,9 @@ export default function FlutterPackageIntegrationForm({
       updates.entryPointCandidates = undefined;
       updates.mainLibraryExists = undefined;
     } else {
-      updates.gitWidgetCandidates = undefined;
-      updates.gitEntryPointCandidates = undefined;
+      for (const key of GIT_ONLY_FLUTTER_KEYS) {
+        updates[key] = undefined;
+      }
       updates.mainLibraryExists = undefined;
     }
 
@@ -1152,22 +1154,22 @@ export default function FlutterPackageIntegrationForm({
         const entryError = allErrors["integrationConfigFlutter.entryPoint"];
 
         return (
-          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs space-y-3">
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 p-4 shadow-xs space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <label className="block text-sm font-semibold text-slate-800">
+                <label className="block text-sm font-semibold text-slate-800 dark:text-slate-100">
                   Entry Widget Class
                 </label>
-                <p className="text-xs text-slate-500">
-                  Root widget exported by <code className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[11px]">lib/{pkgLabel}.dart</code>. Defaults to <code className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[11px]">MiniAppEntry</code>.
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Root widget exported by <code className="rounded bg-slate-100 dark:bg-slate-800 px-1 py-0.5 font-mono text-[11px] text-slate-700 dark:text-slate-300">lib/{pkgLabel}.dart</code>. Defaults to <code className="rounded bg-slate-100 dark:bg-slate-800 px-1 py-0.5 font-mono text-[11px] text-slate-700 dark:text-slate-300">MiniAppEntry</code>.
                 </p>
               </div>
               {hasScan && (
                 <span
                   className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${
                     isEntryFound
-                      ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                      : "bg-amber-50 text-amber-800 border border-amber-200"
+                      ? "bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30"
+                      : "bg-amber-50 text-amber-800 border border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30"
                   }`}
                 >
                   {isEntryFound
@@ -1186,16 +1188,16 @@ export default function FlutterPackageIntegrationForm({
               onChange={handleFlutterChange}
               disabled={!isEditable}
               placeholder="MiniAppEntry"
-              className={`w-full rounded-lg border px-3 py-2 font-mono text-sm focus:outline-none focus:ring-2 ${
+              className={`w-full rounded-lg border px-3 py-2 font-mono text-sm bg-white dark:bg-slate-950/70 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 ${
                 entryError
-                  ? "border-red-300 focus:ring-red-200"
-                  : "border-slate-200 focus:border-emerald-500 focus:ring-emerald-100"
-              } disabled:bg-slate-50 disabled:text-slate-500`}
+                  ? "border-red-300 dark:border-red-700 focus:ring-red-200 dark:focus:ring-red-500/20"
+                  : "border-slate-200 dark:border-slate-700 focus:border-emerald-500 focus:ring-emerald-100 dark:focus:ring-emerald-500/20"
+              } disabled:bg-slate-50 dark:disabled:bg-slate-900/90 disabled:text-slate-500 dark:disabled:text-slate-400`}
             />
 
             {hasScan && entryCandidates.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-xs text-slate-500 mr-1">Detected:</span>
+                <span className="text-xs text-slate-500 dark:text-slate-400 mr-1">Detected:</span>
                 {entryCandidates.map((cand) => {
                   const selected = effectiveEntry === cand;
                   return (
@@ -1210,8 +1212,8 @@ export default function FlutterPackageIntegrationForm({
                       }
                       className={`rounded-md px-2 py-0.5 font-mono text-xs border transition ${
                         selected
-                          ? "bg-emerald-600 text-white border-emerald-600"
-                          : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+                          ? "bg-emerald-600 text-white border-emerald-600 dark:bg-emerald-600 dark:border-emerald-500"
+                          : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700 dark:hover:bg-slate-700"
                       }`}
                     >
                       {cand}
@@ -1222,7 +1224,7 @@ export default function FlutterPackageIntegrationForm({
             )}
 
             {hasScan && !isEntryFound && (
-              <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+              <div className="rounded-lg border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
                 {isMissingMainLib ? (
                   <>
                     Main library <code>lib/{pkgLabel}.dart</code> was not found. Ask the MiniApp developer to export <code>MiniAppEntry</code> from <code>lib/{pkgLabel}.dart</code>.
@@ -1242,7 +1244,7 @@ export default function FlutterPackageIntegrationForm({
             )}
 
             {entryError && (
-              <p className="text-xs font-medium text-red-600">{entryError}</p>
+              <p className="text-xs font-medium text-red-600 dark:text-red-400">{entryError}</p>
             )}
           </div>
         );

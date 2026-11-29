@@ -13,7 +13,7 @@ import {
   Lock,
 } from 'lucide-react';
 
-export interface PermissionDiffItem {
+export interface CapabilityDiffItem {
   type: string;
   purpose?: string;
   riskLevel?: 'HIGH' | 'MEDIUM' | 'LOW';
@@ -21,21 +21,21 @@ export interface PermissionDiffItem {
   newPurpose?: string;
 }
 
-export interface ReviewPermissionsTabProps {
-  added: PermissionDiffItem[];
-  removed: PermissionDiffItem[];
-  modified: PermissionDiffItem[];
-  unchanged: PermissionDiffItem[];
+export interface ReviewCapabilitiesTabProps {
+  added: CapabilityDiffItem[];
+  removed: CapabilityDiffItem[];
+  modified: CapabilityDiffItem[];
+  unchanged: CapabilityDiffItem[];
   isHighRiskChange: boolean;
 }
 
-export function ReviewPermissionsTab({
+export function ReviewCapabilitiesTab({
   added,
   removed,
   modified,
   unchanged,
   isHighRiskChange,
-}: ReviewPermissionsTabProps) {
+}: ReviewCapabilitiesTabProps) {
   const [showUnchanged, setShowUnchanged] = useState(false);
   const totalDeltas = added.length + removed.length + modified.length;
 

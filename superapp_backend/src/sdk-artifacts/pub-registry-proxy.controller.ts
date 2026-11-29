@@ -18,6 +18,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { nexusApiBaseUrl } from '../integrations/nexus/nexus-url';
 import { DEFAULT_PUB_GATEWAY } from '../integrations/flutter/miniapp-dependency.util';
+import { isPlaceholderCallbackToken } from '../common/utils/callback-token.util';
 
 /**
  * Where Nexus pub-hosted stores an archive: <name>/<version>/<name>-<version>.tar.gz
@@ -220,7 +221,10 @@ export class PubRegistryProxyController {
   /** The Jenkins callback token (RELEASE_CALLBACK_TOKEN), compared in constant time. */
   private isBuildToken(token: string): boolean {
     const expected = (this.configService.get<string>('RELEASE_CALLBACK_TOKEN') || '').trim();
-    if (!expected || expected.startsWith('CHANGE_ME')) return false;
+    if (!expected) return false;
+    if (isPlaceholderCallbackToken(expected) && process.env.NODE_ENV === 'production') {
+      return false;
+    }
     const hash = (v: string) => crypto.createHash('sha256').update(v).digest();
     return crypto.timingSafeEqual(hash(token.trim()), hash(expected));
   }

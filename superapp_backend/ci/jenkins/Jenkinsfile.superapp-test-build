@@ -25,6 +25,7 @@ def p(String name) {
         BUILD_CREDENTIALS_URL: '',
         MINIAPPS_URL: '',
         PUB_GATEWAY_URL: 'https://app.fintechcenterfsa.com/pub',
+        REQUIRE_NON_EMPTY_MINIAPPS: false,
     ]
     def v = params[name]
     return (v == null || v == '') ? defaults[name] : v
@@ -93,10 +94,15 @@ def miniAppsUrl() {
 def syncMiniApps() {
     def url = miniAppsUrl()
     if (!url) {
-        echo 'WARNING: no backend URL (CALLBACK_URL / MINIAPPS_URL): building with the mini apps committed in super-app'
-        return
+        error('Missing backend URL (CALLBACK_URL or MINIAPPS_URL); refusing to build with stale committed mini apps.')
     }
-    withEnv(["MINIAPPS_LIST_URL=${withBuildType(url)}", "FLUTTER_IMAGE=${p('FLUTTER_IMAGE')}"]) {
+    def buildSetType = miniAppSetType()
+    withEnv([
+        "MINIAPPS_LIST_URL=${withBuildType(url)}",
+        "FLUTTER_IMAGE=${p('FLUTTER_IMAGE')}",
+        "BUILD_SET_TYPE=${buildSetType}",
+        "REQUIRE_NON_EMPTY_MINIAPPS=${p('REQUIRE_NON_EMPTY_MINIAPPS') ? 'true' : 'false'}"
+    ]) {
         sh '''
             set -e +x  # no trace: keeps the callback token and passwords out of the console log
             LIST="$WORKSPACE/build-miniapps.json"
@@ -109,14 +115,78 @@ def syncMiniApps() {
             if [ ! -f "$MOBILE_DIR/tool/sync_miniapps.dart" ]; then
                 echo "ERROR: $MOBILE_DIR/tool/sync_miniapps.dart is missing on branch; refusing to build stale committed mini apps"; exit 1
             fi
+            node -e '
+                const fs = require("fs");
+                const plan = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+                const mode = process.env.BUILD_SET_TYPE || "debug";
+                if (!Array.isArray(plan.packages)) {
+                    console.error("ERROR: build-miniapps.json missing packages array");
+                    process.exit(1);
+                }
+                if (typeof plan.registryDart !== "string" || !plan.registryDart.startsWith("// AUTO-GENERATED")) {
+                    console.error("ERROR: build-miniapps.json registryDart is missing or invalid");
+                    process.exit(1);
+                }
+                const skipped = Array.isArray(plan.skipped) ? plan.skipped : [];
+                if (mode === "release") {
+                    if (skipped.length > 0) {
+                        console.error("ERROR: release build dropped " + skipped.length + " mini app(s): " + JSON.stringify(skipped));
+                        process.exit(1);
+                    }
+                } else {
+                    const allowedDebugReasons = [
+                        "security scan failed",
+                        "its last test build failed",
+                        "approved, but its test build has not been started"
+                    ];
+                    for (const s of skipped) {
+                        const st = String((s && (s.stage || s.status)) || "").toUpperCase();
+                        if (st === "ACTIVE" || st === "LIVE") {
+                            console.error("ERROR: debug build skipped ACTIVE/LIVE mini app: " + JSON.stringify(s));
+                            process.exit(1);
+                        }
+                        const reason = String((s && s.reason) || "");
+                        if (!allowedDebugReasons.some((r) => reason.includes(r))) {
+                            console.error("ERROR: debug build skipped mini app for unexpected reason: " + JSON.stringify(s));
+                            process.exit(1);
+                        }
+                    }
+                }
+                if (process.env.REQUIRE_NON_EMPTY_MINIAPPS === "true" && plan.packages.length === 0) {
+                    console.error("ERROR: REQUIRE_NON_EMPTY_MINIAPPS=true and plan.packages is empty");
+                    process.exit(1);
+                }
+            ' "$LIST"
+            STRICT_FLAG=""
+            if [ "$BUILD_SET_TYPE" = "release" ] && grep -q -- '--strict' "$MOBILE_DIR/tool/sync_miniapps.dart"; then
+                STRICT_FLAG="--strict"
+            fi
             SELF=$(cat /etc/hostname)
             if docker inspect "$SELF" >/dev/null 2>&1; then MOUNT="--volumes-from $SELF"
             else MOUNT="-v $WORKSPACE:$WORKSPACE"; fi
-            docker run --rm $MOUNT -w "$WORKSPACE" -e MOBILE_DIR -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
+            docker run --rm $MOUNT -w "$WORKSPACE" -e MOBILE_DIR -e STRICT_FLAG -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
                 "$FLUTTER_IMAGE" bash -ec '
                     trap "chown -R $HOST_UID:$HOST_GID $MOBILE_DIR 2>/dev/null || true" EXIT
-                    dart "$MOBILE_DIR/tool/sync_miniapps.dart" --strict build-miniapps.json "$MOBILE_DIR"
+                    dart "$MOBILE_DIR/tool/sync_miniapps.dart" $STRICT_FLAG build-miniapps.json "$MOBILE_DIR"
                 '
+            node -e '
+                const fs = require("fs");
+                const plan = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+                const pubspec = fs.readFileSync(process.argv[2], "utf8");
+                const reg = fs.readFileSync(process.argv[3], "utf8");
+                for (const pkg of plan.packages || []) {
+                    const name = pkg && pkg.packageName;
+                    if (!name) continue;
+                    if (!new RegExp("^  " + name + ":", "m").test(pubspec)) {
+                        console.error("ERROR: post-sync verification failed: " + name + " missing from pubspec.yaml");
+                        process.exit(1);
+                    }
+                    if (!reg.includes("package:" + name + "/" + name + ".dart")) {
+                        console.error("ERROR: post-sync verification failed: " + name + " missing from mini_app_registry.generated.dart");
+                        process.exit(1);
+                    }
+                }
+            ' "$LIST" "$MOBILE_DIR/pubspec.yaml" "$MOBILE_DIR/lib/core/miniapp/mini_app_registry.generated.dart"
         '''
     }
     if (fileExists('build-miniapps.json')) archiveArtifacts artifacts: 'build-miniapps.json', fingerprint: true
@@ -127,9 +197,7 @@ def syncNativeSdks() {
     def manifestUrl = p('NATIVE_SDK_MANIFEST_URL')?.trim() ?:
             (callbackBase() ? callbackBase().replaceAll('/build-callback/?$', '/native-sdk-manifest') : '')
     if (!manifestUrl) {
-        echo 'WARNING: no Native SDK list URL; building without Native SDK mini apps'
-        sh "rm -f ${env.MOBILE_DIR}/native_sdks.json"
-        return
+        error('Missing backend URL (CALLBACK_URL or NATIVE_SDK_MANIFEST_URL); refusing to build without Native SDK manifest.')
     }
     withEnv(["MANIFEST_URL=${withBuildType(manifestUrl)}"]) {
         sh '''
@@ -146,24 +214,59 @@ def gitConfigJs() {
     return '''
 const fs = require('fs');
 const S = process.argv[2];
+const mode = process.argv[3] || 'debug';
 const NL = String.fromCharCode(10), TAB = String.fromCharCode(9);
 const data = JSON.parse(fs.readFileSync(S + '/git-credentials.json', 'utf8'));
 let ssh = '', git = '', n = 0;
 for (const c of data.credentials || []) {
   const i = n++;
-  if (c.type === 'ssh') {
-    fs.writeFileSync(S + '/app_key_' + i, c.privateKey, { mode: 0o600 });
-    ssh += ['Host app-dep-' + i, '  HostName ' + c.host, '  User git', '  IdentityFile ' + S + '/app_key_' + i,
-            '  IdentitiesOnly yes', '  StrictHostKeyChecking accept-new', '  UserKnownHostsFile ' + S + '/known_hosts', ''].join(NL);
-    git += '[url "app-dep-' + i + ':' + c.path + '"]' + NL + TAB + 'insteadOf = ' + c.repoUrl + NL;
-  } else if (c.type === 'token') {
-    git += '[url "https://oauth2:' + encodeURIComponent(c.token) + '@' + c.host + '/' + c.path + '"]' + NL + TAB + 'insteadOf = ' + c.repoUrl + NL;
+  const repoUrl = c.repoUrl || c.repositoryUrl;
+  const repoPath = c.path || (repoUrl ? repoUrl.replace(new RegExp('^https?://[^/]+/'), '') : '');
+  if (!repoUrl || !repoPath) {
+    console.error('Invalid git credential entry (missing repoUrl/path): ' + (c.appId || i));
+    process.exit(1);
   }
-  console.log('Private repository for ' + c.appId + ': ' + c.repoUrl + ' (' + c.type + ')');
+  const rawHost = c.host || (repoUrl.match(new RegExp('^https?://([^/:]+)')) || [])[1] || 'github.com';
+  if (c.type === 'ssh' || c.privateKey) {
+    if (!c.privateKey) {
+      console.error('Invalid ssh git credential entry (missing privateKey): ' + (c.appId || i));
+      process.exit(1);
+    }
+    const keyBody = c.privateKey.endsWith(NL) ? c.privateKey : c.privateKey + NL;
+    fs.writeFileSync(S + '/app_key_' + i, keyBody, { mode: 0o600 });
+    let hostLines;
+    if (rawHost === 'github.com') {
+      hostLines = ['Host app-dep-' + i, '  HostName ssh.github.com', '  Port 443'];
+    } else if (rawHost === 'gitlab.com') {
+      hostLines = ['Host app-dep-' + i, '  HostName altssh.gitlab.com', '  Port 443'];
+    } else {
+      hostLines = ['Host app-dep-' + i, '  HostName ' + rawHost];
+    }
+    hostLines.push('  User git', '  IdentityFile ' + S + '/app_key_' + i,
+                   '  IdentitiesOnly yes', '  StrictHostKeyChecking accept-new', '  UserKnownHostsFile ' + S + '/known_hosts', '');
+    ssh += hostLines.join(NL);
+    const sshRepoPath = repoPath.endsWith('.git') ? repoPath : repoPath + '.git';
+    git += '[url "app-dep-' + i + ':' + sshRepoPath + '"]' + NL + TAB + 'insteadOf = ' + repoUrl + NL;
+  } else if (c.type === 'token') {
+    if (!c.token) {
+      console.error('Invalid token git credential entry (missing token): ' + (c.appId || i));
+      process.exit(1);
+    }
+    git += '[url "https://oauth2:' + encodeURIComponent(c.token) + '@' + rawHost + '/' + repoPath + '"]' + NL + TAB + 'insteadOf = ' + repoUrl + NL;
+  } else {
+    console.error('Invalid git credential entry type (' + c.type + '): ' + (c.appId || i));
+    process.exit(1);
+  }
+  console.log('Private repository for ' + (c.appId || i) + ': ' + repoUrl + ' (' + c.type + ')');
 }
 fs.appendFileSync(S + '/ssh_config', ssh, { mode: 0o600 });
 fs.appendFileSync(S + '/gitconfig', git, { mode: 0o600 });
-for (const s of data.skipped || []) console.log('WARNING: ' + s.appId + ': ' + s.reason);
+const skipped = Array.isArray(data.skipped) ? data.skipped : [];
+for (const s of skipped) console.log('WARNING: ' + s.appId + ': ' + s.reason);
+if (mode === 'release' && skipped.length > 0) {
+  console.error('ERROR: build-git-credentials skipped ' + skipped.length + ' repository(ies) in release mode');
+  process.exit(1);
+}
 console.log('Private mini app repositories: ' + n);
 '''
 }
@@ -184,12 +287,12 @@ def withPrivateGitDeps(Closure body) {
         bindings << sshUserPrivateKey(credentialsId: deps[i].cred, keyFileVariable: "GIT_DEP_KEY_${i}")
         list << "${i}|${deps[i].url}"
     }
-    sh 'S="$WORKSPACE/.ci-secrets"; rm -rf "$S"; mkdir -p "$S"; chmod 700 "$S"; : > "$S/ssh_config"; : > "$S/gitconfig"'
+    sh 'S="$WORKSPACE/.ci-secrets"; rm -rf "$S"; mkdir -p "$S"; chmod 700 "$S"; : > "$S/ssh_config"; : > "$S/gitconfig"; chmod 600 "$S/ssh_config" "$S/gitconfig"'
     try {
         def credsUrl = gitCredentialsUrl()
         if (credsUrl) {
             writeFile file: '.ci-secrets/write-git-config.js', text: gitConfigJs()
-            withEnv(["GIT_CREDS_URL=${withBuildType(credsUrl)}"]) {
+            withEnv(["GIT_CREDS_URL=${withBuildType(credsUrl)}", "BUILD_SET_TYPE=${miniAppSetType()}"]) {
                 sh '''
                     set -e +x  # no trace: keeps the callback token and passwords out of the console log
                     S="$WORKSPACE/.ci-secrets"
@@ -197,9 +300,7 @@ def withPrivateGitDeps(Closure body) {
                         -H "x-callback-token: ${CALLBACK_TOKEN:-}" "$GIT_CREDS_URL") || code=error
                     chmod 600 "$S/git-credentials.json" 2>/dev/null || true
                     if [ "$code" = "200" ]; then
-                        node "$S/write-git-config.js" "$S"
-                    elif [ "$code" = "404" ]; then
-                        echo "WARNING: this backend has no build-git-credentials yet; private mini app repositories are not set up"
+                        node "$S/write-git-config.js" "$S" "$BUILD_SET_TYPE"
                     else
                         echo "Could not read private repository keys from $GIT_CREDS_URL (HTTP $code)"; exit 1
                     fi
@@ -338,6 +439,7 @@ pipeline {
         string(name: 'MINIAPPS_URL', defaultValue: '', description: 'Backend build-miniapps URL (the Flutter mini apps in this build). Empty: derived from CALLBACK_URL.')
         booleanParam(name: 'TOOLCHAIN_CHECK_ONLY', defaultValue: false, description: 'Only check the build machine (Docker, Flutter, source mount, pub get); build and upload nothing')
         booleanParam(name: 'BUILD_WEB', defaultValue: true, description: 'Also build the web Super App from the same source and publish it with this version (the Backoffice preview and /preview/ show it)')
+        booleanParam(name: 'REQUIRE_NON_EMPTY_MINIAPPS', defaultValue: false, description: 'Fail build if build-miniapps.json packages array is empty')
         string(name: 'CODEGEN_MR_IID', defaultValue: '', description: 'Unused; accepted so older backends can still trigger the job')
     }
 
@@ -408,7 +510,8 @@ pipeline {
                                     -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
                                     "$FLUTTER_IMAGE" bash -ec '
                                         # Files written as root inside go back to the Jenkins user
-                                        trap "chown -R $HOST_UID:$HOST_GID . $PUB_CACHE $GRADLE_USER_HOME 2>/dev/null || true" EXIT
+                                        trap "chown -R $HOST_UID:$HOST_GID $MOBILE_DIR . $PUB_CACHE $GRADLE_USER_HOME 2>/dev/null || true" EXIT
+                                        mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh" && touch "$HOME/.ssh/config" "$HOME/.gitconfig"
                                         git config --global --add safe.directory "*"
                                         if [ -n "${GIT_DEPS_CONFIG:-}" ]; then git config --global include.path "$GIT_DEPS_CONFIG"; fi
                                         # Mini app packages come from the /pub gateway; the build token reads them (never written to disk)

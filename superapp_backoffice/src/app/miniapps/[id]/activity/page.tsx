@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { miniappsApi } from '@/api';
 import ActivityTab from '@/components/ui/ActivityTab';
 import { AppLogoAvatar } from '@/components/ui/AppLogoAvatar';
+import { LoadingScreen } from '@/components/ui/LoadingScreen';
 import {
   ArrowLeft,
   Activity,
@@ -44,10 +45,10 @@ function MiniAppActivityPageContent() {
 
   if (loading) {
     return (
-      <div className="min-h-[70vh] flex flex-col items-center justify-center gap-3">
-        <div className="w-8 h-8 rounded-full border-2 border-brand-500 border-t-transparent animate-spin" />
-        <p className="text-sm text-slate-500">Loading sovereign audit trail & activity logs...</p>
-      </div>
+      <LoadingScreen
+        title="Loading Activity Logs..."
+        subtitle="Fetching audit trail and lifecycle events"
+      />
     );
   }
 

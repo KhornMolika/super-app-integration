@@ -1,14 +1,24 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
+import { ValidationPipe } from '@nestjs/common';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
 import { ReleaseAssemblyVerificationService } from './release-assembly-verification.service';
+import { BuildCallbackDto, BuildStageUpdateDto } from './dto/release-assembly-verification.dto';
 import { NexusIntegrationService } from '../nexus/nexus-integration.service';
 import { JenkinsService } from '../jenkins/jenkins.service';
 import { NotificationsService, MailService } from '../../notifications';
 import { ConfigService } from '@nestjs/config';
-import { MiniApp } from '../../miniapps/entities/miniapp.entity';
+import { AppStatus, MiniApp, MiniAppAvailabilityStatus } from '../../miniapps/entities/miniapp.entity';
 import { Identity } from '../../identities/entities/identity.entity';
 import { PubspecInjectorService } from '../flutter/pubspec-injector.service';
 import { MiniAppRunsService } from '../../miniapps/miniapp-runs.service';
+import { BuildMiniAppsService } from '../../native-sdk-codegen/build-miniapps.service';
+import { NativeSdkCodegenService } from '../../native-sdk-codegen/native-sdk-codegen.service';
+import { MODULE_METADATA } from '@nestjs/common/constants';
+import { IntegrationsModule } from '../integrations.module';
+import { NativeSdkCodegenModule } from '../../native-sdk-codegen/native-sdk-codegen.module';
 
 describe('ReleaseAssemblyVerificationService', () => {
   let service: ReleaseAssemblyVerificationService;
@@ -20,10 +30,24 @@ describe('ReleaseAssemblyVerificationService', () => {
   let mockMiniappRepo: any;
   let mockRuns: any;
   let mockUserRepo: any;
+  let tempDir: string;
+  let tempManifestPath: string;
+
+  beforeAll(() => {
+    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'release-assembly-spec-'));
+    tempManifestPath = path.join(tempDir, 'super_app_release.json');
+  });
+
+  afterAll(() => {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  });
 
   beforeEach(async () => {
     configService = {
-      get: jest.fn().mockImplementation((key: string, def?: any) => def || ''),
+      get: jest.fn().mockImplementation((key: string, def?: any) => {
+        if (key === 'SUPER_APP_RELEASE_MANIFEST_PATH') return tempManifestPath;
+        return def || '';
+      }),
     };
 
     nexusService = {
@@ -43,10 +67,13 @@ describe('ReleaseAssemblyVerificationService', () => {
     jenkinsService = {
       triggerSuperAppBuild: jest
         .fn()
-        .mockResolvedValue({ queueId: 101, buildNumber: 42 }),
+        .mockResolvedValue({ success: true, queueId: 101, buildNumber: 42 }),
       triggerSuperAppSandboxBuild: jest
         .fn()
-        .mockResolvedValue({ queueId: 102, buildNumber: 43 }),
+        .mockResolvedValue({ success: true, queueId: 102, buildNumber: 43 }),
+      trackTestBuild: jest.fn().mockReturnValue({
+        poll: jest.fn().mockResolvedValue({ available: false, state: 'pending' }),
+      }),
     };
 
     notificationsService = {
@@ -302,6 +329,30 @@ describe('ReleaseAssemblyVerificationService', () => {
     });
 
     it('keeps ACTIVE apps as ACTIVE (never downgrades to TESTING) on release build callback', async () => {
+      const candidate: any = {
+        id: 'app-trust',
+        appId: 'ma_flutter_trust_regulator',
+        name: 'Flutter Artifact',
+        appStatus: AppStatus.DRAFT,
+        availabilityStatus: MiniAppAvailabilityStatus.TESTING,
+        integrationMethod: 'FLUTTER_PACKAGE',
+        integrationConfig: { packageName: 'ma_flutter_trust_regulator' },
+        versions: [{ id: 'v1', status: 'ACTIVE' }],
+      };
+      mockMiniappRepo.find
+        .mockResolvedValueOnce([candidate])
+        .mockResolvedValueOnce([
+          {
+            id: 'app-trust',
+            name: 'Flutter Artifact',
+            appStatus: AppStatus.LIVE,
+            liveVersionId: 'v1',
+            ownerId: 'u1',
+            ownerEmail: 'o@x.com',
+          },
+        ]);
+      mockRuns.appIdsWithBuildInProgress.mockResolvedValue(['app-trust']);
+
       const res = await service.handleBuildCallback({
         appName: 'superapp',
         releaseVersion: 'v1.0.0',
@@ -311,14 +362,81 @@ describe('ReleaseAssemblyVerificationService', () => {
         repoName: 'apk-releases',
         apkUrl: 'http://nexus/app-release.apk',
       });
+
+      expect(candidate.appStatus).toBe(AppStatus.LIVE);
+      expect(candidate.availabilityStatus).toBe(MiniAppAvailabilityStatus.PRODUCTION);
+      expect(candidate.integrationConfig.superAppReleaseVersion).toBe('v1.0.0');
+      expect(mockRuns.recordBuild).toHaveBeenCalledWith(
+        'app-trust',
+        expect.objectContaining({ status: 'COMPLETED', buildType: 'release' }),
+      );
       expect(notificationsService.emitBuildCompleted).toHaveBeenCalledWith(
         expect.objectContaining({
-          miniAppId: 'app-1',
+          miniAppId: 'app-trust',
           buildType: 'release',
-          status: 'ACTIVE',
+          status: 'COMPLETED',
         }),
       );
+      expect(notificationsService.emitBuildCompleted).not.toHaveBeenCalledWith(
+        expect.objectContaining({ status: 'TESTING' }),
+      );
+      expect(notificationsService.notifyAdmins).toHaveBeenCalledWith(
+        expect.stringContaining('Release Ready'),
+        expect.any(String),
+        'TEST_BUILD_READY',
+        'app-trust',
+        expect.objectContaining({ miniAppSet: 'release', buildType: 'release' }),
+      );
       expect(mailService.sendTestBuildReadyEmail).not.toHaveBeenCalled();
+      expect(fs.existsSync(tempManifestPath)).toBe(true);
+      expect(res).toEqual({ success: true });
+    });
+
+    it('treats buildType=release with miniAppSet=test and repoName=apk-test-builds as a test build, not a release build', async () => {
+      if (fs.existsSync(tempManifestPath)) fs.unlinkSync(tempManifestPath);
+      const candidate: any = {
+        id: 'app-test-rel-mode',
+        appId: 'ma_test_rel_mode',
+        name: 'Test App In Release Mode',
+        appStatus: AppStatus.BUILDING,
+        availabilityStatus: MiniAppAvailabilityStatus.REVIEW,
+        versionStage: 'BUILDING',
+        lifecycleStatus: 'BUILDING',
+        ownerId: 'u1',
+        ownerEmail: 'o@x.com',
+        integrationConfig: {},
+      };
+      mockMiniappRepo.find.mockResolvedValue([candidate]);
+      mockMiniappRepo.findOne.mockResolvedValue(candidate);
+      mockRuns.appIdsWithBuildInProgress.mockResolvedValue(['app-test-rel-mode']);
+
+      const res = await service.handleBuildCallback({
+        appName: 'superapp',
+        releaseVersion: 'v1.5.0',
+        status: 'COMPLETED',
+        buildType: 'release',
+        miniAppSet: 'test',
+        repoName: 'apk-test-builds',
+        apkUrl: 'http://nexus/apk-test-builds/superapp/v1.5.0/app-release.apk',
+      });
+
+      expect(candidate.appStatus).not.toBe(AppStatus.LIVE);
+      expect(mockRuns.recordBuild).toHaveBeenCalledWith(
+        'app-test-rel-mode',
+        expect.objectContaining({ status: 'COMPLETED', buildType: 'debug' }),
+      );
+      expect(notificationsService.notifyAdmins).toHaveBeenCalledWith(
+        expect.stringContaining('Test Build Ready'),
+        expect.any(String),
+        'TEST_BUILD_READY',
+        'app-test-rel-mode',
+        expect.objectContaining({
+          miniAppSet: 'test',
+          buildType: 'release',
+          apkUrl: expect.stringContaining('type=test'),
+        }),
+      );
+      expect(fs.existsSync(tempManifestPath)).toBe(false);
       expect(res).toEqual({ success: true });
     });
 
@@ -355,25 +473,348 @@ describe('ReleaseAssemblyVerificationService', () => {
       expect(res).toEqual({ success: true });
     });
 
-    it('keeps ACTIVE apps as ACTIVE (never downgrades to TESTING) on release build callback', async () => {
-      const res = await service.handleBuildCallback({
+    it('never downgrades LIVE or ACTIVE apps on release failure callback, stage update failure, or watchdog failure', async () => {
+      const liveApp = {
+        id: 'app-live',
+        name: 'Flutter Artifact',
+        appStatus: AppStatus.LIVE,
+        liveVersionId: 'ver-1',
+        versionStage: 'ACTIVE',
+        lifecycleStatus: 'ACTIVE',
+        ownerId: 'u1',
+        versions: [{ id: 'ver-1', status: 'ACTIVE' }],
+      };
+      mockMiniappRepo.find.mockResolvedValue([liveApp]);
+      mockMiniappRepo.findOne.mockResolvedValue(liveApp);
+      mockRuns.setStageOnBuildsInProgress.mockResolvedValue([
+        { miniAppId: 'app-live', buildStages: { compile: { status: 'FAILED' } } },
+      ]);
+
+      await service.handleBuildCallback({
         appName: 'superapp',
         releaseVersion: 'v1.0.0',
-        status: 'COMPLETED',
+        status: 'FAILED',
         buildType: 'release',
         miniAppSet: 'release',
-        repoName: 'apk-releases',
-        apkUrl: 'http://nexus/app-release.apk',
+        errorMessage: 'Gradle failure',
       });
-      expect(notificationsService.emitBuildCompleted).toHaveBeenCalledWith(
+      expect(mailService.sendTestBuildFailedEmail).not.toHaveBeenCalled();
+      expect(mockRuns.recordBuild).toHaveBeenCalledWith(
+        'app-live',
+        expect.objectContaining({ status: 'FAILED', buildType: 'release' }),
+      );
+      expect(mockMiniappRepo.update).not.toHaveBeenCalled();
+
+      await service.handleBuildStageUpdate({
+        appName: 'superapp',
+        releaseVersion: 'v1.0.0',
+        stageId: 'compile',
+        stageName: 'Compile',
+        status: 'FAILED',
+        buildType: 'release',
+        miniAppSet: 'release',
+        details: 'Compile failed',
+      });
+      expect(mockMiniappRepo.update).not.toHaveBeenCalled();
+
+      await (service as any).markReleaseBuildFailed(['app-live'], 'v1.0.0', 'Watchdog timeout');
+      expect(mockMiniappRepo.save).not.toHaveBeenCalled();
+      expect(mockRuns.recordBuild).toHaveBeenCalledWith(
+        'app-live',
         expect.objectContaining({
-          miniAppId: 'app-1',
+          status: 'FAILED',
+          error: 'Watchdog timeout',
           buildType: 'release',
-          status: 'ACTIVE',
         }),
       );
-      expect(mailService.sendTestBuildReadyEmail).not.toHaveBeenCalled();
-      expect(res).toEqual({ success: true });
+    });
+  });
+
+  describe('F2 DTO whitelist & Jenkins release job', () => {
+    it('preserves miniAppSet, repoName, targetPlatform, miniAppId, details on BuildCallbackDto and buildType/miniAppSet on BuildStageUpdateDto', async () => {
+      const pipe = new ValidationPipe({
+        whitelist: true,
+        transform: true,
+        transformOptions: { enableImplicitConversion: true },
+      });
+
+      const callback = await pipe.transform(
+        {
+          appName: 'superapp',
+          releaseVersion: 'v1.0.0',
+          status: 'COMPLETED',
+          buildType: 'release',
+          miniAppSet: 'test',
+          repoName: 'apk-test-builds',
+          targetPlatform: 'android',
+          miniAppId: 'ma_flutter_trust_regulator',
+          details: 'ok',
+        },
+        { type: 'body', metatype: BuildCallbackDto },
+      );
+      expect(callback).toMatchObject({
+        buildType: 'release',
+        miniAppSet: 'test',
+        repoName: 'apk-test-builds',
+        targetPlatform: 'android',
+        miniAppId: 'ma_flutter_trust_regulator',
+        details: 'ok',
+      });
+
+      const stage = await pipe.transform(
+        {
+          appName: 'superapp',
+          releaseVersion: 'v1.0.0',
+          stageId: 'compile',
+          stageName: 'Compile',
+          status: 'RUNNING',
+          buildType: 'release',
+          miniAppSet: 'release',
+        },
+        { type: 'body', metatype: BuildStageUpdateDto },
+      );
+      expect(stage).toMatchObject({
+        buildType: 'release',
+        miniAppSet: 'release',
+      });
+    });
+
+    it('passes JENKINS_RELEASE_BUILD_JOB (default superapp-release-build) to trackTestBuild in monitorJenkinsReleaseBuild', () => {
+      (service as any).monitorJenkinsReleaseBuild(['app-1'], 'v1.0.0', 99);
+      expect(jenkinsService.trackTestBuild).toHaveBeenCalledWith(
+        expect.objectContaining({
+          queueId: 99,
+          releaseVersion: 'v1.0.0',
+          jobName: 'superapp-release-build',
+        }),
+      );
+    });
+  });
+
+  describe('F3 Authoritative Release Verification & Module DI', () => {
+    function createAuthoritativeService(opts: {
+      dbApps?: any[];
+      releasePlan?: { packages: any[]; skipped: any[]; registryDart: string };
+      nativeManifest?: { repositories: string[]; dependencies: string[]; iosPods: any[]; skipped: any[] };
+      nexusImpl?: jest.Mock;
+    }) {
+      const repo = {
+        find: jest.fn().mockResolvedValue(opts.dbApps ?? []),
+        findOne: jest.fn().mockImplementation(async ({ where }: any) =>
+          (opts.dbApps ?? []).find((a) => a.id === where?.id) ?? null,
+        ),
+      };
+      const buildMiniApps = {
+        plan: jest.fn().mockResolvedValue(
+          opts.releasePlan ?? { packages: [], skipped: [], registryDart: '' },
+        ),
+      } as unknown as BuildMiniAppsService;
+      const nativeSdkCodegen = {
+        buildManifest: jest.fn().mockResolvedValue(
+          opts.nativeManifest ?? { repositories: [], dependencies: [], iosPods: [], skipped: [] },
+        ),
+      } as unknown as NativeSdkCodegenService;
+      const nexus = {
+        getPackageInfo:
+          opts.nexusImpl ??
+          jest.fn().mockResolvedValue({
+            exists: true,
+            latest: {
+              version: '1.0.0',
+              pubspec: { name: 'ma_flutter_trust_regulator', version: '1.0.0', dependencies: { flutter: 'sdk' } },
+              archive_sha256: 'sha-tr',
+            },
+            versionDetails: [
+              {
+                version: '1.0.0',
+                pubspec: { name: 'ma_flutter_trust_regulator', version: '1.0.0', dependencies: { flutter: 'sdk' } },
+                archive_sha256: 'sha-tr',
+              },
+            ],
+          }),
+      };
+      const svc = new ReleaseAssemblyVerificationService(
+        nexus as any,
+        jenkinsService as any,
+        notificationsService as any,
+        mailService as any,
+        configService as any,
+        { syncAllApprovedMiniApps: jest.fn().mockResolvedValue({ success: true }) } as any,
+        repo as any,
+        mockUserRepo as any,
+        undefined,
+        mockRuns,
+        undefined,
+        buildMiniApps,
+        nativeSdkCodegen,
+      );
+      return { svc, nexus, buildMiniApps, nativeSdkCodegen };
+    }
+
+    it('fails fast when active ma_flutter_trust_regulator is omitted from dto.miniApps or skipped by planner', async () => {
+      const trustApp = {
+        id: 'app-tr',
+        appId: 'ma_flutter_trust_regulator',
+        name: 'Flutter Artifact',
+        appStatus: AppStatus.LIVE,
+        liveVersionId: 'v-tr',
+        integrationMethod: 'FLUTTER_PACKAGE',
+        integrationConfig: { sourceType: 'ARTIFACT', packageName: 'ma_flutter_trust_regulator' },
+        versions: [{ id: 'v-tr', status: 'ACTIVE' }],
+      };
+      const { svc: omittedSvc } = createAuthoritativeService({
+        dbApps: [trustApp],
+        releasePlan: {
+          packages: [
+            {
+              appId: 'ma_flutter_trust_regulator',
+              name: 'Flutter Artifact',
+              status: 'ACTIVE',
+              packageName: 'ma_flutter_trust_regulator',
+              dependency: { hosted: { name: 'ma_flutter_trust_regulator', url: 'https://pub' }, version: '1.0.0' },
+            },
+          ],
+          skipped: [],
+          registryDart: '',
+        },
+      });
+
+      const omittedRes = await omittedSvc.verifyAndAssembleRelease({
+        releaseVersion: '1.0.0',
+        miniApps: [],
+      });
+      expect(omittedRes.passed).toBe(false);
+      expect(omittedRes.conflicts.some((c) => c.includes('ma_flutter_trust_regulator'))).toBe(true);
+
+      const { svc: skippedSvc } = createAuthoritativeService({
+        dbApps: [trustApp],
+        releasePlan: {
+          packages: [],
+          skipped: [{ appId: 'ma_flutter_trust_regulator', reason: 'version invalid' }],
+          registryDart: '',
+        },
+      });
+      const skippedRes = await skippedSvc.verifyAndAssembleRelease({
+        releaseVersion: '1.0.0',
+        miniApps: [{ id: 'app-tr', name: 'Flutter Artifact', packageName: 'ma_flutter_trust_regulator', version: '1.0.0' }],
+      });
+      expect(skippedRes.passed).toBe(false);
+      expect(skippedRes.conflicts.some((c) => c.includes('skipped Flutter miniapp'))).toBe(true);
+    });
+
+    it('fails when ARTIFACT version is missing in Nexus (e.g. stale 0.0.2) or Nexus throws, and never queries Nexus for GIT or NATIVE_SDK', async () => {
+      const trApp = {
+        id: 'app-tr',
+        appId: 'ma_flutter_trust_regulator',
+        name: 'Flutter Artifact',
+        appStatus: AppStatus.LIVE,
+        liveVersionId: 'v-tr',
+        integrationMethod: 'FLUTTER_PACKAGE',
+        integrationConfig: { sourceType: 'ARTIFACT', packageName: 'ma_flutter_trust_regulator' },
+        versions: [{ id: 'v-tr', status: 'ACTIVE' }],
+      };
+      const gitApp = {
+        id: 'app-git',
+        appId: 'sc_public_miniapp',
+        name: 'Public Git',
+        appStatus: AppStatus.LIVE,
+        liveVersionId: 'v-git',
+        integrationMethod: 'FLUTTER_PACKAGE',
+        integrationConfig: { sourceType: 'GIT', repoUrl: 'https://github.com/P/sc-public-miniapp.git', gitTag: 'v1.0.0' },
+        versions: [{ id: 'v-git', status: 'ACTIVE' }],
+      };
+      const nativeApp = {
+        id: 'app-native',
+        appId: 'ma_spa',
+        name: 'Spa SDK',
+        appStatus: AppStatus.LIVE,
+        liveVersionId: 'v-nat',
+        integrationMethod: 'NATIVE_SDK',
+        integrationConfig: {
+          androidMavenGroupId: 'com.fintech.vendor',
+          androidMavenArtifactId: 'spa-booking-sdk',
+          androidMavenVersion: '1.0.0',
+        },
+        versions: [{ id: 'v-nat', status: 'ACTIVE' }],
+      };
+
+      const releasePlan = {
+        packages: [
+          {
+            appId: 'ma_flutter_trust_regulator',
+            name: 'Flutter Artifact',
+            status: 'ACTIVE',
+            packageName: 'ma_flutter_trust_regulator',
+            dependency: { hosted: { name: 'ma_flutter_trust_regulator', url: 'https://pub' }, version: '1.0.0' },
+          },
+          {
+            appId: 'sc_public_miniapp',
+            name: 'Public Git',
+            status: 'ACTIVE',
+            packageName: 'sc_public_miniapp',
+            dependency: { git: { url: 'https://github.com/P/sc-public-miniapp.git', ref: 'v1.0.0' } },
+          },
+        ],
+        skipped: [],
+        registryDart: '',
+      };
+      const nativeManifest = {
+        repositories: ['https://nexus/maven-sdk-hosted/'],
+        dependencies: ['com.fintech.vendor:spa-booking-sdk:1.0.0'],
+        iosPods: [],
+        skipped: [],
+      };
+
+      const { svc: okSvc, nexus } = createAuthoritativeService({
+        dbApps: [trApp, gitApp, nativeApp],
+        releasePlan,
+        nativeManifest,
+      });
+
+      const okRes = await okSvc.verifyAndAssembleRelease({
+        releaseVersion: '1.0.0',
+        miniApps: [
+          { id: 'app-tr', name: 'Flutter Artifact', packageName: 'ma_flutter_trust_regulator', version: 'v1.0.0' },
+          { id: 'app-git', name: 'Public Git', packageName: 'sc_public_miniapp', version: 'v1.0.0' },
+          { id: 'app-native', name: 'Spa SDK', packageName: 'ma_spa', version: '1.0.0' },
+        ],
+      });
+      expect(okRes.passed).toBe(true);
+      expect(nexus.getPackageInfo).toHaveBeenCalledTimes(1);
+      expect(nexus.getPackageInfo).toHaveBeenCalledWith('ma_flutter_trust_regulator');
+
+      const staleRes = await okSvc.verifyAndAssembleRelease({
+        releaseVersion: '1.0.0',
+        miniApps: [
+          { id: 'app-tr', name: 'Flutter Artifact', packageName: 'ma_flutter_trust_regulator', version: '0.0.2' },
+          { id: 'app-git', name: 'Public Git', packageName: 'sc_public_miniapp', version: 'v1.0.0' },
+          { id: 'app-native', name: 'Spa SDK', packageName: 'ma_spa', version: '1.0.0' },
+        ],
+      });
+      expect(staleRes.passed).toBe(false);
+      expect(staleRes.conflicts.some((c) => c.includes("Version '0.0.2'"))).toBe(true);
+
+      const { svc: downSvc } = createAuthoritativeService({
+        dbApps: [trApp],
+        releasePlan: { packages: [releasePlan.packages[0]], skipped: [], registryDart: '' },
+        nexusImpl: jest.fn().mockRejectedValue(new Error('ECONNREFUSED')),
+      });
+      const downRes = await downSvc.verifyAndAssembleRelease({
+        releaseVersion: '1.0.0',
+        miniApps: [{ id: 'app-tr', name: 'Flutter Artifact', packageName: 'ma_flutter_trust_regulator', version: '1.0.0' }],
+      });
+      expect(downRes.passed).toBe(false);
+      expect(downRes.conflicts.some((c) => c.includes('ECONNREFUSED'))).toBe(true);
+    });
+
+    it('wires forwardRef between IntegrationsModule and NativeSdkCodegenModule and exports BuildMiniAppsService', () => {
+      const nativeExports: any[] = Reflect.getMetadata(MODULE_METADATA.EXPORTS, NativeSdkCodegenModule) || [];
+      const nativeImports: any[] = Reflect.getMetadata(MODULE_METADATA.IMPORTS, NativeSdkCodegenModule) || [];
+      const intImports: any[] = Reflect.getMetadata(MODULE_METADATA.IMPORTS, IntegrationsModule) || [];
+
+      expect(nativeExports).toContain(BuildMiniAppsService);
+      expect(nativeImports.some((m) => m?.forwardRef?.() === IntegrationsModule)).toBe(true);
+      expect(intImports.some((m) => m?.forwardRef?.() === NativeSdkCodegenModule)).toBe(true);
     });
   });
 });

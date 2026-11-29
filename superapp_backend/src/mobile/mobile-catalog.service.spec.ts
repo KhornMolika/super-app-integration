@@ -170,10 +170,11 @@ describe('MobileCatalogService.list', () => {
     ]);
   });
 
-  it('item status: ACTIVE when live, else the stage of the served version', async () => {
+  it('item status: ACTIVE when live or DRAFT+ACTIVE compiled, else the stage of the served version', async () => {
     const { repo } = qbFor([
       makeApp({ id: 'live', appStatus: 'LIVE', liveVersionId: 'row-a' } as any),
       makeApp({ id: 'new', appStatus: 'DRAFT' } as any),
+      makeApp({ id: 'compiled', appStatus: 'DRAFT', liveVersionId: null } as any),
     ]);
     const versions = {
       servingVersions: jest.fn(
@@ -181,11 +182,12 @@ describe('MobileCatalogService.list', () => {
           new Map<string, any>([
             ['live', { versionId: 'row-a', status: 'ACTIVE', capabilities: [], integration: null }],
             ['new', { versionId: 'row-b', status: 'TESTING', capabilities: [], integration: null }],
+            ['compiled', { versionId: 'row-c', status: 'ACTIVE', capabilities: [], integration: null }],
           ]),
       ),
     };
     const page = await new MobileCatalogService(repo, undefined, versions as any).list(undefined, 20, 0);
-    expect(page.items.map((i) => i.status)).toEqual(['ACTIVE', 'TESTING']);
+    expect(page.items.map((i) => i.status)).toEqual(['ACTIVE', 'TESTING', 'ACTIVE']);
   });
 
   it('builds each item from the version the app serves, in the same shape', async () => {

@@ -7,6 +7,7 @@ import Image from 'next/image';
 import { miniappsApi } from '@/api';
 import MiniAppLegalViewer from '@/components/miniapp-detail/MiniAppLegalViewer';
 import { AppLogoAvatar } from '@/components/ui/AppLogoAvatar';
+import { LoadingScreen } from '@/components/ui/LoadingScreen';
 import { ArrowLeft, ShieldAlert, Sparkles, Scale, Layers } from 'lucide-react';
 
 function MiniAppLegalPageContent() {
@@ -40,10 +41,10 @@ function MiniAppLegalPageContent() {
 
   if (loading) {
     return (
-      <div className="min-h-[70vh] flex flex-col items-center justify-center gap-3">
-        <div className="w-8 h-8 rounded-full border-2 border-brand-500 border-t-transparent animate-spin" />
-        <p className="text-sm text-slate-500">Loading application legal and policy disclosures...</p>
-      </div>
+      <LoadingScreen
+        title="Loading Legal Policies..."
+        subtitle="Fetching terms of service and privacy disclosures"
+      />
     );
   }
 

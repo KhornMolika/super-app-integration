@@ -101,3 +101,41 @@ export function buildExclusionReason(
   }
   return null;
 }
+
+const TEST_REVISION_STAGES = new Set([
+  'TESTING',
+  'TEST_PASSED',
+  'BUILDING',
+  'BUILDING_STAGE_1',
+  'BUILDING_STAGE_2',
+]);
+
+/**
+ * Resolves the effective app payload for a build: in 'debug' builds, a pending
+ * revision in test/build stages overrides integrationMethod, integrationConfig,
+ * homeWidget, and validationStatus while preserving lifecycleStatus and buildStatus.
+ * In 'release' builds, the live app definition is returned untouched.
+ */
+export function resolveEffectiveDebugApp<T extends Record<string, any>>(
+  app: T,
+  buildType: SuperAppBuildType,
+): T {
+  const rev = app?.pendingRevision;
+  if (buildType !== 'debug' || !rev) return app;
+  const revStage = String(rev.revisionStatus || app.versionStage || '').toUpperCase();
+  const buildInProgress = BUILD_IN_PROGRESS.has(String(app.buildStatus || '').toUpperCase());
+  const stageMatches =
+    TEST_REVISION_STAGES.has(revStage) || (revStage === 'APPROVED' && buildInProgress);
+  if (!stageMatches || String(rev.validationStatus || '').toUpperCase() === 'FAILED') {
+    return app;
+  }
+  return {
+    ...app,
+    lifecycleStatus: app.lifecycleStatus,
+    buildStatus: app.buildStatus,
+    integrationMethod: rev.integrationMethod ?? app.integrationMethod,
+    integrationConfig: rev.integrationConfig ?? app.integrationConfig,
+    homeWidget: rev.homeWidget !== undefined ? rev.homeWidget : app.homeWidget,
+    validationStatus: rev.validationStatus ?? app.validationStatus,
+  };
+}

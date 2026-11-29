@@ -396,7 +396,7 @@ export class MobileCatalogService {
       // The item status: ACTIVE when live, else the stage of the served version
       (r as any).catalogStatus = lifecycleOf({
         appStatus: r.appStatus,
-        stage: v?.status && v.status !== 'ACTIVE' ? v.status : null,
+        stage: v?.status ?? null,
         everLive: Boolean(r.liveVersionId),
       });
     }

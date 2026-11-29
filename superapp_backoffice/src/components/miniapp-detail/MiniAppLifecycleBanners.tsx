@@ -221,44 +221,79 @@ export default function MiniAppLifecycleBanners({
       )}
 
       {/* 0. Staged Revision in Review Banner for Live or Testing Apps */}
-      {pendingRevision && (actions.isLive || status === 'TESTING' || status === 'TEST_PASSED') && (
-        <div className="mb-6 p-4 rounded-2xl border border-amber-200 dark:border-amber-900/50 bg-amber-50/80 dark:bg-amber-950/40 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm animate-in fade-in">
-          <div className="flex items-start gap-3">
+      {pendingRevision && (actions.isLive || status === 'TESTING' || status === 'TEST_PASSED') && (() => {
+        const revStatus = String(pendingRevision.revisionStatus || 'IN_REVIEW').toUpperCase();
+        const isTestingRev = revStatus === 'TESTING' || revStatus === 'TEST_PASSED';
+        return (
+        <div className="mb-6 p-4 sm:p-5 rounded-2xl border border-amber-200/90 dark:border-amber-900/50 bg-amber-50/80 dark:bg-amber-950/35 flex flex-col xl:flex-row xl:items-center justify-between gap-4 shadow-sm animate-in fade-in">
+          <div className="flex items-start gap-3.5 min-w-0 flex-1">
             <div className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-900/60 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0 border border-amber-200 dark:border-amber-800">
               <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
               </svg>
             </div>
-            <div>
+            <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <h4 className="text-base font-bold text-amber-900 dark:text-amber-200">
-                  {draftVersion ? `New Version (${draftVersion}) Ready for Review` : 'Pending Staged Revision'}
+                  {draftVersion
+                    ? isTestingRev
+                      ? `Version ${draftVersion} in Testing`
+                      : `Version ${draftVersion} Ready for Review`
+                    : 'Pending Staged Revision'}
                 </h4>
-                <span className="px-2 py-0.5 text-xs font-semibold rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-300">
-                  {actions.isLive ? 'Active Version Running in SuperApp' : 'Current Test Build Active'}
-                </span>
-                <span className="px-2 py-0.5 text-xs font-semibold rounded-full bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-300">
-                  Revision {pendingRevision.revisionStatus || 'IN_REVIEW'}
+                <span className="inline-flex items-center px-2 py-0.5 text-[11px] font-semibold rounded-full whitespace-nowrap bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-300 border border-amber-200/70 dark:border-amber-800/60">
+                  {revStatus}
                 </span>
               </div>
-              <p className="text-sm text-amber-800 dark:text-amber-200 mt-1 leading-relaxed">
+              <p className="text-sm text-amber-800/90 dark:text-amber-200/90 mt-1 leading-relaxed">
                 {actions.isLive
-                  ? 'You have staged updates pending publication. The current live version remains active for users in the SuperApp until this revision is published.'
+                  ? actions.needsTestBeforePublish
+                    ? 'Run Approve for Test first to verify this Flutter Package / Native SDK update in Sandbox & Test APK while the live version stays active.'
+                    : isTestingRev
+                      ? 'Test build & sandbox are active for this update while the current live version remains unaffected for end-users.'
+                      : 'Live version remains active for users until this update is published.'
                   : 'You submitted a new version while the previous build is in testing. Review & Start Testing on this revision to rebuild the Sandbox and APK with your latest changes.'}
               </p>
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0 xl:justify-end">
             {onOpenReviewDiff && (
               <Button
                 type="button"
                 onClick={onOpenReviewDiff}
-                className="bg-brand-600 hover:bg-brand-700 text-white text-sm px-4 py-2 font-semibold shadow-sm flex items-center gap-1.5"
+                className="bg-brand-600 hover:bg-brand-700 text-white text-xs sm:text-sm h-9 px-3.5 font-semibold rounded-xl shadow-sm inline-flex items-center gap-1.5 whitespace-nowrap"
               >
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
                 </svg>
-                <span>{actions.isLive ? 'Compare & Review Revision' : 'Review & Start Testing'}</span>
+                <span>{actions.isLive ? 'Compare & Review' : 'Review & Start Testing'}</span>
+              </Button>
+            )}
+            {actions.testRevision && (
+              <Button
+                type="button"
+                onClick={() => onLifecycleAction('start-testing')}
+                disabled={isSubmitting}
+                className="bg-amber-600 hover:bg-amber-700 text-white text-xs sm:text-sm h-9 px-3.5 font-semibold rounded-xl shadow-sm inline-flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                </svg>
+                <span>Approve for Test</span>
+              </Button>
+            )}
+            {actions.rebuildTestBuild && !actions.testRevision && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => onLifecycleAction('start-testing')}
+                disabled={isSubmitting}
+                className="border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-200 hover:bg-amber-100/70 dark:hover:bg-amber-950/50 text-xs sm:text-sm h-9 px-3.5 font-semibold rounded-xl shadow-sm inline-flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                </svg>
+                <span>Rebuild Test</span>
               </Button>
             )}
             {actions.publishRevision && (
@@ -266,31 +301,32 @@ export default function MiniAppLifecycleBanners({
                 type="button"
                 onClick={() => onLifecycleAction('publish-revision')}
                 disabled={isSubmitting}
-                className="bg-emerald-600 hover:bg-emerald-700 text-white text-sm px-4 py-2 font-semibold shadow-sm flex items-center gap-1.5"
+                className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm h-9 px-3.5 font-semibold rounded-xl shadow-sm inline-flex items-center gap-1.5 whitespace-nowrap"
               >
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7" />
                 </svg>
-                <span>Publish Revision to Live</span>
+                <span>Publish Live</span>
               </Button>
             )}
             {actions.discardRevision && (
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => onLifecycleAction('discard-revision')}
-              disabled={isSubmitting}
-              className="border-rose-300 dark:border-rose-800/80 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-950/50 text-sm px-4 py-2.5 font-bold rounded-xl flex items-center gap-2 shadow-sm transition-all"
-            >
-              <svg className="w-4 h-4 text-rose-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-              </svg>
-              <span>Discard Revision</span>
-            </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => onLifecycleAction('discard-revision')}
+                disabled={isSubmitting}
+                className="border-rose-300/80 dark:border-rose-800/70 text-rose-700 dark:text-rose-300 hover:bg-rose-100/70 dark:hover:bg-rose-950/50 text-xs sm:text-sm h-9 px-3 font-semibold rounded-xl inline-flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <svg className="w-4 h-4 text-rose-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                </svg>
+                <span>Discard</span>
+              </Button>
             )}
           </div>
         </div>
-      )}
+        );
+      })()}
       {/* 1. Review & Action Banner for IN_REVIEW (New App vs Update Proposal).
           After a failed security scan: no Approve, only Request Changes / Reject. */}
       {status === 'IN_REVIEW' && (
@@ -346,7 +382,7 @@ export default function MiniAppLifecycleBanners({
                 isUpdateProposal ? 'text-amber-900/80 dark:text-amber-200/90' : 'text-slate-600 dark:text-slate-300'
               }`}>
                 {actions.scanFailed
-                  ? 'The automated security scan FAILED, so this cannot be approved. Review the findings in the security report, then Request Changes so the developer can fix them, or Reject.'
+                  ? 'The automated security scan FAILED, so this cannot be approved. Review the findings in the security report, then Request Changes so the developer can fix them.'
                   : isUpdateProposal
                     ? `Active version v${currentReleaseVersion || '1.0.0'} is currently running and unaffected. Review the configuration, permissions, and security report for candidate version ${draftVersion || 'update'} before approving.`
                     : 'Automated security validation has PASSED. Review the initial configuration, permissions, and security report to approve for Sandbox Testing.'}
@@ -392,19 +428,6 @@ export default function MiniAppLifecycleBanners({
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
                 </svg>
                 <span>Request Changes</span>
-              </Button>
-            )}
-            {actions.reject && (
-              <Button
-                type="button"
-                onClick={() => onLifecycleAction('reject')}
-                disabled={isSubmitting}
-                className="h-9 px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap bg-rose-600 hover:bg-rose-700 text-white shadow-sm shadow-rose-600/15 inline-flex items-center gap-1.5 transition-all"
-              >
-                <svg className="w-3.5 h-3.5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
-                </svg>
-                <span>Reject</span>
               </Button>
             )}
           </div>

@@ -6,6 +6,7 @@ import * as child_process from 'child_process';
 import * as YAML from 'yaml';
 import { PubspecInjectorService } from './pubspec-injector.service';
 import { PrecheckConflictDto } from './dto/pubspec-injector.dto';
+import { normalizeVersionConstraint } from './miniapp-dependency.util';
 
 export interface PrecheckConflictResult {
   compatible: boolean;
@@ -150,16 +151,6 @@ export class PubspecPrecheckService {
     try {
       // 1. Backup original pubspec.yaml
       fs.copyFileSync(pubspecPath, simBackupPath);
-
-      // Helper to ensure version constraints don't produce duplicate carets (e.g. ^^1.0.0)
-      const normalizeVersionConstraint = (ver?: string): string => {
-        if (!ver || !ver.trim()) return '^1.0.0';
-        const trimmed = ver.trim();
-        if (/^[\^~>=<]/.test(trimmed) || trimmed === 'any') {
-          return trimmed;
-        }
-        return `^${trimmed}`;
-      };
 
       // 2. Compute candidate dependency entry
       let dependencyValue: any;

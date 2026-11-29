@@ -14,6 +14,7 @@ import {
   SuperAppBuildType,
   buildExclusionReason,
   inBuildStages,
+  resolveEffectiveDebugApp,
 } from './build-inclusion';
 
 export interface BuildMiniAppPackage {
@@ -51,8 +52,12 @@ export class BuildMiniAppsService {
 
   /** `buildType`: which build reads the list (see build-inclusion.ts). */
   async plan(buildType: SuperAppBuildType = 'debug'): Promise<BuildMiniApps> {
+    const where =
+      buildType === 'release'
+        ? { integrationMethod: 'FLUTTER_PACKAGE', appStatus: In(BUILD_CANDIDATE_STATUSES) }
+        : { appStatus: In(BUILD_CANDIDATE_STATUSES) };
     const candidates = await this.miniappRepository.find({
-      where: { integrationMethod: 'FLUTTER_PACKAGE', appStatus: In(BUILD_CANDIDATE_STATUSES) },
+      where,
       order: { appId: 'ASC' },
     });
     await this.runs?.attach(candidates);
@@ -64,29 +69,12 @@ export class BuildMiniAppsService {
     const byPackage = new Map<string, string>();
 
     for (const app of apps) {
-      const rev = (app as any).pendingRevision;
-      const revStage = String(
-        rev?.revisionStatus || (app as any).versionStage || '',
-      ).toUpperCase();
-      const useTestRevision =
-        buildType === 'debug' &&
-        rev &&
-        ['TESTING', 'TEST_PASSED', 'BUILDING', 'BUILDING_STAGE_1', 'BUILDING_STAGE_2'].includes(revStage) &&
-        String(rev.validationStatus || '').toUpperCase() !== 'FAILED';
-      const effectiveApp = useTestRevision
-        ? ({
-            ...app,
-            lifecycleStatus: app.lifecycleStatus,
-            buildStatus: app.buildStatus,
-            integrationMethod: rev.integrationMethod ?? app.integrationMethod,
-            integrationConfig: rev.integrationConfig ?? app.integrationConfig,
-            homeWidget: rev.homeWidget !== undefined ? rev.homeWidget : app.homeWidget,
-            validationStatus: rev.validationStatus ?? app.validationStatus,
-          } as MiniApp)
-        : app;
+      const effectiveApp = resolveEffectiveDebugApp(app, buildType);
 
-      if (effectiveApp.integrationMethod !== 'FLUTTER_PACKAGE') {
-        skipped.push({ appId: app.appId, reason: `integrationMethod changed to ${effectiveApp.integrationMethod}` });
+      if (String(effectiveApp.integrationMethod || '').toUpperCase() !== 'FLUTTER_PACKAGE') {
+        if (String(app.integrationMethod || '').toUpperCase() === 'FLUTTER_PACKAGE') {
+          skipped.push({ appId: app.appId, reason: `integrationMethod changed to ${effectiveApp.integrationMethod}` });
+        }
         continue;
       }
 

@@ -8,6 +8,7 @@
     "build:sandbox": "node scripts/trigger-sandbox-build.mjs",
     "start": "next start -H 0.0.0.0 -p 3002",
     "lint": "eslint",
+    "test": "tsc -p tsconfig.test.json && node --test .test-dist/lib/__tests__/release-assembly.helper.test.js .test-dist/components/miniapp-register/utils/__tests__/flutterConfig.utils.test.js",
     "push:fintech:dev": "git -C .. subtree push --prefix=superapp_backoffice https://git.fintechcenterfsa.com/frontend/super-app-manager.git development",
     "push:fintech:molika": "git -C .. subtree push --prefix=superapp_backoffice https://git.fintechcenterfsa.com/frontend/super-app-manager.git molika",
     "push:fintech": "pnpm push:fintech:dev && pnpm push:fintech:molika"

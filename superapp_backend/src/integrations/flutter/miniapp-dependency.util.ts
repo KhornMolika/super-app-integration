@@ -36,7 +36,10 @@ export function canonicalPackageNameOf(miniApp: PackageSource): string {
   if (typeof cfg.packageName === 'string' && cfg.packageName.trim() !== '') {
     return cfg.packageName.trim().replace(/-/g, '_').toLowerCase();
   }
-  const gitUrl = cfg.gitUrl || cfg.repoUrl || (cfg.repoOwner && cfg.repoName ? cfg.repoName : '');
+  const gitUrl =
+    cfg.gitUrl ||
+    cfg.repoUrl ||
+    (cfg.repoOwner && cfg.repoName ? `${cfg.repoOwner}/${cfg.repoName}` : '');
   if (gitUrl) {
     const match = String(gitUrl).match(/[\/:]([^\/:]+?)(\.git)?$/);
     if (match && match[1]) return match[1].replace(/-/g, '_').toLowerCase();
@@ -63,10 +66,11 @@ export function normalizeVersionConstraint(ver?: string): string {
   if (!ver || !String(ver).trim()) return '^1.0.0';
   const trimmed = String(ver).trim();
   if (trimmed === 'any') return trimmed;
-  if (/^[\^~>=<]/.test(trimmed)) {
-    return trimmed.replace(/^([\^~>=<]+\s*)v(?=\d)/i, '$1');
+  const cleaned = trimmed.replace(/(^|[\^~>=<\s])v(?=\d)/gi, '$1');
+  if (/^[\^~>=<]/.test(cleaned) || /[<>]/.test(cleaned)) {
+    return cleaned;
   }
-  return `^${trimmed.replace(/^v(?=\d)/i, '')}`;
+  return `^${cleaned}`;
 }
 
 const SAFE_REF = /^[A-Za-z0-9._\/-]{1,200}$/;
@@ -112,7 +116,9 @@ export function miniAppDependencyOf(
   // The version the backend published to Nexus (from the archive's pubspec.yaml),
   // pinned exactly: the build gets the scanned package, whatever the form says.
   // Before a publish, the form's constraint.
-  const published = String(cfg.nexusPublishedVersion || '').trim();
+  const published = String(cfg.nexusPublishedVersion || '')
+    .trim()
+    .replace(/^v(?=\d)/i, '');
   const version = published || normalizeVersionConstraint(cfg.versionConstraint || cfg.packageVersion || cfg.version);
   if (!SAFE_VERSION.test(version)) return { packageName, skip: `version "${version}" is not a valid constraint` };
   return { packageName, dependency: { hosted: { name: packageName, url }, version } };

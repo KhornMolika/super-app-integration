@@ -318,8 +318,8 @@ export default function BasicInfoForm({ formData, handleChange, allErrors = {}, 
         )}
       </div>
 
-      {/* Icon */}
-      <div className="md:col-span-2">
+      {/* Icon & Target Audience Scope (same row) */}
+      <div>
         <LogoUploadInput
           value={formData.logo || ''}
           onChange={(logoVal) => handleChange({ target: { name: 'logo', value: logoVal } })}
@@ -330,8 +330,7 @@ export default function BasicInfoForm({ formData, handleChange, allErrors = {}, 
         />
       </div>
 
-      {/* Target Audience Scope */}
-      <div className="md:col-span-2">
+      <div>
         <TargetAudienceSelector
           value={formData.targetAudience}
           onChange={(newAudience) =>
