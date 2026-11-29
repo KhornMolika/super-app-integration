@@ -22,6 +22,11 @@ import {
   getDefaultChecksForMethod,
 } from '../../integrations/validation/local-security-scanner.service';
 import { applyLifecycle, persistAppVersions } from '../versions/miniapp-versions.service';
+import {
+  scanWaitReason,
+  waitingForExecutor,
+  type JenkinsQueueView,
+} from './scan-wait';
 
 /** An app in one of these has been approved at least once: a failed check never sends it back to DRAFT. */
 const POST_APPROVAL_STATUSES = new Set([
@@ -884,10 +889,19 @@ export class MiniappValidationHelper {
 
     let polls = 0;
     // Real scanners (image pulls, the Trivy vulnerability database) need more than a few minutes
-    const maxPolls = 300; // 300 * 3s = 15 minutes
+    const maxPolls = 300; // 300 * 3s = 15 minutes of scanning
+    // Time Jenkins spends not starting the scan (queued, no executor, preparing
+    // to shut down) does not count toward the 15 minutes; it is waited for up
+    // to 2 hours instead of reported as a failed scan
+    const maxWaitPolls = 2400; // 2 hours
+    const queueCheckEvery = 20; // 1 minute
     // After Jenkins finishes, its last callback can take a moment to land
     const resultGracePolls = 10; // 30s
     let finishedPolls = 0;
+    let activePolls = 0;
+    let waitPolls = 0;
+    let waitingReason: string | null = null;
+    let queueState: JenkinsQueueView | undefined;
     let lastConsole = '';
     const interval = setInterval(async () => {
       polls++;
@@ -898,20 +912,68 @@ export class MiniappValidationHelper {
         }
         const app = await this.miniappRepository.findOne({ where: { id: miniAppId } });
         if (app) await this.runs?.loadScanInProgress(app);
-        if (!app || app.validationStatus !== 'RUNNING' || polls >= maxPolls) {
+        const outOfTime = activePolls >= maxPolls || waitPolls >= maxWaitPolls;
+        if (!app || app.validationStatus !== 'RUNNING' || outOfTime) {
           clearInterval(interval);
-          if (app && app.validationStatus === 'RUNNING' && polls >= maxPolls) {
+          if (app && app.validationStatus === 'RUNNING' && outOfTime) {
             await this.markValidationFailed(
               miniAppId,
-              finishedPolls > 0
-                ? this.lostResultMessage(lastConsole)
-                : 'Validation pipeline timed out after 15 minutes waiting for Jenkins CI.',
+              waitPolls >= maxWaitPolls && waitingReason
+                ? `Jenkins did not start the scan within 2 hours. ${waitingReason} Scan again once Jenkins runs builds.`
+                : finishedPolls > 0
+                  ? this.lostResultMessage(lastConsole)
+                  : 'Validation pipeline timed out after 15 minutes waiting for Jenkins CI.',
             );
           }
           return;
         }
 
         const jStatus = await this.jenkinsService.getJobBuildStatus(targetJob);
+
+        // Has Jenkins started this scan at all? (its own build, matched by MINIAPP_ID)
+        const ownBuild =
+          jStatus.available &&
+          jStatus.miniAppId === miniAppId &&
+          !(
+            previousBuildNumber !== undefined &&
+            jStatus.buildNumber !== undefined &&
+            jStatus.buildNumber <= previousBuildNumber
+          )
+            ? jStatus
+            : undefined;
+        if (!ownBuild?.building || waitingForExecutor(ownBuild.consoleText)) {
+          if (polls === 1 || polls % queueCheckEvery === 0 || waitingReason) {
+            queueState = await this.jenkinsService.getQueueState?.(
+              targetJob,
+              miniAppId,
+            );
+          }
+        } else {
+          queueState = undefined;
+        }
+        const reason = scanWaitReason({ build: ownBuild, jenkins: queueState });
+        if (reason) {
+          waitPolls++;
+          if (reason !== waitingReason) {
+            this.logger.warn(
+              `Jenkins has not started the ${integrationMethod} scan for app ${miniAppId}: ${reason}`,
+            );
+            await this.markValidationWaiting(
+              miniAppId,
+              reason,
+              waitingReason === null,
+            );
+            waitingReason = reason;
+          }
+          return;
+        }
+        if (waitingReason) {
+          this.logger.log(
+            `Jenkins started the ${integrationMethod} scan for app ${miniAppId}.`,
+          );
+          waitingReason = null;
+        }
+        activePolls++;
         // Ignore the stale previous build while the newly triggered build is still in the Jenkins queue
         if (
           jStatus.available &&
@@ -1020,6 +1082,56 @@ export class MiniappValidationHelper {
         this.logger.debug(`Jenkins validation watchdog poll error: ${err.message}`);
       }
     }, 3000);
+  }
+
+  /**
+   * The scan has not started on Jenkins: say why on the scan's stage (shown
+   * live), and tell the owner and admins once. The scan keeps waiting.
+   */
+  private async markValidationWaiting(
+    miniAppId: string,
+    reason: string,
+    notify: boolean,
+  ) {
+    const app = await this.miniappRepository.findOne({
+      where: { id: miniAppId },
+    });
+    if (app) await this.runs?.loadScanInProgress(app);
+    if (!app || app.validationStatus !== 'RUNNING') return;
+
+    const stages: Record<string, any> = { ...(app.validationStages || {}) };
+    const keys = Object.keys(stages);
+    const current =
+      keys.find((k) => stages[k]?.status === 'RUNNING') ||
+      keys.find((k) => stages[k]?.status !== 'COMPLETED') ||
+      keys[0];
+    if (current) {
+      stages[current] = {
+        ...stages[current],
+        details: `Waiting for Jenkins: ${reason}`,
+        updatedAt: new Date().toISOString(),
+      };
+      app.validationStages = stages;
+      await this.miniappRepository.save(app);
+      await persistAppVersions(this.miniappRepository, app);
+      await this.runs?.syncScan(app);
+      this.notificationsService?.emitStageUpdate?.({
+        miniAppId: app.id,
+        stages: app.validationStages,
+        validationStatus: 'RUNNING',
+      });
+    }
+
+    if (notify && app.ownerId) {
+      await this.notificationsService.createNotification(
+        app.ownerId,
+        'Security Scan Waiting for Jenkins',
+        `The security scan for "${app.name}" has not started yet. ${reason} ` +
+          'It starts automatically; there is no need to submit or scan again.',
+        'SCAN_DELAYED',
+        app.id,
+      );
+    }
   }
 
   /** Why a finished Jenkins scan left no result, from its console. */
