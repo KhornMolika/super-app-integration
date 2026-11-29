@@ -23,6 +23,7 @@ def p(String name) {
         BUILD_CREDENTIALS_URL: '',
         MINIAPPS_URL: '',
         PUB_GATEWAY_URL: 'https://app.fintechcenterfsa.com/pub',
+        REQUIRE_NON_EMPTY_MINIAPPS: false,
     ]
     def v = params[name]
     return (v == null || v == '') ? defaults[name] : v
@@ -64,38 +65,80 @@ def miniAppsUrl() {
 def syncMiniApps() {
     def url = miniAppsUrl()
     if (!url) {
-        echo 'WARNING: no backend URL (CALLBACK_URL / MINIAPPS_URL): building with the mini apps committed in super-app'
-        return
+        error('Missing backend URL (CALLBACK_URL or MINIAPPS_URL); refusing to build with stale committed mini apps.')
     }
-    withEnv(["MINIAPPS_LIST_URL=${withBuildType(url)}", "FLUTTER_IMAGE=${p('FLUTTER_IMAGE')}"]) {
+    withEnv([
+        "MINIAPPS_LIST_URL=${withBuildType(url)}",
+        "FLUTTER_IMAGE=${p('FLUTTER_IMAGE')}",
+        "REQUIRE_NON_EMPTY_MINIAPPS=${p('REQUIRE_NON_EMPTY_MINIAPPS') ? 'true' : 'false'}"
+    ]) {
         sh '''
             set -e +x
             LIST="$WORKSPACE/build-miniapps.json"
             rm -f "$LIST"
             code=$(curl -sS --max-time 30 -o "$LIST" -w '%{http_code}' \
                 -H "x-callback-token: ${CALLBACK_TOKEN:-}" "$MINIAPPS_LIST_URL") || code=error
-            if [ "$code" = "404" ]; then
-                echo "WARNING: this backend has no build-miniapps yet: building with the mini apps committed in super-app"
-                rm -f "$LIST"; exit 0
-            elif [ "$code" != "200" ]; then
+            if [ "$code" != "200" ]; then
                 echo "Could not read the mini app list from $MINIAPPS_LIST_URL (HTTP $code)"; exit 1
             fi
             if [ ! -f "$MOBILE_DIR/tool/sync_miniapps.dart" ]; then
-                echo "WARNING: this super-app branch has no tool/sync_miniapps.dart: building with its committed mini apps"
-                exit 0
+                echo "ERROR: $MOBILE_DIR/tool/sync_miniapps.dart is missing on branch; refusing to build stale committed mini apps"; exit 1
+            fi
+            node -e '
+                const fs = require("fs");
+                const plan = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+                if (!Array.isArray(plan.packages)) {
+                    console.error("ERROR: build-miniapps.json missing packages array");
+                    process.exit(1);
+                }
+                if (typeof plan.registryDart !== "string" || !plan.registryDart.startsWith("// AUTO-GENERATED")) {
+                    console.error("ERROR: build-miniapps.json registryDart is missing or invalid");
+                    process.exit(1);
+                }
+                const skipped = Array.isArray(plan.skipped) ? plan.skipped : [];
+                if (skipped.length > 0) {
+                    console.error("ERROR: release build dropped " + skipped.length + " mini app(s): " + JSON.stringify(skipped));
+                    process.exit(1);
+                }
+                if (process.env.REQUIRE_NON_EMPTY_MINIAPPS === "true" && plan.packages.length === 0) {
+                    console.error("ERROR: REQUIRE_NON_EMPTY_MINIAPPS=true and plan.packages is empty");
+                    process.exit(1);
+                }
+            ' "$LIST"
+            STRICT_FLAG=""
+            if grep -q -- '--strict' "$MOBILE_DIR/tool/sync_miniapps.dart"; then
+                STRICT_FLAG="--strict"
             fi
             SELF=$(cat /etc/hostname)
             if docker inspect "$SELF" >/dev/null 2>&1; then MOUNT="--volumes-from $SELF"
             else MOUNT="-v $WORKSPACE:$WORKSPACE"; fi
-            docker run --rm $MOUNT -w "$WORKSPACE" -e MOBILE_DIR -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
+            docker run --rm $MOUNT -w "$WORKSPACE" -e WORKSPACE -e MOBILE_DIR -e STRICT_FLAG -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
                 "$FLUTTER_IMAGE" bash -ec '
-                    dart run "$MOBILE_DIR/tool/sync_miniapps.dart" "$WORKSPACE/build-miniapps.json" "$MOBILE_DIR"
-                    chown -R "$HOST_UID:$HOST_GID" "$MOBILE_DIR/pubspec.yaml" "$MOBILE_DIR/lib" 2>/dev/null || true
+                    trap "chown -R $HOST_UID:$HOST_GID $MOBILE_DIR 2>/dev/null || true" EXIT
+                    dart run "$MOBILE_DIR/tool/sync_miniapps.dart" $STRICT_FLAG "$WORKSPACE/build-miniapps.json" "$MOBILE_DIR"
                 '
+            node -e '
+                const fs = require("fs");
+                const plan = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+                const pubspec = fs.readFileSync(process.argv[2], "utf8");
+                const reg = fs.readFileSync(process.argv[3], "utf8");
+                for (const pkg of plan.packages || []) {
+                    const name = pkg && pkg.packageName;
+                    if (!name) continue;
+                    if (!new RegExp("^  " + name + ":", "m").test(pubspec)) {
+                        console.error("ERROR: post-sync verification failed: " + name + " missing from pubspec.yaml");
+                        process.exit(1);
+                    }
+                    if (!reg.includes("package:" + name + "/" + name + ".dart")) {
+                        console.error("ERROR: post-sync verification failed: " + name + " missing from mini_app_registry.generated.dart");
+                        process.exit(1);
+                    }
+                }
+            ' "$LIST" "$MOBILE_DIR/pubspec.yaml" "$MOBILE_DIR/lib/core/miniapp/mini_app_registry.generated.dart"
             echo "Mini app packages synchronized for release build."
-            rm -f "$LIST"
         '''
     }
+    if (fileExists('build-miniapps.json')) archiveArtifacts artifacts: 'build-miniapps.json', fingerprint: true
 }
 
 def nativeSdkManifestUrl() {
@@ -108,9 +151,7 @@ def nativeSdkManifestUrl() {
 def syncNativeSdks() {
     def url = nativeSdkManifestUrl()
     if (!url) {
-        echo 'WARNING: no backend URL (CALLBACK_URL / NATIVE_SDK_MANIFEST_URL); native SDK mini apps not downloaded'
-        sh 'rm -f "$MOBILE_DIR/native_sdks.json"'
-        return
+        error('Missing backend URL (CALLBACK_URL or NATIVE_SDK_MANIFEST_URL); refusing to build without Native SDK manifest.')
     }
     withEnv(["MANIFEST_URL=${withBuildType(url)}"]) {
         sh '''
@@ -119,16 +160,75 @@ def syncNativeSdks() {
             rm -f "$JSON"
             code=$(curl -sS --max-time 30 -o "$JSON" -w '%{http_code}' \
                 -H "x-callback-token: ${CALLBACK_TOKEN:-}" "$MANIFEST_URL") || code=error
-            if [ "$code" = "404" ]; then
-                echo "WARNING: this backend has no /native-sdk-manifest yet; building without native SDK mini apps"
-                rm -f "$JSON"; exit 0
-            elif [ "$code" != "200" ]; then
-                echo "Could not read native SDK manifest from $MANIFEST_URL (HTTP $code)"; exit 1
+            if [ "$code" != "200" ]; then
+                echo "Could not read native SDK manifest from $MANIFEST_URL (HTTP $code)"; rm -f "$JSON"; exit 1
             fi
             echo "Native SDK libraries in this release build:"
             cat "$JSON"; echo
         '''
     }
+    if (fileExists("${env.MOBILE_DIR}/native_sdks.json")) archiveArtifacts artifacts: "${env.MOBILE_DIR}/native_sdks.json", fingerprint: true
+}
+
+def gitConfigJs() {
+    return '''
+const fs = require('fs');
+const S = process.argv[2];
+const mode = process.argv[3] || 'release';
+const NL = String.fromCharCode(10), TAB = String.fromCharCode(9);
+const data = JSON.parse(fs.readFileSync(S + '/git-credentials.json', 'utf8'));
+let ssh = '', git = '', n = 0;
+for (const c of data.credentials || []) {
+  const i = n++;
+  const repoUrl = c.repoUrl || c.repositoryUrl;
+  const repoPath = c.path || (repoUrl ? repoUrl.replace(new RegExp('^https?://[^/]+/'), '') : '');
+  if (!repoUrl || !repoPath) {
+    console.error('Invalid git credential entry (missing repoUrl/path): ' + (c.appId || i));
+    process.exit(1);
+  }
+  const rawHost = c.host || (repoUrl.match(new RegExp('^https?://([^/:]+)')) || [])[1] || 'github.com';
+  if (c.type === 'token') {
+    if (!c.token) {
+      console.error('Invalid token git credential entry (missing token): ' + (c.appId || i));
+      process.exit(1);
+    }
+    git += '[url "https://oauth2:' + encodeURIComponent(c.token) + '@' + rawHost + '/' + repoPath + '"]' + NL + TAB + 'insteadOf = ' + repoUrl + NL;
+  } else if (c.type === 'ssh' || c.privateKey) {
+    if (!c.privateKey) {
+      console.error('Invalid ssh git credential entry (missing privateKey): ' + (c.appId || i));
+      process.exit(1);
+    }
+    const keyBody = c.privateKey.endsWith(NL) ? c.privateKey : c.privateKey + NL;
+    fs.writeFileSync(S + '/app_key_' + i, keyBody, { mode: 0o600 });
+    let hostLines;
+    if (rawHost === 'github.com') {
+      hostLines = ['Host app-dep-' + i, '  HostName ssh.github.com', '  Port 443'];
+    } else if (rawHost === 'gitlab.com') {
+      hostLines = ['Host app-dep-' + i, '  HostName altssh.gitlab.com', '  Port 443'];
+    } else {
+      hostLines = ['Host app-dep-' + i, '  HostName ' + rawHost];
+    }
+    hostLines.push('  User git', '  IdentityFile ' + S + '/app_key_' + i,
+                   '  IdentitiesOnly yes', '  StrictHostKeyChecking accept-new', '  UserKnownHostsFile ' + S + '/known_hosts', '');
+    ssh += hostLines.join(NL);
+    const sshRepoPath = repoPath.endsWith('.git') ? repoPath : repoPath + '.git';
+    git += '[url "app-dep-' + i + ':' + sshRepoPath + '"]' + NL + TAB + 'insteadOf = ' + repoUrl + NL;
+  } else {
+    console.error('Invalid git credential entry type (' + c.type + '): ' + (c.appId || i));
+    process.exit(1);
+  }
+  console.log('Private repository for ' + (c.appId || i) + ': ' + repoUrl + ' (' + c.type + ')');
+}
+fs.appendFileSync(S + '/ssh_config', ssh, { mode: 0o600 });
+fs.appendFileSync(S + '/gitconfig', git, { mode: 0o600 });
+const skipped = Array.isArray(data.skipped) ? data.skipped : [];
+for (const s of skipped) console.log('WARNING: ' + s.appId + ': ' + s.reason);
+if (mode === 'release' && skipped.length > 0) {
+  console.error('ERROR: build-git-credentials skipped ' + skipped.length + ' repository(ies) in release mode');
+  process.exit(1);
+}
+console.log('Private mini app repositories: ' + n);
+'''
 }
 
 def withPrivateGitDeps(Closure body) {
@@ -143,25 +243,11 @@ def withPrivateGitDeps(Closure body) {
         list << "${i}|${d.url}"
     }
 
+    sh 'S="$WORKSPACE/.ci-secrets"; rm -rf "$S"; mkdir -p "$S"; chmod 700 "$S"; : > "$S/ssh_config"; : > "$S/gitconfig"; chmod 600 "$S/ssh_config" "$S/gitconfig"'
     try {
-        sh 'mkdir -p "$WORKSPACE/.ci-secrets"; chmod 700 "$WORKSPACE/.ci-secrets"'
-        writeFile file: '.ci-secrets/write-git-config.js', text: '''
-            const fs = require('fs');
-            const dir = process.argv[2];
-            const data = JSON.parse(fs.readFileSync(dir + '/git-credentials.json', 'utf8'));
-            let sshConfig = '', gitConfig = '';
-            (data.credentials || []).forEach((c, i) => {
-                const keyFile = dir + '/key_' + i;
-                fs.writeFileSync(keyFile, c.privateKey, { mode: 0o600 });
-                sshConfig += `Host dep-${i}\\n  HostName ${c.host || 'github.com'}\\n  User git\\n  IdentityFile ${keyFile}\\n  IdentitiesOnly yes\\n  StrictHostKeyChecking accept-new\\n  UserKnownHostsFile ${dir}/known_hosts\\n\\n`;
-                const repoPath = c.repositoryUrl.replace(/^https?:\\/\\/[^\\/]+\\//, '').replace(/\\.git$/, '');
-                gitConfig += `[url "dep-${i}:${repoPath}.git"]\\n\\tinsteadOf = ${c.repositoryUrl}\\n`;
-            });
-            fs.appendFileSync(dir + '/ssh_config', sshConfig);
-            fs.appendFileSync(dir + '/gitconfig', gitConfig);
-        '''
         if (credsUrl) {
-            withEnv(["GIT_CREDS_URL=${credsUrl}"]) {
+            writeFile file: '.ci-secrets/write-git-config.js', text: gitConfigJs()
+            withEnv(["GIT_CREDS_URL=${withBuildType(credsUrl)}"]) {
                 sh '''
                     set -e +x
                     S="$WORKSPACE/.ci-secrets"
@@ -169,9 +255,7 @@ def withPrivateGitDeps(Closure body) {
                         -H "x-callback-token: ${CALLBACK_TOKEN:-}" "$GIT_CREDS_URL") || code=error
                     chmod 600 "$S/git-credentials.json" 2>/dev/null || true
                     if [ "$code" = "200" ]; then
-                        node "$S/write-git-config.js" "$S"
-                    elif [ "$code" = "404" ]; then
-                        echo "WARNING: this backend has no build-git-credentials yet; private mini app repositories are not set up"
+                        node "$S/write-git-config.js" "$S" release
                     else
                         echo "Could not read private repository keys from $GIT_CREDS_URL (HTTP $code)"; exit 1
                     fi
@@ -188,7 +272,7 @@ def withPrivateGitDeps(Closure body) {
                         printf '%s\\n' "$GIT_DEP_LIST" | while IFS='|' read -r i url; do
                             [ -n "$url" ] || continue
                             cp "$(printenv "GIT_DEP_KEY_$i")" "$S/jk_key_$i"; chmod 600 "$S/jk_key_$i"
-                            printf 'Host jk-dep-%s\\n  HostName github.com\\n  User git\\n  IdentityFile %s\\n  IdentitiesOnly yes\\n  StrictHostKeyChecking accept-new\\n  UserKnownHostsFile %s/known_hosts\\n' "$i" "$S/jk_key_$i" "$S" >> "$S/ssh_config"
+                            printf 'Host jk-dep-%s\\n  HostName ssh.github.com\\n  Port 443\\n  User git\\n  IdentityFile %s\\n  IdentitiesOnly yes\\n  StrictHostKeyChecking accept-new\\n  UserKnownHostsFile %s/known_hosts\\n' "$i" "$S/jk_key_$i" "$S" >> "$S/ssh_config"
                             printf '[url "jk-dep-%s:%s"]\\n\\tinsteadOf = %s\\n' "$i" "${url#https://github.com/}" "$url" >> "$S/gitconfig"
                         done
                     '''
@@ -287,6 +371,7 @@ pipeline {
         booleanParam(name: 'TOOLCHAIN_CHECK_ONLY', defaultValue: false, description: 'Dry run check only')
         booleanParam(name: 'BUILD_WEB', defaultValue: true, description: 'Build and publish web superapp sandbox')
         booleanParam(name: 'BUILD_AAB', defaultValue: true, description: 'Build optimized Android App Bundle (.aab) for Google Play / App Store')
+        booleanParam(name: 'REQUIRE_NON_EMPTY_MINIAPPS', defaultValue: false, description: 'Fail release build if build-miniapps.json packages array is empty')
     }
 
     environment {
@@ -310,6 +395,10 @@ pipeline {
                         }
                         syncMiniApps()
                         syncNativeSdks()
+                        def local = sh(returnStdout: true, script: "grep -nE 'url: *https?://(localhost|127\\.0\\.0\\.1|10\\.0\\.2\\.2|host\\.docker\\.internal)' ${env.MOBILE_DIR}/pubspec.yaml || true").trim()
+                        if (local) {
+                            error("pubspec.yaml uses a package registry on a developer PC, which this build cannot reach:\n${local}\nPublish those packages to the production Nexus and point pubspec.yaml at it.")
+                        }
                     }
                 }
             }
@@ -350,6 +439,7 @@ pipeline {
                                     -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
                                     "$FLUTTER_IMAGE" bash -ec '
                                         trap "chown -R $HOST_UID:$HOST_GID . $PUB_CACHE $GRADLE_USER_HOME 2>/dev/null || true" EXIT
+                                        mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh" && touch "$HOME/.ssh/config" "$HOME/.gitconfig"
                                         git config --global --add safe.directory "*"
                                         if [ -n "${GIT_DEPS_CONFIG:-}" ]; then git config --global include.path "$GIT_DEPS_CONFIG"; fi
                                         if [ -n "${FSA_PUB_TOKEN:-}" ]; then dart pub token add "$PUB_GATEWAY_URL" --env-var FSA_PUB_TOKEN; fi
@@ -447,17 +537,11 @@ pipeline {
                                         | curl -sSf -K - --upload-file "$1" "$2" > /dev/null
                                 }
 
-                                # 1. Upload Primary Release APK (superapp-release-<version>.apk) - lean ~25 MB
+                                # 1. Upload Primary Release APK (versioned + app-release.apk alias) - lean ARM64 ~25 MB
                                 upload "$APK" "$APK_URL"
                                 echo "Uploaded $APK_URL (lean ARM64 ~25 MB)"
-
-                                # 2. app-release.apk alias for direct download
                                 upload "$APK" "${APK_URL%/*}/app-release.apk"
-                                echo "Uploaded ${APK_URL%/*}/app-release.apk"
-
-                                # 3. Explicit arm64 named copy
-                                upload "$APK" "${APK_URL%.apk}-arm64-v8a.apk"
-                                echo "Uploaded ${APK_URL%.apk}-arm64-v8a.apk"
+                                echo "Uploaded ${APK_URL%/*}/app-release.apk (lean ARM64 ~25 MB)"
 
                                 # 3. Upload Android App Bundle (.aab)
                                 if [ -s "$AAB" ]; then
@@ -494,7 +578,7 @@ pipeline {
             script {
                 postJson(callbackBase(), [
                     appName: params.APP_NAME, releaseVersion: params.RELEASE_VERSION, status: 'COMPLETED',
-                    buildType: 'release', apkUrl: apkUrl(), filename: apkName(), repoName: 'apk-releases',
+                    buildType: 'release', miniAppSet: 'release', apkUrl: apkUrl(), filename: apkName(), repoName: 'apk-releases',
                 ])
             }
         }
@@ -502,7 +586,7 @@ pipeline {
             script {
                 postJson(callbackBase(), [
                     appName: params.APP_NAME, releaseVersion: params.RELEASE_VERSION, status: 'FAILED',
-                    buildType: 'release', repoName: 'apk-releases',
+                    buildType: 'release', miniAppSet: 'release', repoName: 'apk-releases',
                     errorMessage: env.FAILURE_REASON ?: 'Production release build failed. Check Jenkins console log.',
                 ])
             }

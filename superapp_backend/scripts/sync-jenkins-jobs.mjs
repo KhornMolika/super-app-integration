@@ -50,11 +50,19 @@ loadEnv();
 // 2. Resolve SCM flags and Git configuration
 const isScmFlag = process.argv.includes('--scm') || process.env.JENKINS_USE_SCM === 'true' || process.env.JENKINS_USE_SCM === '1';
 const isPipelineFlag = process.argv.includes('--pipeline');
+const isLegacyFreestyleFlag = process.argv.includes('--legacy-freestyle');
 const useScmPipeline = isScmFlag || isPipelineFlag;
 
 const gitToken = (process.env.BACKEND_GIT_TOKEN || process.env.GIT_REPO_TOKEN || process.env.GIT_TOKEN || process.env.MOBILE_GIT_TOKEN || process.env.GITLAB_TOKEN || '').trim();
 const gitCredentialsId = (process.env.JENKINS_GIT_CREDENTIALS_ID || process.env.GIT_CREDENTIALS_ID || 'git-action').trim();
-const defaultBranch = (process.env.BACKEND_GIT_BRANCH || process.env.MOBILE_GIT_BRANCH || process.env.SUPERAPP_GIT_BRANCH || process.env.GIT_BRANCH || 'molika').trim();
+const DEFAULT_BRANCH = 'development';
+const defaultBranch = (process.env.BACKEND_GIT_BRANCH || process.env.MOBILE_GIT_BRANCH || process.env.SUPERAPP_GIT_BRANCH || process.env.GIT_BRANCH || DEFAULT_BRANCH).trim();
+
+function resolveSyncMode({ scm = useScmPipeline, legacyFreestyle = isLegacyFreestyleFlag } = {}) {
+  if (scm) return 'scm-pipeline';
+  if (legacyFreestyle) return 'legacy-freestyle';
+  return 'inline-pipeline';
+}
 const defaultBackendRepo = (process.env.BACKEND_GIT_REPO_URL || 'https://git.fintechcenterfsa.com/backend/super-app.git').trim();
 const defaultMobileRepo = (process.env.MOBILE_GIT_REPO_URL || process.env.SUPERAPP_GIT_REPO_URL || 'https://git.fintechcenterfsa.com/frontend/super-app.git').trim();
 
@@ -309,6 +317,38 @@ function buildJobParametersXml(jobName, branch = defaultBranch) {
 
   if (jobName === 'superapp-test-build' || jobName === 'superapp-release-build') {
     const isRelease = jobName === 'superapp-release-build';
+    const buildTypeChoices = isRelease
+      ? `
+              <string>release</string>`
+      : `
+              <string>release</string>
+              <string>debug</string>`;
+    const miniAppSetChoices = isRelease
+      ? `
+              <string>release</string>`
+      : `
+              <string>test</string>
+              <string>release</string>`;
+    const releaseOrTestSpecificParams = isRelease
+      ? `
+        <hudson.model.BooleanParameterDefinition>
+          <name>BUILD_AAB</name>
+          <defaultValue>true</defaultValue>
+        </hudson.model.BooleanParameterDefinition>
+        <hudson.model.BooleanParameterDefinition>
+          <name>REQUIRE_NON_EMPTY_MINIAPPS</name>
+          <defaultValue>false</defaultValue>
+        </hudson.model.BooleanParameterDefinition>`
+      : `
+        <hudson.model.BooleanParameterDefinition>
+          <name>REQUIRE_NON_EMPTY_MINIAPPS</name>
+          <defaultValue>false</defaultValue>
+        </hudson.model.BooleanParameterDefinition>
+        <hudson.model.StringParameterDefinition>
+          <name>CODEGEN_MR_IID</name>
+          <defaultValue></defaultValue>
+          <trim>true</trim>
+        </hudson.model.StringParameterDefinition>`;
     return `${scmTokenParam}
         <hudson.model.StringParameterDefinition>
           <name>APP_NAME</name>
@@ -324,9 +364,7 @@ function buildJobParametersXml(jobName, branch = defaultBranch) {
           <name>BUILD_TYPE</name>
           <description>Flutter build mode</description>
           <choices class="java.util.Arrays$ArrayList">
-            <a class="string-array">
-              <string>${isRelease ? 'release' : 'release'}</string>
-              <string>${isRelease ? 'debug' : 'debug'}</string>
+            <a class="string-array">${buildTypeChoices}
             </a>
           </choices>
         </hudson.model.ChoiceParameterDefinition>
@@ -334,9 +372,7 @@ function buildJobParametersXml(jobName, branch = defaultBranch) {
           <name>MINIAPP_SET</name>
           <description>Mini apps to bundle</description>
           <choices class="java.util.Arrays$ArrayList">
-            <a class="string-array">
-              <string>${isRelease ? 'release' : 'test'}</string>
-              <string>${isRelease ? 'test' : 'release'}</string>
+            <a class="string-array">${miniAppSetChoices}
             </a>
           </choices>
         </hudson.model.ChoiceParameterDefinition>
@@ -421,17 +457,7 @@ function buildJobParametersXml(jobName, branch = defaultBranch) {
         <hudson.model.BooleanParameterDefinition>
           <name>BUILD_WEB</name>
           <defaultValue>true</defaultValue>
-        </hudson.model.BooleanParameterDefinition>
-        <hudson.model.StringParameterDefinition>
-          <name>CODEGEN_MR_IID</name>
-          <defaultValue></defaultValue>
-          <trim>true</trim>
-        </hudson.model.StringParameterDefinition>
-        <hudson.model.StringParameterDefinition>
-          <name>BUILD_MODE</name>
-          <defaultValue>release</defaultValue>
-          <trim>true</trim>
-        </hudson.model.StringParameterDefinition>`;
+        </hudson.model.BooleanParameterDefinition>${releaseOrTestSpecificParams}`;
   }
 
   if (jobName === 'superapp-sandbox-build') {
@@ -521,14 +547,18 @@ function buildJobParametersXml(jobName, branch = defaultBranch) {
         </hudson.model.StringParameterDefinition>
         <hudson.model.StringParameterDefinition>
           <name>CALLBACK_URL</name>
-          <defaultValue></defaultValue>
+          <defaultValue>https://app.fintechcenterfsa.com/api/release-assembly/build-callback</defaultValue>
           <trim>true</trim>
         </hudson.model.StringParameterDefinition>
         <hudson.model.StringParameterDefinition>
           <name>CALLBACK_TOKEN</name>
           <defaultValue>${escapeXmlScript(releaseCallbackToken)}</defaultValue>
           <trim>true</trim>
-        </hudson.model.StringParameterDefinition>`;
+        </hudson.model.StringParameterDefinition>
+        <hudson.model.BooleanParameterDefinition>
+          <name>REQUIRE_NON_EMPTY_MINIAPPS</name>
+          <defaultValue>false</defaultValue>
+        </hudson.model.BooleanParameterDefinition>`;
   }
 
   return `${scmTokenParam}
@@ -599,7 +629,8 @@ ${scmBlock}
 </flow-definition>`;
 }
 
-function buildDefaultJobXml(jobName, escapedScript) {
+function buildDefaultJobXml(jobName, escapedScript, branch = defaultBranch) {
+  const paramsXml = buildJobParametersXml(jobName, branch);
   return `<?xml version="1.1" encoding="UTF-8"?>
 <flow-definition plugin="workflow-job@1600.v6f36ed83529d">
   <actions>
@@ -616,6 +647,10 @@ function buildDefaultJobXml(jobName, escapedScript) {
     <org.jenkinsci.plugins.workflow.job.properties.DisableConcurrentBuildsJobProperty>
       <abortPrevious>false</abortPrevious>
     </org.jenkinsci.plugins.workflow.job.properties.DisableConcurrentBuildsJobProperty>
+    <hudson.model.ParametersDefinitionProperty>
+      <parameterDefinitions>${paramsXml}
+      </parameterDefinitions>
+    </hudson.model.ParametersDefinitionProperty>
   </properties>
   <definition class="org.jenkinsci.plugins.workflow.cps.CpsFlowDefinition" plugin="workflow-cps@4267.v39e0eb_f7e1b_2">
     <script>${escapedScript}</script>
@@ -983,11 +1018,13 @@ async function syncJob(jobName, scriptFile, repoUrl = defaultBackendRepo, branch
     postHeaders['Cookie'] = cachedCrumb.cookie;
   }
 
+  const mode = resolveSyncMode();
+
   if (getRes.ok) {
     let configXml = await getRes.text();
     const isFreestyle = configXml.includes('<project>') || configXml.includes('hudson.model.FreeStyleProject');
 
-    if (useScmPipeline) {
+    if (mode === 'scm-pipeline') {
       if (isFreestyle) {
         // Converting from legacy Freestyle project to Git SCM Pipeline:
         // Delete the legacy Freestyle project to prevent Jenkins 500 class mismatch
@@ -1017,7 +1054,11 @@ async function syncJob(jobName, scriptFile, repoUrl = defaultBackendRepo, branch
         // Already a Pipeline job -> update with fresh Git SCM definition, stripping away any old inline scripts
         configXml = buildPipelineScmJobXml(jobName, relativeScriptPath, repoUrl, branch);
       }
-    } else if (isFreestyle) {
+    } else if (mode === 'legacy-freestyle') {
+      if (!isFreestyle) {
+        console.warn(`⚠️ Skipping destructive downgrade of Declarative Pipeline job ${jobName} to legacy Freestyle.`);
+        return;
+      }
       const escapedCmd = escapeXmlScript(shellScript);
       if (configXml.includes('<hudson.tasks.Shell>')) {
         configXml = configXml.replace(/<command>[\s\S]*?<\/command>/, () => `<command>${escapedCmd}</command>`);
@@ -1031,7 +1072,29 @@ async function syncJob(jobName, scriptFile, repoUrl = defaultBackendRepo, branch
         );
       }
     } else {
-      configXml = configXml.replace(/<script>[\s\S]*?<\/script>/, () => `<script>${escapedScript}</script>`);
+      if (isFreestyle) {
+        console.log(`🗑️ Migrating legacy Freestyle job ${jobName} to Declarative Inline Pipeline...`);
+        const delRes = await fetch(`${jenkinsUrl}/job/${jobName}/doDelete`, {
+          method: 'POST',
+          headers: postHeaders,
+        });
+        saveCookies(delRes);
+
+        const newXml = buildDefaultJobXml(jobName, escapedScript, branch);
+        const createRes = await fetch(`${jenkinsUrl}/createItem?name=${jobName}`, {
+          method: 'POST',
+          headers: postHeaders,
+          body: newXml,
+        });
+        saveCookies(createRes);
+        if (createRes.ok) {
+          console.log(`✅ Successfully migrated ${jobName} to Declarative Inline Pipeline`);
+        } else {
+          console.error(`❌ Failed to recreate ${jobName} as Inline Pipeline:`, createRes.status, await createRes.text());
+        }
+        return;
+      }
+      configXml = buildDefaultJobXml(jobName, escapedScript, branch);
     }
 
     const postRes = await fetch(`${jenkinsUrl}/job/${jobName}/config.xml`, {
@@ -1042,14 +1105,16 @@ async function syncJob(jobName, scriptFile, repoUrl = defaultBackendRepo, branch
     saveCookies(postRes);
 
     if (postRes.ok) {
-      console.log(`✅ Successfully updated ${useScmPipeline ? 'Git SCM Pipeline' : (isFreestyle ? 'Freestyle' : 'Pipeline')} job: ${jobName}`);
+      console.log(`✅ Successfully updated ${mode === 'scm-pipeline' ? 'Git SCM Pipeline' : (mode === 'legacy-freestyle' ? 'Freestyle' : 'Declarative Pipeline')} job: ${jobName}`);
     } else {
       console.error(`❌ Failed to update ${jobName} config.xml:`, postRes.status, (await postRes.text()).substring(0, 400));
     }
   } else if (getRes.status === 404) {
-    const configXml = useScmPipeline
+    const configXml = mode === 'scm-pipeline'
       ? buildPipelineScmJobXml(jobName, relativeScriptPath, repoUrl, branch)
-      : (isProdFlag ? buildFreestyleJobXml(jobName, shellScript, repoUrl, branch) : buildDefaultJobXml(jobName, escapedScript));
+      : (mode === 'legacy-freestyle'
+        ? buildFreestyleJobXml(jobName, shellScript, repoUrl, branch)
+        : buildDefaultJobXml(jobName, escapedScript, branch));
 
     const createRes = await fetch(`${jenkinsUrl}/createItem?name=${jobName}`, {
       method: 'POST',
@@ -1059,7 +1124,7 @@ async function syncJob(jobName, scriptFile, repoUrl = defaultBackendRepo, branch
     saveCookies(createRes);
 
     if (createRes.ok) {
-      console.log(`✅ Successfully created new ${useScmPipeline ? 'Git SCM Pipeline' : (isProdFlag ? 'Freestyle' : 'Pipeline')} job: ${jobName}`);
+      console.log(`✅ Successfully created new ${mode === 'scm-pipeline' ? 'Git SCM Pipeline' : (mode === 'legacy-freestyle' ? 'Freestyle' : 'Declarative Pipeline')} job: ${jobName}`);
     } else {
       console.error(`❌ Failed to create ${jobName}:`, createRes.status, await createRes.text());
     }
@@ -1069,10 +1134,14 @@ async function syncJob(jobName, scriptFile, repoUrl = defaultBackendRepo, branch
 }
 
 async function main() {
+  const mode = resolveSyncMode();
+  if (mode === 'legacy-freestyle') {
+    console.warn('⚠️ WARNING: --legacy-freestyle enabled! Legacy Freestyle jobs are curl-stub fallbacks and are NOT recommended for production builds.');
+  }
   console.log('🔄 Synchronizing declarative pipelines with Jenkins controller...');
   console.log(`Connecting to: ${jenkinsUrl}`);
-  console.log(`Mode: ${useScmPipeline ? 'Git SCM Pipeline (token-authenticated)' : (isProdFlag ? 'Freestyle (legacy script)' : 'Inline Pipeline')}`);
-  if (useScmPipeline) {
+  console.log(`Mode: ${mode === 'scm-pipeline' ? 'Git SCM Pipeline (token-authenticated)' : (mode === 'legacy-freestyle' ? 'Freestyle (legacy script)' : 'Declarative Inline Pipeline')}`);
+  if (mode === 'scm-pipeline') {
     console.log(`SCM Repository: ${defaultBackendRepo} (Branch: ${defaultBranch}, Token configured: ${Boolean(gitToken)})`);
   }
   await fetchCrumb();
@@ -1107,7 +1176,20 @@ async function main() {
   console.log('✨ All Jenkins jobs processed successfully.');
 }
 
-main().catch((err) => {
-  console.error('Error:', err);
-  process.exit(1);
-});
+export {
+  DEFAULT_BRANCH,
+  resolveSyncMode,
+  escapeXmlScript,
+  buildJobParametersXml,
+  buildPipelineScmJobXml,
+  buildDefaultJobXml,
+  buildFreestyleJobXml,
+};
+
+const isMain = Boolean(process.argv[1]) && path.resolve(process.argv[1]) === path.resolve(__filename);
+if (isMain) {
+  main().catch((err) => {
+    console.error('Error:', err);
+    process.exit(1);
+  });
+}

@@ -17,7 +17,13 @@ export function declaredPackageVersion(
   app?: { currentReleaseVersion?: string | null; version?: string | null } | null,
 ): string {
   const raw = config?.versionConstraint || app?.currentReleaseVersion || (app as any)?.version || '1.0.0';
-  return String(raw).replace(/^[\^~>=<]+/, '').trim() || '1.0.0';
+  return (
+    String(raw)
+      .trim()
+      .replace(/^[\^~>=<\s]+/, '')
+      .replace(/^v(?=\d)/i, '')
+      .trim() || '1.0.0'
+  );
 }
 
 /** Approval stops with this message when the package cannot be confirmed in Nexus. */

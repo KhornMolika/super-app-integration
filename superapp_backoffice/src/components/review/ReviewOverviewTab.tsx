@@ -82,7 +82,7 @@ export function ReviewOverviewTab({
     miniApp?.developer?.email ||
     miniApp?.owner?.email ||
     miniApp?.supportEmail ||
-    'dev@partner.org';
+    '—';
   const submittedDate =
     targetVerObj?.submittedAt ||
     miniApp?.pendingRevision?.submittedAt ||
@@ -92,18 +92,20 @@ export function ReviewOverviewTab({
   const changelog =
     targetVerObj?.changelog ||
     miniApp?.pendingRevision?.changelog ||
-    'No detailed release notes provided for this revision.';
+    'No release notes provided.';
 
   const justification =
     targetVerObj?.justification ||
     miniApp?.pendingRevision?.justification ||
-    'Standard maintenance release and capability envelope update.';
+    '';
 
   const checksum =
     targetVerObj?.checksum ||
     targetVerObj?.packageHash ||
+    miniApp?.pendingRevision?.integrationConfig?.archiveChecksum ||
+    miniApp?.integrationConfig?.archiveChecksum ||
     miniApp?.packageHash ||
-    '5e6f2e1bdec23ea7ccc79e96eaab29b36c1016613e98693b1a44ec5f79cd1dd';
+    '';
 
   const isHttps = (url?: string) => Boolean(url && url.startsWith('https://'));
 
@@ -121,7 +123,7 @@ export function ReviewOverviewTab({
   const privacyValid = isHttps(privacyDiff?.target || miniApp?.privacyPolicyUrl);
   const legalHttpsValid = termsValid && privacyValid;
   const isHighRisk = addedPerms.length > 0 || modifiedPerms.length > 0 || scanFailed;
-  const allGatesPassing = !scanFailed && securityScore >= 80 && legalHttpsValid;
+  const allGatesPassing = !scanFailed && securityScore >= 80 && !isHighRisk;
 
   // Build Unified Change Matrix List
   const matrixItems = [
@@ -160,74 +162,98 @@ export function ReviewOverviewTab({
       label: 'Terms of Service',
       description: 'Legally binding terms agreement URL for end-users',
       changed: Boolean(termsDiff?.changed),
-      statusLabel: termsDiff?.changed ? 'URL CHANGED' : 'Verified HTTPS',
-      base: termsDiff?.base || miniApp?.termsUrl || 'https://fintechcenterfsa.com/terms',
-      target: termsDiff?.target || miniApp?.termsUrl || 'https://fintechcenterfsa.com/terms',
-      type: 'url',
+      statusLabel: termsDiff?.changed
+        ? 'URL CHANGED'
+        : (termsDiff?.target || miniApp?.termsUrl)
+          ? isHttps(termsDiff?.target || miniApp?.termsUrl)
+            ? 'Verified HTTPS'
+            : 'Non-HTTPS'
+          : 'Not set',
+      base: termsDiff?.base || miniApp?.termsUrl || 'Not set',
+      target: termsDiff?.target || miniApp?.termsUrl || 'Not set',
+      type: (termsDiff?.target || miniApp?.termsUrl) ? 'url' : 'text',
       isSecure: isHttps(termsDiff?.target || miniApp?.termsUrl),
     },
     {
       id: 'privacyPolicyUrl',
       label: 'Privacy Policy',
-      description: 'Data protection and GDPR/FSA compliance policy URL',
+      description: 'Data protection and privacy policy URL',
       changed: Boolean(privacyDiff?.changed),
-      statusLabel: privacyDiff?.changed ? 'URL CHANGED' : 'Compliant HTTPS',
-      base: privacyDiff?.base || miniApp?.privacyPolicyUrl || 'https://fintechcenterfsa.com/privacy',
-      target: privacyDiff?.target || miniApp?.privacyPolicyUrl || 'https://fintechcenterfsa.com/privacy',
-      type: 'url',
+      statusLabel: privacyDiff?.changed
+        ? 'URL CHANGED'
+        : (privacyDiff?.target || miniApp?.privacyPolicyUrl)
+          ? isHttps(privacyDiff?.target || miniApp?.privacyPolicyUrl)
+            ? 'Verified HTTPS'
+            : 'Non-HTTPS'
+          : 'Not set',
+      base: privacyDiff?.base || miniApp?.privacyPolicyUrl || 'Not set',
+      target: privacyDiff?.target || miniApp?.privacyPolicyUrl || 'Not set',
+      type: (privacyDiff?.target || miniApp?.privacyPolicyUrl) ? 'url' : 'text',
       isSecure: isHttps(privacyDiff?.target || miniApp?.privacyPolicyUrl),
     },
     {
       id: 'supportEmail',
-      label: 'Support Channel',
-      description: 'Designated developer support contact for user issues',
+      label: 'Support Contact',
+      description: 'Developer support email for user issues',
       changed: Boolean(supportEmailDiff?.changed),
       statusLabel: supportEmailDiff?.changed ? 'UPDATED' : 'Unchanged',
-      base: supportEmailDiff?.base || miniApp?.supportEmail || 'support@fsa.gov',
-      target: supportEmailDiff?.target || miniApp?.supportEmail || 'support@fsa.gov',
+      base: supportEmailDiff?.base || miniApp?.supportEmail || 'Not set',
+      target: supportEmailDiff?.target || miniApp?.supportEmail || 'Not set',
       type: 'text',
     },
     {
       id: 'permissions',
-      label: 'Capabilities & Scopes',
-      description: 'Native device permissions and FSA API scopes requested',
-      changed: addedPerms.length > 0 || removedPerms.length > 0,
+      label: 'Capabilities',
+      description: 'Native device capabilities and platform API scopes',
+      changed: addedPerms.length > 0 || removedPerms.length > 0 || modifiedPerms.length > 0,
       statusLabel:
         addedPerms.length > 0 || removedPerms.length > 0
           ? `${addedPerms.length > 0 ? `+${addedPerms.length} ` : ''}${removedPerms.length > 0 ? `-${removedPerms.length}` : ''}`
-          : 'No Scope Changes',
-      base: `${unchangedPerms.length + removedPerms.length} scopes active`,
-      target: `${unchangedPerms.length + addedPerms.length} scopes total (+${addedPerms.length} added, -${removedPerms.length} removed)`,
+          : 'Unchanged',
+      base: `${unchangedPerms.length + removedPerms.length || (Array.isArray(miniApp?.capabilities) ? miniApp.capabilities.length : 0)} capability(ies)`,
+      target: `${unchangedPerms.length + addedPerms.length || (Array.isArray(miniApp?.capabilities) ? miniApp.capabilities.length : 0)} capability(ies) (+${addedPerms.length} added, -${removedPerms.length} removed)`,
       type: 'permission',
       navTab: 'PERMISSIONS',
     },
     {
       id: 'technical',
-      label: 'Technical Integration',
-      description: `Target ${miniApp?.integrationMethod || 'WEBVIEW'} endpoints and runtime configuration`,
+      label: 'Package / Integration',
+      description: `${miniApp?.integrationMethod || 'WEBVIEW'} build & endpoint configuration`,
       changed: Boolean(
+        baseVersion !== targetVersion ||
         integ?.allowedDomains?.added?.length > 0 ||
         integ?.allowedDomains?.removed?.length > 0 ||
         integ?.productionUrl?.changed ||
         integ?.urlScheme?.changed ||
-        integ?.minFlutterVersion?.changed
+        integ?.packageVersion?.changed ||
+        integ?.flutterVersionConstraint?.changed ||
+        integ?.gitRef?.changed ||
+        integ?.commitSha?.changed ||
+        integ?.archiveChecksum?.changed ||
+        integ?.packageStoragePath?.changed
       ),
       statusLabel:
-        integ?.allowedDomains?.added?.length > 0 || integ?.productionUrl?.changed
-          ? 'CONFIG CHANGED'
-          : 'Consistent',
+        baseVersion !== targetVersion ||
+        integ?.allowedDomains?.added?.length > 0 ||
+        integ?.productionUrl?.changed ||
+        integ?.packageVersion?.changed ||
+        integ?.flutterVersionConstraint?.changed ||
+        integ?.archiveChecksum?.changed ||
+        integ?.packageStoragePath?.changed
+          ? 'UPDATED'
+          : 'Unchanged',
       base:
         miniApp?.integrationMethod === 'WEBVIEW'
-          ? (integ?.productionUrl?.base || 'https://...')
+          ? (integ?.productionUrl?.base || miniApp?.integrationConfig?.productionUrl || 'Not set')
           : miniApp?.integrationMethod === 'DEEP_LINK'
-          ? (integ?.urlScheme?.base || 'app://')
-          : (integ?.minFlutterVersion?.base || 'Flutter 3.x'),
+          ? (integ?.urlScheme?.base || miniApp?.integrationConfig?.urlScheme || 'Not set')
+          : `${miniApp?.integrationConfig?.packageName || miniApp?.appId || 'package'} (${integ?.packageVersion?.base || integ?.flutterVersionConstraint?.base || integ?.gitRef?.base || baseVersion})`,
       target:
         miniApp?.integrationMethod === 'WEBVIEW'
-          ? (integ?.productionUrl?.target || miniApp?.integrationConfig?.productionUrl || 'https://...')
+          ? (integ?.productionUrl?.target || miniApp?.integrationConfig?.productionUrl || 'Not set')
           : miniApp?.integrationMethod === 'DEEP_LINK'
-          ? (integ?.urlScheme?.target || miniApp?.integrationConfigDeepLink?.urlScheme || 'app://')
-          : (integ?.minFlutterVersion?.target || 'Flutter 3.x+ (Nexus SHA-256)'),
+          ? (integ?.urlScheme?.target || miniApp?.integrationConfig?.urlScheme || 'Not set')
+          : `${miniApp?.pendingRevision?.integrationConfig?.archiveFilename || miniApp?.pendingRevision?.integrationConfig?.packageName || miniApp?.integrationConfig?.packageName || miniApp?.appId || 'package'} (${integ?.packageVersion?.target || integ?.flutterVersionConstraint?.target || integ?.gitRef?.target || targetVersion})`,
       type: 'technical',
       navTab:
         miniApp?.integrationMethod === 'WEBVIEW'
@@ -272,8 +298,8 @@ export function ReviewOverviewTab({
               <div className="flex items-center gap-2 flex-wrap">
                 <h3 className="text-sm font-extrabold text-slate-900 dark:text-slate-100">
                   {allGatesPassing
-                    ? 'Automated Readiness Verified'
-                    : 'Auditor Attention Required'}
+                    ? 'Ready for Review & Approval'
+                    : 'Review Attention Required'}
                 </h3>
                 <span
                   className={`px-2 py-0.5 rounded-full text-xs font-bold uppercase tracking-wider ${
@@ -282,13 +308,15 @@ export function ReviewOverviewTab({
                       : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
                   }`}
                 >
-                  {allGatesPassing ? 'Ready for Decision' : 'Check Gates'}
+                  {allGatesPassing ? 'Checks Passed' : 'Needs Review'}
                 </span>
               </div>
               <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
                 {allGatesPassing
-                  ? `All automated compliance gates passed for target release ${targetVersion}. No security blockers detected.`
-                  : `Automated checks detected ${scanFailed ? 'validation failure' : 'modifications'} requiring manual auditor verification.`}
+                  ? `Security scan passed for v${targetVersion}. Approving promotes it to Live while v${baseVersion} stays available for rollback.`
+                  : scanFailed
+                  ? 'Security validation failed. Request changes before approving.'
+                  : 'New or modified capabilities were detected. Review the Capabilities tab before approving.'}
               </p>
             </div>
           </div>
@@ -389,18 +417,19 @@ export function ReviewOverviewTab({
               {changelog}
             </div>
 
-            {/* Platform Justification Quote */}
-            <div className="pt-2 border-t border-slate-100 dark:border-slate-800/80">
-              <div className="flex items-center gap-1.5 mb-1.5">
-                <Clock className="w-3.5 h-3.5 text-amber-500" />
-                <span className="text-xs font-bold text-amber-900 dark:text-amber-300 uppercase tracking-wider">
-                  Platform Justification (Why Required)
-                </span>
+            {justification && (
+              <div className="pt-2 border-t border-slate-100 dark:border-slate-800/80">
+                <div className="flex items-center gap-1.5 mb-1.5">
+                  <Clock className="w-3.5 h-3.5 text-amber-500" />
+                  <span className="text-xs font-bold text-amber-900 dark:text-amber-300 uppercase tracking-wider">
+                    Justification
+                  </span>
+                </div>
+                <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed bg-amber-50/40 dark:bg-amber-950/20 p-3 rounded-xl border border-amber-200/50 dark:border-amber-800/40">
+                  {justification}
+                </p>
               </div>
-              <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed italic bg-amber-50/40 dark:bg-amber-950/20 p-3 rounded-xl border border-amber-200/50 dark:border-amber-800/40">
-                "{justification}"
-              </p>
-            </div>
+            )}
           </div>
 
           {/* Unified Change Matrix (Replaces 6 uniform scattered cards) */}
@@ -413,10 +442,10 @@ export function ReviewOverviewTab({
                 </div>
                 <div>
                   <h3 className="text-sm font-extrabold text-slate-900 dark:text-slate-100">
-                    App Metadata &amp; Governance Delta
+                    What Changed
                   </h3>
                   <span className="text-xs text-slate-500">
-                    Comparing base <span className="font-mono font-bold text-slate-700 dark:text-slate-300">{baseVersion}</span> vs target <span className="font-mono font-bold text-amber-600 dark:text-amber-400">{targetVersion}</span>
+                    Comparing <span className="font-mono font-bold text-slate-700 dark:text-slate-300">{baseVersion}</span> → <span className="font-mono font-bold text-amber-600 dark:text-amber-400">{targetVersion}</span>
                   </span>
                 </div>
               </div>
@@ -451,18 +480,25 @@ export function ReviewOverviewTab({
             {/* Matrix Table */}
             <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
               {displayedItems.length === 0 ? (
-                <div className="py-12 text-center text-slate-500 text-xs space-y-1">
+                <div className="py-10 px-6 text-center text-slate-500 text-xs space-y-2">
                   <CheckCircle2 className="w-6 h-6 text-emerald-500 mx-auto mb-1" />
-                  <p className="font-bold text-slate-800 dark:text-slate-200">
-                    No Metadata Deltas Detected
+                  <p className="font-bold text-sm text-slate-800 dark:text-slate-200">
+                    {baseVersion !== targetVersion
+                      ? `Version Update (${baseVersion} → ${targetVersion})`
+                      : 'No Metadata Changes'}
                   </p>
-                  <p>All {matrixItems.length} metadata and governance fields match base version {baseVersion}.</p>
+                  <p className="max-w-md mx-auto leading-relaxed">
+                    All {matrixItems.length} store listing &amp; governance fields match v{baseVersion}.
+                    {addedPerms.length + removedPerms.length > 0
+                      ? ` ${addedPerms.length} added and ${removedPerms.length} removed capability(ies) — check the Capabilities tab.`
+                      : ' Capabilities are unchanged.'}
+                  </p>
                   <button
                     type="button"
                     onClick={() => setShowOnlyChanges(false)}
-                    className="mt-2 text-xs font-bold text-brand-600 hover:underline cursor-pointer"
+                    className="mt-1 text-xs font-bold text-brand-600 dark:text-brand-400 hover:underline cursor-pointer"
                   >
-                    View All Declared Fields
+                    View all {matrixItems.length} metadata fields
                   </button>
                 </div>
               ) : (
@@ -613,34 +649,15 @@ export function ReviewOverviewTab({
                 </span>
               </div>
 
-              <div className="flex items-center justify-between py-1.5 border-b border-slate-100 dark:border-slate-800">
+              <div className="flex items-center justify-between py-1.5">
                 <span className="text-slate-500 flex items-center gap-1.5">
                   <Building2 className="w-3.5 h-3.5 text-slate-400" />
                   <span>Organization</span>
                 </span>
-                <span className="font-semibold text-slate-700 dark:text-slate-300 truncate max-w-[150px]">
-                  {miniApp?.organization?.name || miniApp?.teamName || 'Partner Network'}
+                <span className="font-semibold text-slate-700 dark:text-slate-300 truncate max-w-[170px]">
+                  {miniApp?.organization?.name || miniApp?.organizationCode || miniApp?.teamName || '—'}
                 </span>
               </div>
-
-              <div className="flex items-center justify-between py-1.5 border-b border-slate-100 dark:border-slate-800">
-                <span className="text-slate-500 flex items-center gap-1.5">
-                  <Mail className="w-3.5 h-3.5 text-slate-400" />
-                  <span>Support Channel</span>
-                </span>
-                <span className="font-mono text-slate-700 dark:text-slate-300 truncate max-w-[150px]">
-                  {miniApp?.supportEmail || 'support@fsa.gov'}
-                </span>
-              </div>
-            </div>
-
-            {/* Cryptographic Ledger Signed Chip */}
-            <div className="p-3 rounded-xl bg-sky-50 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-800/60 text-xs text-sky-800 dark:text-sky-300 leading-relaxed">
-              <span className="font-bold flex items-center gap-1.5 mb-0.5">
-                <Lock className="w-3 h-3 text-sky-600" />
-                Audit Trail Active
-              </span>
-              All verdicts, reviewer IDs, and timestamps are cryptographically signed in the immutable ledger.
             </div>
           </div>
 
@@ -649,7 +666,7 @@ export function ReviewOverviewTab({
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-extrabold text-slate-900 dark:text-slate-100 flex items-center gap-2">
                 <Package className="w-4 h-4 text-emerald-600" />
-                <span>Binary &amp; Artifact Integrity</span>
+                <span>Package &amp; Artifact</span>
               </h3>
               <span className="text-xs font-mono font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
                 {miniApp?.integrationMethod || 'WEBVIEW'}
@@ -663,29 +680,23 @@ export function ReviewOverviewTab({
                 </span>
                 <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
                   <span className="font-mono text-xs text-slate-700 dark:text-slate-300 truncate select-all">
-                    {checksum}
+                    {checksum || 'Not available'}
                   </span>
-                  <button
-                    type="button"
-                    onClick={handleCopyChecksum}
-                    className="p-1 rounded-lg text-slate-500 hover:text-brand-600 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors shrink-0 cursor-pointer"
-                    title="Copy Checksum"
-                  >
-                    {copiedHash ? (
-                      <Check className="w-3.5 h-3.5 text-emerald-600" />
-                    ) : (
-                      <Copy className="w-3.5 h-3.5" />
-                    )}
-                  </button>
+                  {checksum && (
+                    <button
+                      type="button"
+                      onClick={handleCopyChecksum}
+                      className="p-1 rounded-lg text-slate-500 hover:text-brand-600 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors shrink-0 cursor-pointer"
+                      title="Copy Checksum"
+                    >
+                      {copiedHash ? (
+                        <Check className="w-3.5 h-3.5 text-emerald-600" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  )}
                 </div>
-              </div>
-
-              <div className="flex items-center justify-between pt-1">
-                <span className="text-slate-500">Package Status:</span>
-                <span className="font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  Nexus Registry Verified
-                </span>
               </div>
             </div>
 
@@ -695,31 +706,8 @@ export function ReviewOverviewTab({
               className="w-full py-2 px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors flex items-center justify-center gap-2 cursor-pointer"
             >
               <FileCode2 className="w-3.5 h-3.5 text-brand-600" />
-              <span>Inspect Synthesized Code Diffs</span>
+              <span>View Code &amp; Manifest Diff</span>
             </button>
-          </div>
-
-          {/* Reviewer Sign-Off Checklist */}
-          <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs space-y-3">
-            <h3 className="text-xs font-extrabold text-slate-900 dark:text-slate-100 uppercase tracking-wider flex items-center gap-1.5">
-              <CheckSquare className="w-3.5 h-3.5 text-brand-600" />
-              <span>Pre-Approval Verification</span>
-            </h3>
-
-            <div className="space-y-2 text-xs text-slate-600 dark:text-slate-400">
-              <div className="flex items-start gap-2">
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5" />
-                <span>Verify release notes align with version increment</span>
-              </div>
-              <div className="flex items-start gap-2">
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5" />
-                <span>Confirm legal agreements resolve under secure HTTPS</span>
-              </div>
-              <div className="flex items-start gap-2">
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5" />
-                <span>Check requested capabilities match app features</span>
-              </div>
-            </div>
           </div>
         </div>
       </div>

@@ -30,15 +30,21 @@ const RESERVED_PACKAGES = new Set([
 /** The Dart package name of a mini app. */
 export function canonicalPackageNameOf(miniApp: PackageSource): string {
   const cfg = miniApp.integrationConfig || {};
+  if (typeof cfg.nexusPublishedPackage === 'string' && cfg.nexusPublishedPackage.trim() !== '') {
+    return cfg.nexusPublishedPackage.trim().replace(/-/g, '_').toLowerCase();
+  }
   if (typeof cfg.packageName === 'string' && cfg.packageName.trim() !== '') {
     return cfg.packageName.trim().replace(/-/g, '_').toLowerCase();
   }
-  const gitUrl = cfg.gitUrl || cfg.repoUrl || (cfg.repoOwner && cfg.repoName ? cfg.repoName : '');
+  const gitUrl =
+    cfg.gitUrl ||
+    cfg.repoUrl ||
+    (cfg.repoOwner && cfg.repoName ? `${cfg.repoOwner}/${cfg.repoName}` : '');
   if (gitUrl) {
     const match = String(gitUrl).match(/[\/:]([^\/:]+?)(\.git)?$/);
     if (match && match[1]) return match[1].replace(/-/g, '_').toLowerCase();
   }
-  return (miniApp.name || miniApp.appId || 'miniapp').toLowerCase().replace(/[^a-z0-9_]/g, '_');
+  return (miniApp.appId || miniApp.name || 'miniapp').toLowerCase().replace(/[^a-z0-9_]/g, '_');
 }
 
 /**
@@ -55,12 +61,16 @@ export function pubspecHostedUrlFor(gateway: string | undefined, requested?: str
   return usable ? r.replace(/\/+$/, '') : g;
 }
 
-/** ^1.0.0 for a bare version; ranges and "any" are kept. */
+/** ^1.0.0 for a bare version; ranges and "any" are kept. Strips leading 'v'. */
 export function normalizeVersionConstraint(ver?: string): string {
   if (!ver || !String(ver).trim()) return '^1.0.0';
   const trimmed = String(ver).trim();
-  if (/^[\^~>=<]/.test(trimmed) || trimmed === 'any') return trimmed;
-  return `^${trimmed}`;
+  if (trimmed === 'any') return trimmed;
+  const cleaned = trimmed.replace(/(^|[\^~>=<\s])v(?=\d)/gi, '$1');
+  if (/^[\^~>=<]/.test(cleaned) || /[<>]/.test(cleaned)) {
+    return cleaned;
+  }
+  return `^${cleaned}`;
 }
 
 const SAFE_REF = /^[A-Za-z0-9._\/-]{1,200}$/;
@@ -106,7 +116,9 @@ export function miniAppDependencyOf(
   // The version the backend published to Nexus (from the archive's pubspec.yaml),
   // pinned exactly: the build gets the scanned package, whatever the form says.
   // Before a publish, the form's constraint.
-  const published = String(cfg.nexusPublishedVersion || '').trim();
+  const published = String(cfg.nexusPublishedVersion || '')
+    .trim()
+    .replace(/^v(?=\d)/i, '');
   const version = published || normalizeVersionConstraint(cfg.versionConstraint || cfg.packageVersion || cfg.version);
   if (!SAFE_VERSION.test(version)) return { packageName, skip: `version "${version}" is not a valid constraint` };
   return { packageName, dependency: { hosted: { name: packageName, url }, version } };

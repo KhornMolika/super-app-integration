@@ -1,6 +1,11 @@
 import { BUILD_CANDIDATE_STATUSES } from './build-inclusion';
 import { BuildMiniAppsService } from './build-miniapps.service';
-import { miniAppDependencyOf, pubspecHostedUrlFor } from '../integrations/flutter/miniapp-dependency.util';
+import {
+  canonicalPackageNameOf,
+  miniAppDependencyOf,
+  normalizeVersionConstraint,
+  pubspecHostedUrlFor,
+} from '../integrations/flutter/miniapp-dependency.util';
 import { dartString, renderMiniAppRegistry } from '../integrations/flutter/miniapp-registry.render';
 
 const GW = 'https://app.fintechcenterfsa.com/pub';
@@ -105,8 +110,78 @@ describe('BuildMiniAppsService.plan', () => {
     expect(r.registryDart).toContain("import 'package:ma_flutter_kyc/ma_flutter_kyc.dart' as ma_flutter_kyc;");
     expect(r.registryDart).not.toContain('local_pkg');
     const where = (repo.find.mock.calls[0] as any)[0].where;
-    expect(where.integrationMethod).toBe('FLUTTER_PACKAGE');
+    expect(where.integrationMethod).toBeUndefined();
     expect(where.appStatus._value).toEqual(BUILD_CANDIDATE_STATUSES);
+  });
+
+  it('filters release DB query to FLUTTER_PACKAGE and resolves cross-method pendingRevision in debug', async () => {
+    const { svc: releaseSvc, repo: releaseRepo } = serviceWith([]);
+    await releaseSvc.plan('release');
+    const releaseWhere = (releaseRepo.find.mock.calls[0] as any)[0].where;
+    expect(releaseWhere.integrationMethod).toBe('FLUTTER_PACKAGE');
+
+    const { svc: debugSvc } = serviceWith([
+      {
+        id: 'uuid-wv',
+        appId: 'ma_flutter_trust_regulator',
+        name: 'Flutter Artifact',
+        appStatus: 'LIVE',
+        lifecycleStatus: 'ACTIVE',
+        integrationMethod: 'WEBVIEW',
+        integrationConfig: { url: 'https://example.com' },
+        pendingRevision: {
+          revisionStatus: 'TESTING',
+          integrationMethod: 'FLUTTER_PACKAGE',
+          integrationConfig: {
+            sourceType: 'ARTIFACT',
+            packageName: 'ma_flutter_trust_regulator',
+            versionConstraint: 'v1.0.0',
+          },
+        },
+      },
+      {
+        id: 'uuid-switched-away',
+        appId: 'old_flutter',
+        name: 'Old Flutter',
+        appStatus: 'LIVE',
+        lifecycleStatus: 'ACTIVE',
+        integrationMethod: 'FLUTTER_PACKAGE',
+        integrationConfig: { sourceType: 'ARTIFACT', packageName: 'old_flutter' },
+        pendingRevision: {
+          revisionStatus: 'TESTING',
+          integrationMethod: 'WEBVIEW',
+          integrationConfig: { url: 'https://example.com' },
+        },
+      },
+    ]);
+    const r = await debugSvc.plan('debug');
+    expect(r.packages.map((p) => p.packageName)).toEqual(['ma_flutter_trust_regulator']);
+    expect(r.skipped).toEqual([
+      { appId: 'old_flutter', reason: 'integrationMethod changed to WEBVIEW' },
+    ]);
+  });
+
+  it('normalizes compound and v-prefixed constraints and canonical repoOwner/repoName names', () => {
+    expect(normalizeVersionConstraint('v1.0.0')).toBe('^1.0.0');
+    expect(normalizeVersionConstraint('^v1.0.0')).toBe('^1.0.0');
+    expect(normalizeVersionConstraint('>=v1.0.0')).toBe('>=1.0.0');
+    expect(normalizeVersionConstraint('<= V1.2.3')).toBe('<= 1.2.3');
+    expect(normalizeVersionConstraint('~v1.0.0')).toBe('~1.0.0');
+    expect(normalizeVersionConstraint('>=v1.0.0 <v2.0.0')).toBe('>=1.0.0 <2.0.0');
+    expect(normalizeVersionConstraint('v1.0.0 <v2.0.0')).toBe('1.0.0 <2.0.0');
+
+    expect(
+      canonicalPackageNameOf({
+        appId: 'fallback-id',
+        integrationConfig: { repoOwner: 'Org', repoName: 'ma-flutter-trust-regulator' },
+      }),
+    ).toBe('ma_flutter_trust_regulator');
+
+    const dep = miniAppDependencyOf(
+      app('tr', { sourceType: 'ARTIFACT', packageName: 'ma_flutter_trust_regulator', nexusPublishedVersion: 'v1.0.0' }),
+      GW,
+    );
+    expect((dep as any).dependency.version).toBe('1.0.0');
   });
 
   it('leaves a failed test build out of the next build, saying why (build log)', async () => {
@@ -135,6 +210,58 @@ describe('BuildMiniAppsService.plan', () => {
     expect(r.packages.map((p) => p.appId)).toEqual(['live']);
     // Not in this build's stages: left out quietly, not listed as skipped
     expect(r.skipped).toEqual([]);
+  });
+
+  it('includes a LIVE MiniApp entity with a TESTING pendingRevision (preserves lifecycleStatus getter)', async () => {
+    class EntityLike {
+      id = 'uuid-trust';
+      appId = 'ma_flutter_trust_regulator';
+      name = 'Trust Regulator';
+      appStatus = 'LIVE';
+      versionStage = 'TESTING';
+      integrationMethod = 'FLUTTER_PACKAGE';
+      integrationConfig = { sourceType: 'ARTIFACT', packageName: 'ma_flutter_trust_regulator', nexusPublishedVersion: '1.1.2' };
+      pendingRevision = {
+        revisionStatus: 'TESTING',
+        integrationMethod: 'FLUTTER_PACKAGE',
+        integrationConfig: { sourceType: 'ARTIFACT', packageName: 'ma_flutter_trust_regulator', nexusPublishedVersion: '1.1.3' },
+      };
+      get lifecycleStatus() {
+        return 'ACTIVE';
+      }
+    }
+    const { svc } = serviceWith([new EntityLike()]);
+    const r = await svc.plan('debug');
+    expect(r.skipped).toEqual([]);
+    expect(r.packages).toHaveLength(1);
+    expect(r.packages[0].appId).toBe('ma_flutter_trust_regulator');
+    expect((r.packages[0].dependency as any).version).toBe('1.1.3');
+  });
+
+  it('normalizes v-prefixed versionConstraint and emits TrustRegulatorAppEntry for ma_flutter_trust_regulator', async () => {
+    const { lifecycleOf } = require('../miniapps/status/app-status');
+    expect(lifecycleOf({ appStatus: 'DRAFT', stage: 'ACTIVE' })).toBe('ACTIVE');
+
+    const { svc } = serviceWith([
+      {
+        id: 'uuid-tr',
+        appId: 'ma_flutter_trust_regulator',
+        name: 'Flutter Artifact',
+        appStatus: 'LIVE',
+        lifecycleStatus: 'ACTIVE',
+        integrationMethod: 'FLUTTER_PACKAGE',
+        integrationConfig: {
+          sourceType: 'ARTIFACT',
+          versionConstraint: 'v1.0.0',
+        },
+      },
+    ]);
+    const r = await svc.plan('release');
+    expect(r.skipped).toEqual([]);
+    expect(r.packages).toHaveLength(1);
+    expect(r.packages[0].packageName).toBe('ma_flutter_trust_regulator');
+    expect((r.packages[0].dependency as any).version).toBe('^1.0.0');
+    expect(r.registryDart).toContain('ma_flutter_trust_regulator.TrustRegulatorAppEntry');
   });
 
   it('with no mini apps, the registry registers nothing', async () => {

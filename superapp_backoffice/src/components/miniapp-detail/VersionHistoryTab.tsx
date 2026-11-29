@@ -340,16 +340,23 @@ export default function VersionHistoryTab({
 
   const targetOptions = useMemo(() => {
     const opts: Array<{ value: string; label: string }> = [];
-    if (pendingRevision?.version) {
+    const revVer =
+      pendingRevision?.version ||
+      pendingRevision?.integrationConfig?.packageVersion ||
+      (typeof pendingRevision?.integrationConfig?.versionConstraint === 'string'
+        ? pendingRevision.integrationConfig.versionConstraint.replace(/^[\^~>=<]+/, '').trim()
+        : null);
+    if (revVer && !versionsList.some((v) => v.version === revVer)) {
       opts.push({
-        value: pendingRevision.version,
-        label: `${pendingRevision.version} (Draft Revision)`,
+        value: revVer,
+        label: `v${revVer} (Draft Revision)`,
       });
     }
     for (const v of versionsList) {
       const isActive = v.type === 'PRODUCTION' && (v.status === 'ACTIVE' || v.status === 'IN_REVIEW');
       const isOld = v.type === 'PRODUCTION' && v.status !== 'ACTIVE' && v.status !== 'IN_REVIEW';
-      const tag = isActive ? '(Active)' : isOld ? '(Prev)' : '(Test)';
+      const isDraft = v.type === 'DRAFT';
+      const tag = isActive ? '(Active)' : isOld ? '(Prev)' : isDraft ? '(Draft Revision)' : '(Test)';
       opts.push({
         value: v.version,
         label: `v${v.version} ${tag}`,
@@ -369,8 +376,10 @@ export default function VersionHistoryTab({
         setCompareBase(live);
       }
       if (!compareTarget) {
-        if (pendingRevision?.version) {
-          setCompareTarget(pendingRevision.version);
+        const draftRow = versionsList.find((v) => v.type === 'DRAFT')?.version;
+        const revVer = pendingRevision?.version || draftRow;
+        if (revVer) {
+          setCompareTarget(revVer);
         } else if (versionsList.length > 1) {
           setCompareTarget(versionsList[1].version);
         } else {
@@ -391,7 +400,16 @@ export default function VersionHistoryTab({
     (v) => v.type === 'TEST' && v.status === 'TESTING',
   ) || versionsList.find((v) => v.type === 'TEST');
 
-  const activeDraftVer = pendingRevision ? (pendingRevision.version || 'v1.1.0-draft') : null;
+  const activeDraftVer = pendingRevision
+    ? (pendingRevision.version ||
+        pendingRevision.integrationConfig?.packageVersion ||
+        (typeof pendingRevision.integrationConfig?.versionConstraint === 'string'
+          ? pendingRevision.integrationConfig.versionConstraint.replace(/^[\^~>=<]+/, '').trim()
+          : null) ||
+        versionsList.find((v) => v.type === 'DRAFT')?.version ||
+        data?.draftVersion ||
+        'v1.1.0-draft')
+    : null;
 
   return (
     <div className="space-y-6">

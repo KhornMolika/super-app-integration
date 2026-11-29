@@ -365,7 +365,8 @@ export default function PreviewModal({
                 { value: 'Laptop 14"', label: 'Laptop 14" (1440×900)' },
                 { value: 'Responsive', label: 'Responsive (Fluid)' },
               ]}
-              buttonClassName="h-8 px-2.5 py-1 rounded-lg border-0 bg-transparent text-slate-200 hover:bg-slate-700/50"
+              buttonClassName="h-8 px-2.5 py-1 rounded-lg border-0 !bg-transparent !text-slate-100 hover:!bg-slate-700/60"
+              valueClassName="!text-slate-100"
               dropdownWidth="w-56"
             />
 

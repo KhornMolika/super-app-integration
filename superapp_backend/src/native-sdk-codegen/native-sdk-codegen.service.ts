@@ -14,6 +14,7 @@ import {
   SuperAppBuildType,
   buildExclusionReason,
   inBuildStages,
+  resolveEffectiveDebugApp,
 } from './build-inclusion';
 import {
   NATIVE_SDK_MARKED_REGIONS,
@@ -156,21 +157,41 @@ export class NativeSdkCodegenService {
    * Read by Jenkins (callback token) before `flutter build`.
    */
   async buildManifest(buildType: SuperAppBuildType = 'debug'): Promise<NativeSdkManifest> {
+    const where =
+      buildType === 'release'
+        ? {
+            integrationMethod: 'NATIVE_SDK',
+            appStatus: In(BUILD_CANDIDATE_STATUSES),
+          }
+        : {
+            appStatus: In(BUILD_CANDIDATE_STATUSES),
+          };
     const candidates = await this.miniappRepository.find({
-      where: {
-        integrationMethod: 'NATIVE_SDK',
-        appStatus: In(BUILD_CANDIDATE_STATUSES),
-      },
+      where,
       order: { appId: 'ASC' },
     });
     await this.runs?.attach(candidates);
     const found = candidates.filter((app) => inBuildStages(app, buildType));
     const preSkipped: { appId: string; reason: string }[] = [];
-    const apps = found.filter((app) => {
-      const reason = buildExclusionReason(app, buildType);
-      if (reason) preSkipped.push({ appId: app.appId, reason });
-      return !reason;
-    });
+    const apps: MiniApp[] = [];
+    for (const app of found) {
+      const effectiveApp = resolveEffectiveDebugApp(app, buildType);
+      if (String(effectiveApp.integrationMethod || '').toUpperCase() !== 'NATIVE_SDK') {
+        if (String(app.integrationMethod || '').toUpperCase() === 'NATIVE_SDK') {
+          preSkipped.push({
+            appId: app.appId,
+            reason: `integrationMethod changed to ${effectiveApp.integrationMethod}`,
+          });
+        }
+        continue;
+      }
+      const reason = buildExclusionReason(effectiveApp, buildType);
+      if (reason) {
+        preSkipped.push({ appId: effectiveApp.appId, reason });
+        continue;
+      }
+      apps.push(effectiveApp);
+    }
     const dependencies = new Set<string>();
     const iosPods = new Map<string, string>();
     const skipped: { appId: string; reason: string }[] = [...preSkipped];

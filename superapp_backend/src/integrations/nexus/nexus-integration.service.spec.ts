@@ -155,4 +155,51 @@ describe('NexusIntegrationService uploads', () => {
       expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe(auth);
     });
   });
+
+  describe('getPackageInfo and hasPackageVersion', () => {
+    it('preserves latest and versionDetails alongside string versions', async () => {
+      fetchMock.mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          name: 'ma_flutter_trust_regulator',
+          latest: {
+            version: '1.0.0',
+            pubspec: { name: 'ma_flutter_trust_regulator', version: '1.0.0', dependencies: { flutter: 'sdk' } },
+            archive_sha256: 'abc123',
+          },
+          versions: [
+            {
+              version: '1.0.0',
+              pubspec: { name: 'ma_flutter_trust_regulator', version: '1.0.0', dependencies: { flutter: 'sdk' } },
+              archive_url: 'http://nexus/archive.tar.gz',
+              archive_sha256: 'abc123',
+            },
+          ],
+        }),
+      });
+
+      const info = await service.getPackageInfo('ma_flutter_trust_regulator');
+      expect(info.exists).toBe(true);
+      expect(info.versions).toEqual(['1.0.0']);
+      expect(info.latest?.pubspec?.name).toBe('ma_flutter_trust_regulator');
+      expect(info.versionDetails?.[0]).toMatchObject({
+        version: '1.0.0',
+        archive_sha256: 'abc123',
+        pubspec: { dependencies: { flutter: 'sdk' } },
+      });
+    });
+
+    it('normalizes leading v prefix in hasPackageVersion', async () => {
+      fetchMock.mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ versions: [{ version: '1.0.0' }] }),
+      });
+
+      const res = await service.hasPackageVersion('ma_flutter_trust_regulator', 'v1.0.0');
+      expect(res.found).toBe(true);
+      expect(res.reachable).toBe(true);
+    });
+  });
 });

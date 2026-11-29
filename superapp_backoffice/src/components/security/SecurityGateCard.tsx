@@ -5,6 +5,11 @@ import { Button } from '@/components/ui/inputs';
 import { Card, CardHeader } from '@/components/ui/card';
 import { integrationsApi, superAppApi } from '@/api';
 import {
+  resolveMiniAppPackageName,
+  resolveMiniAppReleaseVersion,
+  extractReleaseVerificationIssues,
+} from '@/lib/release-assembly.helper';
+import {
   ZapIcon,
   CheckIcon,
   XIcon,
@@ -22,6 +27,7 @@ export interface SecurityGateCardProps {
 export default function SecurityGateCard({ miniApp }: SecurityGateCardProps) {
   const [gate1Report, setGate1Report] = useState<any>(null);
   const [gate2Report, setGate2Report] = useState<any>(null);
+  const [gate2Error, setGate2Error] = useState<string | null>(null);
   const [isRunningGate1, setIsRunningGate1] = useState(false);
   const [isRunningGate2, setIsRunningGate2] = useState(false);
 
@@ -109,6 +115,7 @@ export default function SecurityGateCard({ miniApp }: SecurityGateCardProps) {
 
   const runGate2 = async () => {
     setIsRunningGate2(true);
+    setGate2Error(null);
     try {
       if (isDeepLink) {
         const urlScheme = flutterConfig.urlScheme || miniApp?.integrationConfigDeepLink?.urlScheme || 'app://open';
@@ -117,8 +124,8 @@ export default function SecurityGateCard({ miniApp }: SecurityGateCardProps) {
           verifiedApps: [
             {
               id: miniApp?.id || 'miniapp-1',
-              packageName: flutterConfig.packageName || miniApp?.appId,
-              version: miniApp?.version || '1.0.0',
+              packageName: resolveMiniAppPackageName(miniApp),
+              version: resolveMiniAppReleaseVersion(miniApp) || '1.0.0',
               nexusChecksum: 'Universal App Scheme Verified',
               approvedChecksum: 'Universal App Scheme Verified',
               checksumMatched: true,
@@ -128,13 +135,13 @@ export default function SecurityGateCard({ miniApp }: SecurityGateCardProps) {
           manifest: {
             superAppVersion: 'v0.0.1',
             integrityDigest: `DEEP_LINK_SCHEME://${urlScheme}`,
-            consolidatedPermissions: (miniApp?.permissions || []).map((p: any) => p.type || p),
+            consolidatedPermissions: (miniApp?.permissions || miniApp?.capabilities || []).map((p: any) => p.type || p),
           }
         });
         return;
       }
 
-      const pkgName = flutterConfig.packageName || (isFlutter ? 'ma_flutter_trust_regulator' : 'webview_package');
+      const pkgName = resolveMiniAppPackageName(miniApp);
       const payload = {
         releaseVersion: 'v0.0.1',
         miniApps: [
@@ -142,16 +149,17 @@ export default function SecurityGateCard({ miniApp }: SecurityGateCardProps) {
             id: miniApp?.id || 'miniapp-1',
             name: miniApp?.name || 'MiniApp',
             packageName: pkgName,
-            version: miniApp?.version || '0.0.2',
-            declaredPermissions: miniApp?.permissions || [],
+            version: resolveMiniAppReleaseVersion(miniApp),
+            declaredPermissions: miniApp?.permissions || miniApp?.capabilities || [],
           },
         ],
       };
 
       const data = await superAppApi.verifyReleaseAssembly(payload);
       setGate2Report(data);
-    } catch (err) {
+    } catch (err: any) {
       console.error('Failed to run Security Gate 2 verification', err);
+      setGate2Error(err?.response?.data?.message || err?.message || 'Failed to run Security Gate 2 verification.');
     } finally {
       setIsRunningGate2(false);
     }
@@ -369,13 +377,26 @@ export default function SecurityGateCard({ miniApp }: SecurityGateCardProps) {
           </Button>
         </div>
 
-        {gate2Report ? (
+        {gate2Error && (
+          <div className="p-3.5 bg-rose-50 dark:bg-rose-950/40 rounded-xl border border-rose-200 dark:border-rose-800/60 text-xs text-rose-900 dark:text-rose-200 font-medium">
+            {gate2Error}
+          </div>
+        )}
+
+        {gate2Report ? (() => {
+          const gate2Issues = extractReleaseVerificationIssues(gate2Report);
+          const gate2Passed = gate2Report.status === 'PASSED' && !gate2Issues.hasIssues;
+          return (
           <div className="space-y-3">
             <div className="p-4 rounded-xl bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 text-xs space-y-2.5 shadow-sm">
               <div className="flex items-center justify-between">
                 <span className="font-semibold text-slate-700 dark:text-slate-300">Nexus Checksum Verification:</span>
-                <span className="font-mono text-emerald-600 dark:text-emerald-400 font-bold inline-flex items-center gap-1">
-                  {gate2Report.verifiedApps?.[0]?.checksumMatched ? (
+                <span className={`font-mono font-bold inline-flex items-center gap-1 ${
+                  gate2Report.verifiedApps?.[0]?.checksumMatched !== false && gate2Report.verifiedApps?.[0]?.digestMatched !== false
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-rose-600 dark:text-rose-400'
+                }`}>
+                  {gate2Report.verifiedApps?.[0]?.checksumMatched !== false && gate2Report.verifiedApps?.[0]?.digestMatched !== false ? (
                     <>
                       <CheckIcon className="w-3.5 h-3.5 text-emerald-500" />
                       <span>SHA-256 MATCHED</span>
@@ -395,8 +416,12 @@ export default function SecurityGateCard({ miniApp }: SecurityGateCardProps) {
 
               <div className="flex items-center justify-between pt-1 text-slate-700 dark:text-slate-300">
                 <span>Dependency Collisions:</span>
-                <span className="font-bold text-emerald-600 dark:text-emerald-400 inline-flex items-center gap-1">
-                  {gate2Report.conflicts?.length === 0 ? (
+                <span className={`font-bold inline-flex items-center gap-1 ${
+                  (gate2Report.conflicts?.length || 0) === 0
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-rose-600 dark:text-rose-400'
+                }`}>
+                  {(gate2Report.conflicts?.length || 0) === 0 ? (
                     <>
                       <CheckIcon className="w-3.5 h-3.5 text-emerald-500" />
                       <span>0 Conflicts</span>
@@ -410,17 +435,39 @@ export default function SecurityGateCard({ miniApp }: SecurityGateCardProps) {
               <div className="flex items-center justify-between text-slate-700 dark:text-slate-300">
                 <span>Consolidated Capabilities:</span>
                 <span className="font-mono text-accent-600 dark:text-accent-400 font-bold">
-                  {gate2Report.manifest?.consolidatedPermissions?.join(', ') || 'NFC, NETWORK'}
+                  {gate2Report.manifest?.consolidatedPermissions?.join(', ') || 'None'}
                 </span>
               </div>
             </div>
 
-            <div className="p-3.5 bg-emerald-50 dark:bg-emerald-950/40 rounded-xl border border-emerald-200 dark:border-emerald-800/60 text-xs text-emerald-900 dark:text-emerald-200 flex items-center gap-2 font-medium">
-              <CheckCircleIcon className="w-4 h-4 text-emerald-500 shrink-0" />
-              <span>Security Gate 2 Passed: Nexus package digest verified and release manifest signed!</span>
-            </div>
+            {gate2Passed ? (
+              <div className="p-3.5 bg-emerald-50 dark:bg-emerald-950/40 rounded-xl border border-emerald-200 dark:border-emerald-800/60 text-xs text-emerald-900 dark:text-emerald-200 flex items-center gap-2 font-medium">
+                <CheckCircleIcon className="w-4 h-4 text-emerald-500 shrink-0" />
+                <span>Security Gate 2 Passed: Nexus package digest verified and release manifest signed!</span>
+              </div>
+            ) : (
+              <div className="p-3.5 bg-rose-50 dark:bg-rose-950/40 rounded-xl border border-rose-200 dark:border-rose-800/60 text-xs text-rose-900 dark:text-rose-200 space-y-1.5">
+                <div className="font-bold flex items-center gap-1.5">
+                  <XIcon className="w-4 h-4 text-rose-500 shrink-0" />
+                  <span>Security Gate 2 Failed: Release Verification Issues Detected</span>
+                </div>
+                {gate2Issues.conflicts.map((c, idx) => (
+                  <p key={`c-${idx}`}>• {c}</p>
+                ))}
+                {gate2Issues.mismatches.map((m, idx) => (
+                  <p key={`m-${idx}`}>• {m.packageName}: {m.message}</p>
+                ))}
+                {gate2Issues.failedApps.map((a, idx) => (
+                  <p key={`f-${idx}`}>• {a.packageName}: checksum mismatch</p>
+                ))}
+                {gate2Issues.skipped.map((s, idx) => (
+                  <p key={`s-${idx}`}>• Skipped {s.appId}: {s.reason}</p>
+                ))}
+              </div>
+            )}
           </div>
-        ) : (
+          );
+        })() : (
           <div className="p-5 text-center rounded-xl bg-white dark:bg-slate-800 border border-dashed border-slate-300 dark:border-slate-700 text-xs text-slate-500 dark:text-slate-400">
             Click <strong>&quot;Run Security Gate 2&quot;</strong> to verify Nexus package digests, resolve transitive dependencies, and generate release manifest.
           </div>

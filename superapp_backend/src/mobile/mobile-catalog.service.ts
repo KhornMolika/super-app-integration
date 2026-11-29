@@ -380,7 +380,10 @@ export class MobileCatalogService {
     // Capabilities and integration come from the version each app serves
     // (the app's own columns until that version holds an integration); the
     // item phones get keeps its shape.
-    const served = await this.versions?.servingVersions(rows.map((r) => r.id));
+    const served = await this.versions?.servingVersions(
+      rows.map((r) => r.id),
+      ...(build === 'debug' ? [{ preferTesting: true }] : []),
+    );
     for (const r of rows) {
       const v = served?.get(r.id);
       r.capabilities = (v?.capabilities ?? r.capabilities ?? []) as any;
@@ -393,7 +396,7 @@ export class MobileCatalogService {
       // The item status: ACTIVE when live, else the stage of the served version
       (r as any).catalogStatus = lifecycleOf({
         appStatus: r.appStatus,
-        stage: v?.status && v.status !== 'ACTIVE' ? v.status : null,
+        stage: v?.status ?? null,
         everLive: Boolean(r.liveVersionId),
       });
     }

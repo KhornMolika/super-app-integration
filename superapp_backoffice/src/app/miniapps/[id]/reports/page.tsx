@@ -2,6 +2,7 @@
 
 import { useEffect, Suspense } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
+import { LoadingScreen } from '@/components/ui/LoadingScreen';
 
 function RedirectToSecurityContent() {
   const params = useParams();
@@ -17,21 +18,13 @@ function RedirectToSecurityContent() {
     }
   }, [params, searchParams, router]);
 
-  return (
-    <div className="min-h-[70vh] flex items-center justify-center">
-      <div className="w-8 h-8 rounded-full border-2 border-brand-500 border-t-transparent animate-spin" />
-    </div>
-  );
+  return <LoadingScreen title="Redirecting..." subtitle="Opening security & validation report" />;
 }
 
 export default function RedirectToSecurityPage() {
   return (
     <Suspense
-      fallback={
-        <div className="min-h-[70vh] flex items-center justify-center">
-          <div className="w-8 h-8 rounded-full border-2 border-brand-500 border-t-transparent animate-spin" />
-        </div>
-      }
+      fallback={<LoadingScreen title="Redirecting..." subtitle="Opening security & validation report" />}
     >
       <RedirectToSecurityContent />
     </Suspense>

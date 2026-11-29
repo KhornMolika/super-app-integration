@@ -2,6 +2,7 @@ import { IntegrationMethod, SourceType, CreateMiniAppDto } from '@/types/miniapp
 import { miniappsApi } from '@/api';
 import { sdkArtifactsApi } from '@/api/sdk-artifacts.api';
 import { nativeSdkShipsAndroid, nativeSdkShipsIos } from '@/lib/miniapp-form.validator';
+import { sanitizeFlutterConfigForSubmit } from './flutterConfig.utils';
 
 /** Native SDK files chosen in the form; they stay in the browser until submit. */
 export interface PendingSdkFiles {
@@ -77,35 +78,42 @@ export async function prepareDraftPayload(
   }
   if (payload.integrationMethod !== IntegrationMethod.FLUTTER_PACKAGE) {
     delete payload.integrationConfigFlutter;
-  } else if (pendingArchiveFile && payload.integrationConfigFlutter?.sourceType !== SourceType.GIT) {
-    // (a Git source never uploads an archive picked before switching to Git)
-    try {
-      const uploadFormData = new FormData();
-      uploadFormData.append('file', pendingArchiveFile);
-      if (payload.appId) uploadFormData.append('miniAppId', payload.appId);
-      const ver =
-        payload.integrationConfigFlutter?.versionConstraint?.replace(/^[\^~>=<]+/, '') || '1.0.0';
-      uploadFormData.append('version', ver);
+  } else {
+    if (pendingArchiveFile && payload.integrationConfigFlutter?.sourceType !== SourceType.GIT) {
+      // (a Git source never uploads an archive picked before switching to Git)
+      try {
+        const uploadFormData = new FormData();
+        uploadFormData.append('file', pendingArchiveFile);
+        if (payload.appId) uploadFormData.append('miniAppId', payload.appId);
+        const ver =
+          payload.integrationConfigFlutter?.versionConstraint?.replace(/^[\^~>=<]+/, '') || '1.0.0';
+        uploadFormData.append('version', ver);
 
-      const uploadRes = await miniappsApi.uploadArtifact(uploadFormData);
-      if (
-        // A stored path, not just success: without it the submit has no archive
-        uploadRes &&
-        (uploadRes.packageStoragePath ||
-          uploadRes.minioKey ||
-          uploadRes.packageUrl)
-      ) {
-        payload.integrationConfigFlutter = {
-          sourceType: payload.integrationConfigFlutter?.sourceType || SourceType.ARTIFACT,
-          ...payload.integrationConfigFlutter,
-          packageStoragePath:
-            uploadRes.packageStoragePath || uploadRes.minioKey || uploadRes.packageUrl,
-          packageUrl: uploadRes.packageUrl,
-          archiveChecksum: uploadRes.sha256 || payload.integrationConfigFlutter?.archiveChecksum,
-        };
+        const uploadRes = await miniappsApi.uploadArtifact(uploadFormData);
+        if (
+          // A stored path, not just success: without it the submit has no archive
+          uploadRes &&
+          (uploadRes.packageStoragePath ||
+            uploadRes.minioKey ||
+            uploadRes.packageUrl)
+        ) {
+          payload.integrationConfigFlutter = {
+            sourceType: payload.integrationConfigFlutter?.sourceType || SourceType.ARTIFACT,
+            ...payload.integrationConfigFlutter,
+            packageStoragePath:
+              uploadRes.packageStoragePath || uploadRes.minioKey || uploadRes.packageUrl,
+            packageUrl: uploadRes.packageUrl,
+            archiveChecksum: uploadRes.sha256 || payload.integrationConfigFlutter?.archiveChecksum,
+          };
+        }
+      } catch (err) {
+        console.error('Failed to upload archive to MinIO on draft save:', err);
       }
-    } catch (err) {
-      console.error('Failed to upload archive to MinIO on draft save:', err);
+    }
+    if (payload.integrationConfigFlutter) {
+      payload.integrationConfigFlutter = sanitizeFlutterConfigForSubmit(
+        payload.integrationConfigFlutter,
+      ) as any;
     }
   }
 
@@ -142,41 +150,48 @@ export async function prepareSubmitPayload(
 
   if (payload.integrationMethod !== IntegrationMethod.FLUTTER_PACKAGE) {
     delete payload.integrationConfigFlutter;
-  } else if (pendingArchiveFile && payload.integrationConfigFlutter?.sourceType !== SourceType.GIT) {
-    // (a Git source never uploads an archive picked before switching to Git)
-    try {
-      const uploadFormData = new FormData();
-      uploadFormData.append('file', pendingArchiveFile);
-      if (payload.appId) uploadFormData.append('miniAppId', payload.appId);
-      const ver =
-        payload.integrationConfigFlutter?.versionConstraint?.replace(/^[\^~>=<]+/, '') || '1.0.0';
-      uploadFormData.append('version', ver);
+  } else {
+    if (pendingArchiveFile && payload.integrationConfigFlutter?.sourceType !== SourceType.GIT) {
+      // (a Git source never uploads an archive picked before switching to Git)
+      try {
+        const uploadFormData = new FormData();
+        uploadFormData.append('file', pendingArchiveFile);
+        if (payload.appId) uploadFormData.append('miniAppId', payload.appId);
+        const ver =
+          payload.integrationConfigFlutter?.versionConstraint?.replace(/^[\^~>=<]+/, '') || '1.0.0';
+        uploadFormData.append('version', ver);
 
-      const uploadRes = await miniappsApi.uploadArtifact(uploadFormData);
-      if (
-        // A stored path, not just success: without it the submit has no archive
-        uploadRes &&
-        (uploadRes.packageStoragePath ||
-          uploadRes.minioKey ||
-          uploadRes.packageUrl)
-      ) {
-        payload.integrationConfigFlutter = {
-          sourceType: payload.integrationConfigFlutter?.sourceType || SourceType.ARTIFACT,
-          ...payload.integrationConfigFlutter,
-          packageStoragePath:
-            uploadRes.packageStoragePath || uploadRes.minioKey || uploadRes.packageUrl,
-          packageUrl: uploadRes.packageUrl,
-          archiveChecksum: uploadRes.sha256 || payload.integrationConfigFlutter?.archiveChecksum,
-        };
-      } else {
-        throw new Error('the server did not return where the archive was stored');
+        const uploadRes = await miniappsApi.uploadArtifact(uploadFormData);
+        if (
+          // A stored path, not just success: without it the submit has no archive
+          uploadRes &&
+          (uploadRes.packageStoragePath ||
+            uploadRes.minioKey ||
+            uploadRes.packageUrl)
+        ) {
+          payload.integrationConfigFlutter = {
+            sourceType: payload.integrationConfigFlutter?.sourceType || SourceType.ARTIFACT,
+            ...payload.integrationConfigFlutter,
+            packageStoragePath:
+              uploadRes.packageStoragePath || uploadRes.minioKey || uploadRes.packageUrl,
+            packageUrl: uploadRes.packageUrl,
+            archiveChecksum: uploadRes.sha256 || payload.integrationConfigFlutter?.archiveChecksum,
+          };
+        } else {
+          throw new Error('the server did not return where the archive was stored');
+        }
+      } catch (err) {
+        // Never submit without the archive: the review would then look for the package in
+        // Nexus and fail with "not found", although the developer did attach it.
+        console.error('Failed to upload archive to MinIO on submit:', err);
+        const reason = err instanceof Error && err.message ? `: ${err.message}` : '';
+        throw new ArchiveUploadError(`The package archive could not be uploaded${reason}. Please try submitting again.`);
       }
-    } catch (err) {
-      // Never submit without the archive: the review would then look for the package in
-      // Nexus and fail with "not found", although the developer did attach it.
-      console.error('Failed to upload archive to MinIO on submit:', err);
-      const reason = err instanceof Error && err.message ? `: ${err.message}` : '';
-      throw new ArchiveUploadError(`The package archive could not be uploaded${reason}. Please try submitting again.`);
+    }
+    if (payload.integrationConfigFlutter) {
+      payload.integrationConfigFlutter = sanitizeFlutterConfigForSubmit(
+        payload.integrationConfigFlutter,
+      ) as any;
     }
   }
 

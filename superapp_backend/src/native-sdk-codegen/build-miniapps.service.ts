@@ -14,6 +14,7 @@ import {
   SuperAppBuildType,
   buildExclusionReason,
   inBuildStages,
+  resolveEffectiveDebugApp,
 } from './build-inclusion';
 
 export interface BuildMiniAppPackage {
@@ -51,8 +52,12 @@ export class BuildMiniAppsService {
 
   /** `buildType`: which build reads the list (see build-inclusion.ts). */
   async plan(buildType: SuperAppBuildType = 'debug'): Promise<BuildMiniApps> {
+    const where =
+      buildType === 'release'
+        ? { integrationMethod: 'FLUTTER_PACKAGE', appStatus: In(BUILD_CANDIDATE_STATUSES) }
+        : { appStatus: In(BUILD_CANDIDATE_STATUSES) };
     const candidates = await this.miniappRepository.find({
-      where: { integrationMethod: 'FLUTTER_PACKAGE', appStatus: In(BUILD_CANDIDATE_STATUSES) },
+      where,
       order: { appId: 'ASC' },
     });
     await this.runs?.attach(candidates);
@@ -64,12 +69,21 @@ export class BuildMiniAppsService {
     const byPackage = new Map<string, string>();
 
     for (const app of apps) {
-      const excluded = buildExclusionReason(app, buildType);
+      const effectiveApp = resolveEffectiveDebugApp(app, buildType);
+
+      if (String(effectiveApp.integrationMethod || '').toUpperCase() !== 'FLUTTER_PACKAGE') {
+        if (String(app.integrationMethod || '').toUpperCase() === 'FLUTTER_PACKAGE') {
+          skipped.push({ appId: app.appId, reason: `integrationMethod changed to ${effectiveApp.integrationMethod}` });
+        }
+        continue;
+      }
+
+      const excluded = buildExclusionReason(effectiveApp, buildType);
       if (excluded) {
         skipped.push({ appId: app.appId, reason: excluded });
         continue;
       }
-      const r = miniAppDependencyOf(app, gateway);
+      const r = miniAppDependencyOf(effectiveApp, gateway);
       if ('skip' in r) {
         skipped.push({ appId: app.appId, reason: r.skip });
         continue;
@@ -87,7 +101,7 @@ export class BuildMiniAppsService {
         packageName: r.packageName,
         dependency: r.dependency,
       });
-      registry.push({ packageName: r.packageName, app });
+      registry.push({ packageName: r.packageName, app: effectiveApp });
     }
 
     return { packages, skipped, registryDart: renderMiniAppRegistry(registry) };

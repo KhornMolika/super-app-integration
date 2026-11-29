@@ -267,15 +267,35 @@ function ManageMiniAppContent() {
           buildStatus={formData.buildStatus}
           buildError={formData.buildError}
           currentReleaseVersion={formData.currentReleaseVersion || ((formData as any).versionHistory?.find((v: any) => v.type === 'PRODUCTION' && v.status === 'ACTIVE')?.version)}
-          draftVersion={formData.pendingRevision?.version || (formData as any).draftVersion || formData.version}
+          draftVersion={
+            formData.pendingRevision?.version ||
+            formData.pendingRevision?.integrationConfig?.packageVersion ||
+            (typeof formData.pendingRevision?.integrationConfig?.versionConstraint === 'string'
+              ? formData.pendingRevision.integrationConfig.versionConstraint.replace(/^[\^~>=<]+/, '').trim()
+              : undefined) ||
+            (formData as any).draftVersion ||
+            ((formData as any).versionHistory?.find((v: any) => v.type === 'DRAFT')?.version) ||
+            formData.version
+          }
           hasActiveProduction={Boolean(actions.isLive && ((formData as any).versionHistory?.some((v: any) => v.type === 'PRODUCTION' && (v.status === 'ACTIVE' || v.status === 'PREVIOUS')) || formData.currentReleaseVersion))}
           integrationMethod={formData.integrationMethod}
-          onOpenBuildModal={() =>
+          onOpenBuildModal={() => {
+            const hasRunningStage =
+              formData.buildStages &&
+              Object.values(formData.buildStages).some((s: any) => s?.status === 'RUNNING');
+            const isBuilding =
+              formData.status === 'BUILDING' ||
+              formData.buildStatus === 'BUILDING' ||
+              formData.buildStatus === 'QUEUED' ||
+              formData.buildStatus === 'RUNNING' ||
+              Boolean(hasRunningStage);
             setBuildModalState({
               isOpen: true,
               status: (formData.status === 'BUILD_FAILED' || formData.buildStatus === 'FAILED' || Boolean(formData.buildError && formData.status !== 'TESTING'))
                 ? 'error'
-                : (formData.status === 'TESTING' || formData.buildStatus === 'COMPLETED')
+                : isBuilding
+                ? 'building'
+                : (formData.buildStatus === 'COMPLETED' || formData.buildStatus === 'SUCCESS' || formData.status === 'TESTING')
                 ? 'success'
                 : 'building',
               stages: formData.buildStages || {},
@@ -283,8 +303,8 @@ function ManageMiniAppContent() {
               errorMessage: formData.buildError,
               appId: formData.appId,
               appName: formData.name,
-            })
-          }
+            });
+          }}
         />
 
         {/* Section Contents Router with Smooth Enter Animation */}

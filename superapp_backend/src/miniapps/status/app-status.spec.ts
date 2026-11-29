@@ -3,6 +3,7 @@ import {
   phoneSees,
   appStatusOf,
   availabilityOf,
+  isInProgressStage,
   lifecycleOf,
   revisionRowOf,
   servingRowOf,
@@ -43,6 +44,8 @@ describe('one status per question (Phase 6)', () => {
     expect(lifecycleOf({ appStatus: 'DRAFT', stage: 'APPROVED', buildStatus: 'BUILDING' })).toBe('BUILDING');
     expect(lifecycleOf({ appStatus: 'DRAFT', stage: 'APPROVED', buildStatus: 'FAILED' })).toBe('BUILD_FAILED');
     expect(lifecycleOf({ appStatus: 'DRAFT', stage: 'APPROVED', buildStatus: 'COMPLETED' })).toBe('APPROVED');
+    expect(lifecycleOf({ appStatus: 'DRAFT', stage: 'ACTIVE' })).toBe('ACTIVE');
+    expect(isInProgressStage('ACTIVE')).toBe(false);
     expect(lifecycleOf({ appStatus: 'DRAFT' })).toBe('DRAFT');
   });
 

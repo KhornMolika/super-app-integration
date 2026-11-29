@@ -40,15 +40,6 @@ export class ArtifactDistributionHelper {
     const activeTest =
       app.activeTestVersion || app.integrationConfig?.gitBranch || 'develop';
 
-    const draftVer =
-      (app.pendingRevision
-        ? app.pendingRevision.version || 'v1.1.0-draft'
-        : null);
-
-    // Real version rows only (MiniAppVersionsService keeps them), newest first.
-    // A row in a stage (DRAFT ... TEST_PASSED) is the version being prepared;
-    // a revision's reviewStatus is its own review state. Nothing is made up
-    // when an app has no rows.
     const iso = (d: unknown) =>
       d ? (d instanceof Date ? d.toISOString() : String(d)) : null;
     const rows: any[] = Array.isArray(app.versions) ? [...app.versions] : [];
@@ -57,6 +48,20 @@ export class ArtifactDistributionHelper {
         new Date(b.createdAt || 0).getTime() -
         new Date(a.createdAt || 0).getTime(),
     );
+
+    const revConstraint = app.pendingRevision?.integrationConfig?.versionConstraint;
+    const revConstraintVer =
+      typeof revConstraint === 'string'
+        ? revConstraint.replace(/^[\^~>=<]+/, '').trim()
+        : null;
+    const draftVer = app.pendingRevision
+      ? app.pendingRevision.version ||
+        app.pendingRevision.packageVersion ||
+        app.pendingRevision.integrationConfig?.packageVersion ||
+        revConstraintVer ||
+        rows.find((v) => v.status !== 'ACTIVE' && v.status !== 'PREVIOUS')?.version ||
+        'v1.1.0-draft'
+      : null;
 
     const defaultDeveloper =
       (app.owner as any)?.name ||
@@ -268,18 +273,29 @@ export class ArtifactDistributionHelper {
     const filename =
       artifactType === 'release' ? 'app-release.apk' : 'app-debug.apk';
     const cleanVer = (version || 'v0.2.5').trim();
-    const normVer = cleanVer.startsWith('v') ? cleanVer : `v${cleanVer}`;
+    const unprefixedVer = cleanVer.replace(/^v(?=\d)/i, '');
+    const normVer = /^v\d/i.test(cleanVer) ? `v${unprefixedVer}` : cleanVer.startsWith('v') ? cleanVer : `v${cleanVer}`;
     const downloadFilename =
       artifactType === 'release'
         ? `superapp-release-${normVer}.apk`
         : `superapp-test-${normVer}-arm64-v8a.apk`;
     const nexusBase = (
-      process.env.NEXUS_BASE_URL || 'http://localhost:8081'
+      process.env.NEXUS_INTERNAL_URL ||
+      process.env.NEXUS_BASE_URL ||
+      'http://localhost:8081'
     ).replace(/\/+$/, '');
-    const candidateUrls = [
-      `${nexusBase}/repository/${repoName}/superapp/${normVer}/${downloadFilename}`,
-      `${nexusBase}/repository/${repoName}/superapp/${version}/${filename}`,
-    ];
+    const versionDirs = Array.from(new Set([normVer, unprefixedVer, cleanVer].filter(Boolean)));
+    const candidateUrls = Array.from(
+      new Set(
+        versionDirs.flatMap((verDir) => [
+          `${nexusBase}/repository/${repoName}/superapp/${verDir}/${downloadFilename}`,
+          ...(artifactType === 'release'
+            ? [`${nexusBase}/repository/${repoName}/superapp/${verDir}/superapp-release-${normVer}-arm64-v8a.apk`]
+            : [`${nexusBase}/repository/${repoName}/superapp/${verDir}/superapp-test-${normVer}.apk`]),
+          `${nexusBase}/repository/${repoName}/superapp/${verDir}/${filename}`,
+        ]),
+      ),
+    );
 
     const adminUser = process.env.NEXUS_ADMIN_USER || 'admin';
     const adminPass = process.env.NEXUS_ADMIN_PASSWORD || '';
@@ -287,32 +303,35 @@ export class ArtifactDistributionHelper {
 
     try {
       let response: globalThis.Response | null = null;
+      let upstream5xx: number | null = null;
       for (const candidateUrl of candidateUrls) {
-        const res = await fetch(candidateUrl, {
+        const upstreamRes = await fetch(candidateUrl, {
           headers: { Authorization: `Basic ${b64}` },
         });
-        if (res.ok) {
-          response = res;
+        if (upstreamRes.ok) {
+          response = upstreamRes;
           break;
+        }
+        if (upstreamRes.status >= 500) {
+          upstream5xx = upstreamRes.status;
         }
       }
 
       if (!response) {
-        // Try local disk fallback from mobile app build
+        // Local disk fallback: never serve app-debug.apk for release artifacts
         const mobileDir = process.env.MOBILE_APP_DIR
           ? path.resolve(process.env.MOBILE_APP_DIR)
           : path.resolve(process.cwd(), '../super-app');
-        const localApkPaths = [
-          path.resolve(
-            mobileDir,
-            'build/app/outputs/flutter-apk/app-debug.apk',
-          ),
-          path.resolve(mobileDir, 'build/app/outputs/apk/debug/app-debug.apk'),
-          path.resolve(
-            mobileDir,
-            'build/app/outputs/flutter-apk/app-release.apk',
-          ),
-        ];
+        const localApkPaths =
+          artifactType === 'release'
+            ? [
+                path.resolve(mobileDir, 'build/app/outputs/flutter-apk/app-release.apk'),
+                path.resolve(mobileDir, 'build/app/outputs/apk/release/app-release.apk'),
+              ]
+            : [
+                path.resolve(mobileDir, 'build/app/outputs/flutter-apk/app-debug.apk'),
+                path.resolve(mobileDir, 'build/app/outputs/apk/debug/app-debug.apk'),
+              ];
         for (const lp of localApkPaths) {
           if (fs.existsSync(lp)) {
             const buf = fs.readFileSync(lp);
@@ -327,6 +346,15 @@ export class ArtifactDistributionHelper {
             res?.setHeader?.('Content-Length', buf.length);
             return res?.send?.(buf);
           }
+        }
+
+        if (upstream5xx !== null) {
+          res?.setHeader?.('Content-Type', 'application/json');
+          return res?.status?.(502)?.json?.({
+            statusCode: 502,
+            error: 'Bad Gateway',
+            message: `Failed to retrieve artifact "${downloadFilename}" from Nexus (HTTP ${upstream5xx}).`,
+          });
         }
 
         this.logger.warn(

@@ -58,9 +58,17 @@ export function revisionRowOf<T extends { status?: string | null }>(rows: T[] | 
   return rows.find((r) => isInProgressStage(r.status));
 }
 
-/** The row an app serves: its ACTIVE row, else the row being worked on. */
-export function servingRowOf<T extends { status?: string | null }>(rows: T[] | null | undefined): T | undefined {
+/** The row an app serves: its ACTIVE row, else the row being worked on.
+ *  When preferTesting is true (debug/sandbox), a TESTING or TEST_PASSED revision takes precedence. */
+export function servingRowOf<T extends { status?: string | null }>(
+  rows: T[] | null | undefined,
+  preferTesting = false,
+): T | undefined {
   if (!Array.isArray(rows)) return undefined;
+  if (preferTesting) {
+    const testing = rows.find((r) => r.status === 'TESTING' || r.status === 'TEST_PASSED');
+    if (testing) return testing;
+  }
   return rows.find((r) => r.status === 'ACTIVE') ?? revisionRowOf(rows);
 }
 
@@ -137,6 +145,7 @@ export function lifecycleOf(input: {
   if (status === AppStatus.LIVE) return 'ACTIVE';
   if (status === AppStatus.SUSPENDED && input.everLive) return 'ACTIVE';
   const stage = up(input.stage) || VersionStage.DRAFT;
+  if (stage === 'ACTIVE') return 'ACTIVE';
   if (stage === VersionStage.APPROVED) {
     const build = up(input.buildStatus);
     if (BUILD_RUNNING.has(build)) return 'BUILDING';
@@ -166,8 +175,12 @@ export function phoneBuildOf(header: unknown): PhoneBuild {
   return typeof v === 'string' && ['debug', 'test'].includes(v.trim().toLowerCase()) ? 'debug' : 'release';
 }
 
-/** Stages of an unreleased version that test builds carry. */
-export const TEST_BUILD_STAGES: readonly string[] = [VersionStage.TESTING, VersionStage.TEST_PASSED];
+/** Stages of an unreleased version that test builds carry (including ACTIVE awaiting official release). */
+export const TEST_BUILD_STAGES: readonly string[] = [
+  VersionStage.TESTING,
+  VersionStage.TEST_PASSED,
+  'ACTIVE',
+];
 
 /**
  * Whether a phone of this build may list and open the app: the official

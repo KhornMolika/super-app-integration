@@ -73,6 +73,7 @@ export interface ReleaseAssemblyAuditResult {
     integrityDigest: string;
   };
   buildTriggered?: boolean;
+  buildStages?: Record<string, any>;
   apkUrl?: string;
 }
 
@@ -100,6 +101,16 @@ export class BuildStageUpdateDto {
 
   @IsIn(BUILD_STAGE_STATUSES)
   status!: 'RUNNING' | 'COMPLETED' | 'FAILED';
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  buildType?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  miniAppSet?: string;
 
   @IsOptional()
   @IsString()
@@ -136,6 +147,26 @@ export class BuildCallbackDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(32)
+  miniAppSet?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  repoName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  targetPlatform?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  miniAppId?: string;
+
+  @IsOptional()
+  @IsString()
   @MaxLength(2048)
   apkUrl?: string;
 
@@ -151,4 +182,9 @@ export class BuildCallbackDto {
   @IsOptional()
   @IsString()
   error?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  details?: string;
 }

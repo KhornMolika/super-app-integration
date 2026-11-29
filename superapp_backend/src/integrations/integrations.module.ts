@@ -42,6 +42,7 @@ import { ApkBuildManagerService } from './flutter/apk-build-manager.service';
 import { PubVulnerabilityScannerService } from './validation/pub-vulnerability-scanner.service';
 import { PubspecInjectorController } from './flutter/pubspec-injector.controller';
 import { MiniAppVersionsModule } from '../miniapps/versions/miniapp-versions.module';
+import { NativeSdkCodegenModule } from '../native-sdk-codegen/native-sdk-codegen.module';
 
 @Module({
   imports: [
@@ -56,6 +57,7 @@ import { MiniAppVersionsModule } from '../miniapps/versions/miniapp-versions.mod
     MiniAppVersionsModule,
     SuperAppModule,
     forwardRef(() => SuperAppWebModule),
+    forwardRef(() => NativeSdkCodegenModule),
   ],
   controllers: [
     GitIntegrationController,

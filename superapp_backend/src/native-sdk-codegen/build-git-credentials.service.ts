@@ -13,6 +13,7 @@ import {
   SuperAppBuildType,
   buildExclusionReason,
   inBuildStages,
+  resolveEffectiveDebugApp,
 } from './build-inclusion';
 
 /** How the Super App build fetches one private mini app repository. */
@@ -45,13 +46,23 @@ export class BuildGitCredentialsService {
 
   /** Keys only for the repositories this build includes (see build-inclusion.ts). */
   async list(buildType: SuperAppBuildType = 'debug'): Promise<BuildGitCredentials> {
+    const where =
+      buildType === 'release'
+        ? { integrationMethod: 'FLUTTER_PACKAGE', appStatus: In(BUILD_CANDIDATE_STATUSES) }
+        : { appStatus: In(BUILD_CANDIDATE_STATUSES) };
     const candidates = await this.miniappRepository.find({
-      where: { integrationMethod: 'FLUTTER_PACKAGE', appStatus: In(BUILD_CANDIDATE_STATUSES) },
+      where,
       order: { appId: 'ASC' },
     });
     await this.runs?.attach(candidates);
     const found = candidates.filter((app) => inBuildStages(app, buildType));
-    const apps = found.filter((app) => !buildExclusionReason(app, buildType));
+    const apps = found
+      .map((app) => resolveEffectiveDebugApp(app, buildType))
+      .filter(
+        (app) =>
+          String(app.integrationMethod || '').toUpperCase() === 'FLUTTER_PACKAGE' &&
+          !buildExclusionReason(app, buildType),
+      );
     const credentials: BuildGitCredential[] = [];
     const skipped: { appId: string; reason: string }[] = [];
     const seen = new Set<string>();

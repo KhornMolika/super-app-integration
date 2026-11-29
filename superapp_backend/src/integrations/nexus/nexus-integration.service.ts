@@ -6,12 +6,21 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { nexusApiBaseUrl } from './nexus-url';
 
+export interface NexusPackageVersionDetail {
+  version: string;
+  pubspec?: Record<string, any>;
+  archive_url?: string;
+  archive_sha256?: string;
+}
+
 export interface NexusPackageValidation {
   isValid: boolean;
   packageName: string;
   exists: boolean;
   latestVersion?: string;
   versions?: string[];
+  latest?: NexusPackageVersionDetail;
+  versionDetails?: NexusPackageVersionDetail[];
   description?: string;
   error?: string;
 }
@@ -386,12 +395,30 @@ export class NexusIntegrationService {
       }
 
       const data = await res.json();
-      const versions = Array.isArray(data.versions)
-        ? data.versions
-            .map((v: any) => (typeof v === 'string' ? v : v.version || v))
-            .filter(Boolean)
-            .reverse()
-        : [];
+      const rawVersions = Array.isArray(data.versions) ? data.versions : [];
+      const versionDetails: NexusPackageVersionDetail[] = rawVersions
+        .map((v: any): NexusPackageVersionDetail =>
+          typeof v === 'string'
+            ? { version: v }
+            : {
+                version: String(v?.version || ''),
+                ...(v?.pubspec ? { pubspec: v.pubspec } : {}),
+                ...(v?.archive_url ? { archive_url: v.archive_url } : {}),
+                ...(v?.archive_sha256 ? { archive_sha256: v.archive_sha256 } : {}),
+              },
+        )
+        .filter((v: NexusPackageVersionDetail) => Boolean(v.version))
+        .reverse();
+      const versions = versionDetails.map((v) => v.version);
+      const latestDetail: NexusPackageVersionDetail | undefined =
+        data.latest && typeof data.latest === 'object'
+          ? {
+              version: String(data.latest.version || versions[0] || '1.0.0'),
+              ...(data.latest.pubspec ? { pubspec: data.latest.pubspec } : {}),
+              ...(data.latest.archive_url ? { archive_url: data.latest.archive_url } : {}),
+              ...(data.latest.archive_sha256 ? { archive_sha256: data.latest.archive_sha256 } : {}),
+            }
+          : versionDetails[0];
 
       return {
         isValid: true,
@@ -400,6 +427,8 @@ export class NexusIntegrationService {
         latestVersion:
           data.latest?.version || (versions.length > 0 ? versions[0] : '1.0.0'),
         versions,
+        latest: latestDetail,
+        versionDetails,
         description: data.latest?.pubspec?.description,
       };
     } catch (err: any) {
@@ -433,7 +462,13 @@ export class NexusIntegrationService {
       const versions: string[] = Array.isArray(data?.versions)
         ? data.versions.map((v: any) => String(typeof v === 'string' ? v : v?.version || '')).filter(Boolean)
         : [];
-      return { found: versions.includes(version.trim()), reachable: true, versions };
+      const stripV = (s: string) => s.trim().replace(/^v(?=\d)/i, '');
+      const target = stripV(version);
+      return {
+        found: versions.some((v) => stripV(v) === target),
+        reachable: true,
+        versions,
+      };
     } catch (err: any) {
       return { found: false, reachable: false, versions: [], error: `Could not reach Nexus at ${url}: ${err?.message || err}` };
     }

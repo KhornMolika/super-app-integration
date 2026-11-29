@@ -12,7 +12,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, In } from 'typeorm';
-import { buildExclusionReason, BUILD_CANDIDATE_STATUSES } from '../../native-sdk-codegen/build-inclusion';
+import { buildExclusionReason, BUILD_CANDIDATE_STATUSES, resolveEffectiveDebugApp } from '../../native-sdk-codegen/build-inclusion';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
@@ -22,7 +22,7 @@ import * as YAML from 'yaml';
 import { decryptCredential } from '../../common/utils/credential-cipher.util';
 import { gitSourceUrlOf, isGitSource } from './git-source.util';
 import { renderMiniAppRegistry } from './miniapp-registry.render';
-import { canonicalPackageNameOf, pubspecHostedUrlFor } from './miniapp-dependency.util';
+import { canonicalPackageNameOf, normalizeVersionConstraint, pubspecHostedUrlFor } from './miniapp-dependency.util';
 import { MiniApp } from '../../miniapps/entities/miniapp.entity';
 import {
   InjectDependencyDto,
@@ -256,16 +256,6 @@ export class PubspecInjectorService {
 
     let dependencyValue: any;
 
-    // Helper to ensure version constraints don't produce duplicate carets (e.g. ^^1.0.0)
-    const normalizeVersionConstraint = (ver?: string): string => {
-      if (!ver || !ver.trim()) return '^1.0.0';
-      const trimmed = ver.trim();
-      if (/^[\^~>=<]/.test(trimmed) || trimmed === 'any') {
-        return trimmed;
-      }
-      return `^${trimmed}`;
-    };
-
     if (gitUrl) {
       const gitConfig: Record<string, string> = { url: gitUrl };
       if (ref) gitConfig.ref = ref;
@@ -413,7 +403,7 @@ export class PubspecInjectorService {
       return this.injectDependency({
         packageName,
         isHosted: true,
-        version: cfg.versionConstraint || `^${packageVersion}`,
+        version: normalizeVersionConstraint(cfg.versionConstraint || packageVersion),
         hostedUrl: cfg.nexusUrl || cfg.hostedUrl,
       });
     }
@@ -438,7 +428,7 @@ export class PubspecInjectorService {
     // 5. Default version constraint
     return this.injectDependency({
       packageName,
-      version: cfg.versionConstraint || `^${packageVersion}`,
+      version: normalizeVersionConstraint(cfg.versionConstraint || packageVersion),
     });
   }
 
@@ -506,11 +496,13 @@ export class PubspecInjectorService {
       where: { appStatus: In(BUILD_CANDIDATE_STATUSES) }, // the stage: buildExclusionReason
     });
 
-    const flutterMiniApps = candidates.filter(
-      (app) =>
-        (app.integrationMethod || '').toUpperCase() === 'FLUTTER_PACKAGE' &&
-        !buildExclusionReason(app, 'debug'),
-    );
+    const flutterMiniApps = candidates
+      .map((app) => resolveEffectiveDebugApp(app, 'debug'))
+      .filter(
+        (app) =>
+          (app.integrationMethod || '').toUpperCase() === 'FLUTTER_PACKAGE' &&
+          !buildExclusionReason(app, 'debug'),
+      );
 
     const baseFrameworkDeps = new Set([
       'flutter',
@@ -603,11 +595,13 @@ export class PubspecInjectorService {
       const candidates = await this.miniappRepository.find({
         where: { appStatus: In(BUILD_CANDIDATE_STATUSES) }, // the stage: buildExclusionReason
       });
-      const flutterMiniApps = candidates.filter(
-        (app) =>
-          (app.integrationMethod || '').toUpperCase() === 'FLUTTER_PACKAGE' &&
-          !buildExclusionReason(app, 'debug'),
-      );
+      const flutterMiniApps = candidates
+        .map((app) => resolveEffectiveDebugApp(app, 'debug'))
+        .filter(
+          (app) =>
+            (app.integrationMethod || '').toUpperCase() === 'FLUTTER_PACKAGE' &&
+            !buildExclusionReason(app, 'debug'),
+        );
       this.generateDynamicRegistry(flutterMiniApps);
     } catch (err: any) {
       this.logger.warn(`Failed to regenerate dynamic MiniApp registry: ${err.message}`);

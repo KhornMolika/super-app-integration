@@ -5,18 +5,20 @@ import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { useRouter, usePathname, useSearchParams } from 'next/navigation';
 import { RegisterMiniAppButton } from '@/components/ui/RegisterMiniAppButton';
-import { ArrowRightIcon, DevicePhoneIcon, BugIcon } from '@/components/ui/Icons';
+import { ArrowRightIcon, DevicePhoneIcon } from '@/components/ui/Icons';
 import DownloadApkModal from '@/components/ui/DownloadApkModal';
 import PreviewModal from '@/components/ui/PreviewModal';
+import ReasonPromptModal from '@/components/ui/ReasonPromptModal';
 import { useConfirm } from '@/components/ui/ConfirmationProvider';
 import {
   Eye,
   Smartphone,
-  Activity,
-  ShieldCheck,
-  Users,
   Pencil,
   Trash2,
+  PauseCircle,
+  PlayCircle,
+  Archive,
+  RotateCcw,
 } from 'lucide-react';
 import { AppLogoAvatar } from '@/components/ui/AppLogoAvatar';
 import {
@@ -301,6 +303,11 @@ function MiniAppsContent() {
   const [orgOptions, setOrgOptions] = useState<{ value: string; label: string }[]>([]);
   const [apkVersion, setApkVersion] = useState<string | null>(null);
   const [previewApp, setPreviewApp] = useState<MiniApp | null>(null);
+  const [reasonModal, setReasonModal] = useState<{
+    app: MiniApp;
+    action: 'suspend' | 'archive' | 'request-archive';
+  } | null>(null);
+  const [isActionSubmitting, setIsActionSubmitting] = useState(false);
 
   // Any change other than paging returns to page 1
   const update = useCallback((patch: Partial<ListState>) => {
@@ -405,15 +412,90 @@ function MiniAppsContent() {
     [confirm, fetchApps],
   );
 
+  const handleConfirmLifecycle = useCallback(
+    async (app: MiniApp, action: 'resume' | 'restore') => {
+      const isResume = action === 'resume';
+      const confirmed = await confirm({
+        title: isResume ? 'Resume MiniApp' : 'Restore MiniApp',
+        message: isResume
+          ? `Resume "${app.name}"? It will become available in the SuperApp again.`
+          : `Restore "${app.name}" from Archive back to Draft?`,
+        confirmText: isResume ? 'Resume' : 'Restore to Draft',
+        cancelText: 'Cancel',
+        confirmVariant: 'primary',
+      });
+      if (!confirmed) return;
+
+      try {
+        await miniappsApi.triggerAction(app.id, action);
+        toast.success(
+          isResume
+            ? `MiniApp "${app.name}" resumed`
+            : `MiniApp "${app.name}" restored to Draft`,
+          'Updated',
+        );
+        fetchApps();
+      } catch (err: any) {
+        toast.error(err?.message || `Failed to ${action} MiniApp`, 'Action Failed');
+      }
+    },
+    [confirm, fetchApps],
+  );
+
+  const handleReasonLifecycleSubmit = useCallback(
+    async (reason: string, checked: boolean) => {
+      if (!reasonModal) return;
+      const { app, action } = reasonModal;
+      setIsActionSubmitting(true);
+      try {
+        await miniappsApi.triggerAction(
+          app.id,
+          action,
+          reason,
+          action === 'suspend' && checked ? { requestArchive: true } : undefined,
+        );
+        const label =
+          action === 'suspend'
+            ? 'suspended'
+            : action === 'archive'
+              ? 'archived'
+              : 'archive requested';
+        toast.success(`MiniApp "${app.name}" ${label}`, 'Updated');
+        setReasonModal(null);
+        fetchApps();
+      } catch (err: any) {
+        toast.error(err?.message || `Failed to ${action} MiniApp`, 'Action Failed');
+      } finally {
+        setIsActionSubmitting(false);
+      }
+    },
+    [reasonModal, fetchApps],
+  );
+
   const getActionItems = useCallback(
     (app: MiniApp) => {
       const phase = getMiniAppPhase(app as any);
+      const status = (app.status || '').toUpperCase();
+      const availability = (app.availabilityStatus || '').toUpperCase();
+      const canUpdate =
+        can('miniapp:update') &&
+        !['ARCHIVED', 'BUILDING', 'SUBMITTED', 'IN_REVIEW'].includes(status);
+      const canSuspend = can('miniapp:suspend');
+      const canSuspendApp =
+        canSuspend &&
+        (phase === 'live' ||
+          phase === 'testing' ||
+          phase === 'test-passed' ||
+          (phase === 'approved' && status === 'APPROVED') ||
+          (phase === 'review' && availability === 'PRODUCTION'));
+      const canResumeApp = canSuspend && phase === 'suspended';
+      const canArchiveApp =
+        isPlatformAdmin && phase !== 'archived' && !['DRAFT', 'REJECTED'].includes(status);
+      const canRequestArchive =
+        !isPlatformAdmin && canSuspend && phase === 'suspended' && !(app as any).archiveRequest;
+      const canRestoreApp = isPlatformAdmin && phase === 'archived';
       const isDeletable =
-        can('miniapp:delete') &&
-        (['draft', 'build-failed', 'rejected'].includes(phase) ||
-          ['DRAFT', 'REJECTED'].includes((app.status || '').toUpperCase()) ||
-          isPlatformAdmin);
-      const canUpdate = can('miniapp:update');
+        can('miniapp:delete') && ['DRAFT', 'REJECTED'].includes(status);
 
       return [
         {
@@ -423,23 +505,9 @@ function MiniAppsContent() {
         },
         {
           label: 'Sandbox Preview',
+          hidden: phase === 'archived' || phase === 'draft',
           icon: <Smartphone className="w-4 h-4 text-slate-400" />,
           onClick: () => setPreviewApp(app),
-        },
-        {
-          label: 'Pipeline & Scans',
-          href: `/miniapps/${app.id}?tab=runs`,
-          icon: <Activity className="w-4 h-4 text-slate-400" />,
-        },
-        {
-          label: 'Security Report',
-          href: `/miniapps/${app.id}?tab=report`,
-          icon: <ShieldCheck className="w-4 h-4 text-slate-400" />,
-        },
-        {
-          label: 'Team & Access',
-          href: `/miniapps/${app.id}?tab=team`,
-          icon: <Users className="w-4 h-4 text-slate-400" />,
         },
         {
           label: 'Download test build',
@@ -453,16 +521,50 @@ function MiniAppsContent() {
             ),
         },
         {
-          label: 'Issues',
-          href: `/issues?appId=${app.id}`,
-          icon: <BugIcon className="w-4 h-4 text-slate-400" />,
-        },
-        {
           label: 'Edit Configuration',
           href: `/miniapps/${app.id}?edit=true`,
           icon: <Pencil className="w-4 h-4 text-slate-400" />,
           divider: true,
           hidden: !canUpdate,
+        },
+        {
+          label: 'Suspend MiniApp',
+          variant: 'warning' as const,
+          icon: <PauseCircle className="w-4 h-4 text-amber-500" />,
+          divider: !canUpdate,
+          hidden: !canSuspendApp,
+          onClick: () => setReasonModal({ app, action: 'suspend' }),
+        },
+        {
+          label: 'Resume MiniApp',
+          variant: 'primary' as const,
+          icon: <PlayCircle className="w-4 h-4 text-brand-500" />,
+          divider: !canUpdate,
+          hidden: !canResumeApp,
+          onClick: () => handleConfirmLifecycle(app, 'resume'),
+        },
+        {
+          label: 'Ask Super Admin to Archive',
+          variant: 'warning' as const,
+          icon: <Archive className="w-4 h-4 text-amber-500" />,
+          hidden: !canRequestArchive,
+          onClick: () => setReasonModal({ app, action: 'request-archive' }),
+        },
+        {
+          label: 'Archive MiniApp',
+          variant: 'danger' as const,
+          icon: <Archive className="w-4 h-4 text-rose-500" />,
+          divider: !canUpdate && !canSuspendApp && !canResumeApp,
+          hidden: !canArchiveApp,
+          onClick: () => setReasonModal({ app, action: 'archive' }),
+        },
+        {
+          label: 'Restore to Draft',
+          variant: 'primary' as const,
+          icon: <RotateCcw className="w-4 h-4 text-brand-500" />,
+          divider: true,
+          hidden: !canRestoreApp,
+          onClick: () => handleConfirmLifecycle(app, 'restore'),
         },
         {
           label: 'Delete MiniApp',
@@ -473,7 +575,7 @@ function MiniAppsContent() {
         },
       ];
     },
-    [can, isPlatformAdmin, handleDeleteMiniApp],
+    [can, isPlatformAdmin, handleDeleteMiniApp, handleConfirmLifecycle],
   );
 
   const columns: DataTableColumn<MiniApp>[] = useMemo(
@@ -540,18 +642,23 @@ function MiniAppsContent() {
       {
         key: 'availability',
         header: 'Status',
-        width: 'w-[14%]',
+        width: 'w-[10%]',
         className: 'whitespace-nowrap',
         sortable: true,
-        cell: (app) => {
-          const hasStagedRevision = Boolean((app as any).pendingRevision);
-          return (
-            <div className="flex flex-col items-start gap-1">
-              <AppStatusBadge app={app} />
-              {hasStagedRevision && <VersionStageBadge app={app} empty={null} />}
-            </div>
-          );
-        },
+        cell: (app) => <AppStatusBadge app={app} />,
+      },
+      {
+        key: 'stage',
+        header: 'Stage',
+        width: 'w-[11%]',
+        className: 'whitespace-nowrap',
+        sortable: false,
+        cell: (app) => (
+          <VersionStageBadge
+            app={app}
+            empty={<span className="text-xs text-slate-400">-</span>}
+          />
+        ),
       },
       {
         key: 'checks',
@@ -844,6 +951,63 @@ function MiniAppsContent() {
         onClose={() => setApkVersion(null)}
         defaultVersion={apkVersion || 'v0.2.0'}
       />
+
+      {reasonModal && (
+        <ReasonPromptModal
+          isOpen={true}
+          title={
+            reasonModal.action === 'suspend'
+              ? 'Suspend MiniApp'
+              : reasonModal.action === 'archive'
+                ? 'Archive MiniApp'
+                : 'Ask to Archive'
+          }
+          description={
+            reasonModal.action === 'suspend'
+              ? `"${reasonModal.app.name}" will be hidden from users at once and can no longer be opened. You can resume it later.`
+              : reasonModal.action === 'archive'
+                ? `"${reasonModal.app.name}" stops for good and is hidden from users. It stays on record with its App ID, and can be restored as a draft later.`
+                : `A Super Admin will be asked to archive "${reasonModal.app.name}". It stays suspended until they decide.`
+          }
+          confirmText={
+            reasonModal.action === 'suspend'
+              ? 'Suspend Now'
+              : reasonModal.action === 'archive'
+                ? 'Archive'
+                : 'Send Request'
+          }
+          confirmVariant={reasonModal.action === 'archive' ? 'danger' : 'warning'}
+          placeholder={
+            reasonModal.action === 'suspend'
+              ? 'Why must this mini app be stopped now?'
+              : 'Why should this mini app be archived?'
+          }
+          quickSuggestions={
+            reasonModal.action === 'suspend'
+              ? [
+                  'Security issue reported; stopped while it is investigated',
+                  'Partner breached the terms of service',
+                  'Mini app is broken for users',
+                  'Requested by the partner',
+                ]
+              : [
+                  'Partner has ended the service',
+                  'Serious security issue that cannot be fixed',
+                  'Replaced by a newer mini app',
+                ]
+          }
+          checkboxLabel={
+            reasonModal.action === 'suspend' && !isPlatformAdmin
+              ? 'Also ask a Super Admin to archive it'
+              : undefined
+          }
+          checkboxHint="A Super Admin decides. Archived mini apps stop for good but stay on record."
+          audienceNote="The reason is shown to the developer and in the activity log"
+          isLoading={isActionSubmitting}
+          onClose={() => setReasonModal(null)}
+          onConfirm={handleReasonLifecycleSubmit}
+        />
+      )}
 
       {previewApp && (
         <PreviewModal

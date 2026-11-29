@@ -232,9 +232,11 @@ describe('readArchivePubspec', () => {
 });
 
 describe('declaredPackageVersion (fallback when the archive has no version)', () => {
-  it('strips constraint operators', () => {
+  it('strips constraint operators and leading v prefixes', () => {
     expect(declaredPackageVersion({ versionConstraint: '^1.2.0' })).toBe('1.2.0');
-    expect(declaredPackageVersion({}, { currentReleaseVersion: '2.0.1' })).toBe('2.0.1');
+    expect(declaredPackageVersion({ versionConstraint: 'v1.0.0' })).toBe('1.0.0');
+    expect(declaredPackageVersion({ versionConstraint: '^v1.2.3' })).toBe('1.2.3');
+    expect(declaredPackageVersion({}, { currentReleaseVersion: 'v2.0.1' })).toBe('2.0.1');
     expect(declaredPackageVersion(null)).toBe('1.0.0');
   });
 });

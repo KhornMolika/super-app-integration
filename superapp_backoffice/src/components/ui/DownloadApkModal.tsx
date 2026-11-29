@@ -55,8 +55,22 @@ interface NetworkInfoData {
       lastModified: string;
       downloadUrl: string;
     }>;
+    availableReleaseVersions?: Array<{
+      version: string;
+      size: string;
+      buildMode: 'release' | 'debug';
+      lastModified: string;
+      downloadUrl: string;
+    }>;
   };
   availableVersions?: Array<{
+    version: string;
+    size: string;
+    buildMode: 'release' | 'debug';
+    lastModified: string;
+    downloadUrl: string;
+  }>;
+  availableReleaseVersions?: Array<{
     version: string;
     size: string;
     buildMode: 'release' | 'debug';
@@ -81,6 +95,7 @@ export default function DownloadApkModal({
   const [networkData, setNetworkData] = useState<NetworkInfoData | null>(null);
   const [selectedIp, setSelectedIp] = useState<string>('127.0.0.1');
   const [selectedVersion, setSelectedVersion] = useState<string>(defaultVersion);
+  const [buildChannel, setBuildChannel] = useState<'test' | 'release'>('test');
   const [copiedLink, setCopiedLink] = useState(false);
   const [backendHealthy, setBackendHealthy] = useState<boolean | null>(null);
   const [checkingBackend, setCheckingBackend] = useState(false);
@@ -214,20 +229,30 @@ export default function DownloadApkModal({
   const backofficePort =
     networkData?.port ||
     (typeof window !== 'undefined' ? window.location.port || '3002' : '3002');
-  const allVersions =
+  const testVersions =
     networkData?.availableVersions || networkData?.apk?.availableVersions || [];
+  const releaseVersions =
+    networkData?.availableReleaseVersions || networkData?.apk?.availableReleaseVersions || [];
+  const allVersions = buildChannel === 'release' ? releaseVersions : testVersions;
   const activeVerObj =
     allVersions.find((v) => v.version === selectedVersion) ||
-    (networkData?.apk?.version === selectedVersion ? networkData?.apk : null) ||
+    (buildChannel === 'test' && networkData?.apk?.version === selectedVersion ? networkData?.apk : null) ||
     allVersions[0] ||
-    networkData?.apk;
+    (buildChannel === 'test' ? networkData?.apk : null);
 
-  const activeVersion = selectedVersion || activeVerObj?.version || defaultVersion;
+  const activeVersion =
+    (allVersions.some((v) => v.version === selectedVersion) ? selectedVersion : activeVerObj?.version) ||
+    defaultVersion;
   const isRelease =
-    activeVerObj?.buildMode === 'release' || networkData?.apk?.buildMode === 'release';
-  const activeSize = activeVerObj?.size || networkData?.apk?.size || '';
+    buildChannel === 'release' ||
+    activeVerObj?.buildMode === 'release' ||
+    networkData?.apk?.buildMode === 'release';
+  const activeSize = activeVerObj?.size || (buildChannel === 'test' ? networkData?.apk?.size : '') || '';
   const normVer = activeVersion.startsWith('v') ? activeVersion : `v${activeVersion}`;
-  const activeFilename = `superapp-test-${normVer}-arm64-v8a.apk`;
+  const activeFilename =
+    buildChannel === 'release'
+      ? `superapp-release-${normVer}.apk`
+      : `superapp-test-${normVer}-arm64-v8a.apk`;
 
   const isCloud = isProduction || targetEnv === 'cloud';
   const cloudOrigin =
@@ -237,10 +262,10 @@ export default function DownloadApkModal({
   const effectiveDownloadUrl = isCloud
     ? `${cloudOrigin}/api/download-apk?version=${encodeURIComponent(
         normVer,
-      )}&type=test&appName=superapp`
+      )}&type=${buildChannel}&appName=superapp`
     : `http://${selectedIp}:${backofficePort}/api/download-apk?version=${encodeURIComponent(
         normVer,
-      )}&type=test&appName=superapp`;
+      )}&type=${buildChannel}&appName=superapp`;
 
   const handleCopy = (text: string) => {
     copyText(text);
@@ -272,7 +297,7 @@ export default function DownloadApkModal({
             <div className="min-w-0 space-y-0.5">
               <div className="flex items-center gap-2 flex-wrap">
                 <h3 className="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100">
-                  SuperApp Mobile APK
+                  {buildChannel === 'release' ? 'SuperApp Release APK' : 'SuperApp Test APK'}
                 </h3>
 
                 {/* Version badge with live dot */}
@@ -289,12 +314,12 @@ export default function DownloadApkModal({
                       : 'bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300 border-amber-200 dark:border-amber-800'
                   }`}
                 >
-                  {activeSize ? `${activeSize} • ` : ''}{isRelease ? 'Release ARM64 AOT' : 'Debug Test Build'}
+                  {activeSize ? `${activeSize} • ` : ''}{isRelease ? 'AOT Test Build' : 'Debug Test Build'}
                 </span>
               </div>
 
               <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                Install and test the native SuperApp host shell on physical Android devices.
+                Install and test candidate MiniApps on your Android device.
               </p>
             </div>
           </div>
@@ -311,6 +336,56 @@ export default function DownloadApkModal({
 
         {/* Modal Body */}
         <div className="p-5 sm:p-6 space-y-4 overflow-y-auto no-scrollbar">
+          {/* Build Channel Tabs: Test Build vs Release Build */}
+          <div className="flex items-center p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 w-full">
+            <button
+              type="button"
+              onClick={() => {
+                setBuildChannel('test');
+                if (testVersions[0]?.version) setSelectedVersion(testVersions[0].version);
+              }}
+              className={`flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                buildChannel === 'test'
+                  ? 'bg-white dark:bg-slate-900 text-brand-600 dark:text-brand-400 shadow-xs'
+                  : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Test Build</span>
+              {testVersions.length > 0 && (
+                <span className="px-1.5 py-0.5 rounded-md text-[11px] font-mono bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                  {testVersions[0].version}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setBuildChannel('release');
+                if (releaseVersions[0]?.version) setSelectedVersion(releaseVersions[0].version);
+              }}
+              className={`flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                buildChannel === 'release'
+                  ? 'bg-white dark:bg-slate-900 text-emerald-600 dark:text-emerald-400 shadow-xs'
+                  : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+              }`}
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>Release Build</span>
+              {releaseVersions.length > 0 && (
+                <span className="px-1.5 py-0.5 rounded-md text-[11px] font-mono bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                  {releaseVersions[0].version}
+                </span>
+              )}
+            </button>
+          </div>
+
+          {buildChannel === 'release' && releaseVersions.length === 0 && !loading && (
+            <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-800 dark:text-amber-200 flex items-center gap-2.5">
+              <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0" />
+              <span>No official Release Build APK has been published yet. Publish a release from the Releases page first.</span>
+            </div>
+          )}
           {/* Environment & Network Target Bar (Admin / Dev Mode) */}
           {isAdmin && !isProduction && (
             <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-800 space-y-2.5">
@@ -511,16 +586,16 @@ export default function DownloadApkModal({
           {/* Admin Diagnostics: Release Specs & Version Switcher */}
           {isAdmin && (
             <div className="space-y-2">
-              {/* Version Selector (if multiple builds detected) */}
-              {allVersions.length > 1 && (
+              {/* Version Selector */}
+              {allVersions.length >= 1 && (
                 <div className="flex items-center justify-between p-3 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-800">
                   <div className="space-y-0.5">
                     <span className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
                       <Layers className="w-3.5 h-3.5 text-brand-500" />
-                      <span>Target APK Release Version</span>
+                      <span>{buildChannel === 'release' ? 'Release Build Version' : 'Test Build Version'}</span>
                     </span>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Select published SuperApp build version from artifact repository.
+                      Choose which {buildChannel === 'release' ? 'release' : 'test'} build version to download and install.
                     </p>
                   </div>
                   <div>
@@ -531,7 +606,7 @@ export default function DownloadApkModal({
                     >
                       {allVersions.map((v) => (
                         <option key={v.version} value={v.version}>
-                          {v.version} — {v.size} ({v.buildMode === 'release' ? 'Release' : 'Debug'})
+                          {v.version}{v.size ? ` — ${v.size}` : ''} ({buildChannel === 'release' ? 'Release Build' : v.buildMode === 'release' ? 'AOT Test Build' : 'Debug Test Build'})
                         </option>
                       ))}
                     </Select>
@@ -546,7 +621,7 @@ export default function DownloadApkModal({
                   <div className="space-y-0.5 text-slate-800 dark:text-slate-200">
                     <div className="flex items-center gap-2">
                       <span className="font-bold text-emerald-800 dark:text-emerald-300">
-                        Size-Optimized Release Build{activeSize ? ` (${activeSize})` : ''}
+                        Size-Optimized AOT Test Build{activeSize ? ` (${activeSize})` : ''}
                       </span>
                       <span className="px-1.5 py-0.2 rounded text-xs font-mono font-bold bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
                         ARM64 AOT

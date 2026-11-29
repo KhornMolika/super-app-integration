@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { miniappsApi } from '@/api';
 import { PackagePublishPanel } from '@/components/miniapp-detail/PackagePublishPanel';
 import { AppLogoAvatar } from '@/components/ui/AppLogoAvatar';
+import { LoadingScreen } from '@/components/ui/LoadingScreen';
 import { useAuth } from '@/lib/auth';
 import {
   ArrowLeft,
@@ -51,10 +52,10 @@ function MiniAppPipelinePageContent() {
 
   if (loading) {
     return (
-      <div className="min-h-[70vh] flex flex-col items-center justify-center gap-3">
-        <div className="w-8 h-8 rounded-full border-2 border-brand-500 border-t-transparent animate-spin" />
-        <p className="text-sm text-slate-500">Loading CI/CD artifact & build pipeline telemetry...</p>
-      </div>
+      <LoadingScreen
+        title="Loading Build Pipeline..."
+        subtitle="Fetching CI/CD artifact and build telemetry"
+      />
     );
   }
 

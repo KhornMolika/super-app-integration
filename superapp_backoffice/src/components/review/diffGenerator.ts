@@ -208,11 +208,26 @@ export function generateReviewDiffFiles(
     });
   };
 
+  const baseVer =
+    diffData.baseVersion?.version ||
+    miniApp?.currentReleaseVersion ||
+    miniApp?.version ||
+    '1.0.0';
+  const targetVer =
+    diffData.targetVersion?.version ||
+    miniApp?.pendingRevision?.version ||
+    miniApp?.pendingRevision?.integrationConfig?.packageVersion ||
+    (typeof miniApp?.pendingRevision?.integrationConfig?.versionConstraint === 'string'
+      ? miniApp.pendingRevision.integrationConfig.versionConstraint.replace(/^[\^~>=<]+/, '').trim()
+      : undefined) ||
+    miniApp?.version ||
+    baseVer;
+
   // 1. Root Manifest (miniapp.manifest.json)
   const baseManifest = {
     appId: diffData.appId || miniApp?.appId || 'unknown.miniapp',
     name: d.metadata?.name?.base || diffData.appName || miniApp?.name,
-    version: diffData.baseVersion?.version || '1.0.0',
+    version: baseVer,
     integrationMethod: d.integration?.method?.base || miniApp?.integrationMethod || 'WEBVIEW',
     description: d.metadata?.shortDescription?.base || miniApp?.shortDescription || '',
     homeWidget: d.metadata?.homeWidget?.base || (miniApp?.homeWidget ? miniApp.homeWidget : null),
@@ -222,7 +237,7 @@ export function generateReviewDiffFiles(
   const targetManifest = {
     appId: diffData.appId || miniApp?.appId || 'unknown.miniapp',
     name: d.metadata?.name?.target || diffData.appName || miniApp?.name,
-    version: diffData.targetVersion?.version || 'v1.1.0-draft',
+    version: targetVer,
     integrationMethod: d.integration?.method?.target || miniApp?.integrationMethod || 'WEBVIEW',
     description: d.metadata?.shortDescription?.target || miniApp?.shortDescription || '',
     homeWidget: d.metadata?.homeWidget?.target || (miniApp?.homeWidget ? miniApp.homeWidget : null),
@@ -243,51 +258,33 @@ export function generateReviewDiffFiles(
     const pkgName =
       d.integration?.flutterPackageName?.target ||
       miniApp?.integrationConfigFlutter?.packageName ||
+      miniApp?.integrationConfig?.packageName ||
       miniApp?.packageName ||
+      miniApp?.appId ||
       'mini_app_package';
-    const baseConstraint = d.integration?.flutterVersionConstraint?.base || '^1.0.0';
-    const targetConstraint = d.integration?.flutterVersionConstraint?.target || '^1.1.0';
+    const baseConstraint = d.integration?.flutterVersionConstraint?.base || `^${baseVer}`;
+    const targetConstraint = d.integration?.flutterVersionConstraint?.target || `^${targetVer}`;
 
     const basePubspec = [
       `name: ${pkgName}`,
-      `description: ${d.metadata?.shortDescription?.base || miniApp?.shortDescription || 'SuperApp MiniApp Module'}`,
-      `version: ${diffData.baseVersion?.version || '1.0.0'}`,
-      `publish_to: "https://nexus.fintechcenterfsa.com/repository/superapp-pub-hosted/"`,
-      ``,
-      `environment:`,
-      `  sdk: ">=3.2.0 <4.0.0"`,
-      `  flutter: ">=3.19.0"`,
+      `description: ${d.metadata?.shortDescription?.base || miniApp?.shortDescription || ''}`,
+      `version: ${baseVer}`,
       ``,
       `dependencies:`,
       `  flutter:`,
       `    sdk: flutter`,
-      `  superapp_sdk: ${baseConstraint}`,
-      `  http: ^1.2.0`,
-      ``,
-      `flutter:`,
-      `  uses-material-design: true`,
+      `  ${pkgName}: ${baseConstraint}`,
     ].join('\n');
 
     const targetPubspec = [
       `name: ${pkgName}`,
-      `description: ${d.metadata?.shortDescription?.target || miniApp?.shortDescription || 'SuperApp MiniApp Module'}`,
-      `version: ${diffData.targetVersion?.version || '1.1.0'}`,
-      `publish_to: "https://nexus.fintechcenterfsa.com/repository/superapp-pub-hosted/"`,
-      ``,
-      `environment:`,
-      `  sdk: ">=3.2.0 <4.0.0"`,
-      `  flutter: ">=3.19.0"`,
+      `description: ${d.metadata?.shortDescription?.target || miniApp?.shortDescription || ''}`,
+      `version: ${targetVer}`,
       ``,
       `dependencies:`,
       `  flutter:`,
       `    sdk: flutter`,
-      `  superapp_sdk: ${targetConstraint}`,
-      `  http: ^1.2.0`,
-      ...(d.permissions?.added?.some((p: any) => p.type === 'BIOMETRIC_AUTH') ? [`  local_auth: ^2.1.8`] : []),
-      ...(d.permissions?.added?.some((p: any) => p.type === 'CAMERA') ? [`  camera: ^0.10.5`] : []),
-      ``,
-      `flutter:`,
-      `  uses-material-design: true`,
+      `  ${pkgName}: ${targetConstraint}`,
     ].join('\n');
 
     addFile('pubspec', 'pubspec.yaml', 'pubspec.yaml', 'yaml', basePubspec, targetPubspec);
@@ -360,86 +357,72 @@ export function generateReviewDiffFiles(
     );
   }
 
-  // 5. Permissions manifest (config/permissions.json)
-  const basePerms = [
-    ...(d.permissions?.unchanged || []),
-    ...(d.permissions?.removed || []),
-    ...(d.permissions?.modified?.map((m: any) => ({ type: m.type, purpose: m.oldPurpose })) || []),
-  ].map((p: any) => ({
+  // 5. Capabilities manifest (config/capabilities.json)
+
+  const hasAnyPermDiff =
+    (d.permissions?.unchanged?.length || 0) +
+    (d.permissions?.added?.length || 0) +
+    (d.permissions?.removed?.length || 0) +
+    (d.permissions?.modified?.length || 0) > 0;
+  const fallbackCaps =
+    !hasAnyPermDiff && Array.isArray(miniApp?.capabilities || miniApp?.permissions)
+      ? (miniApp.capabilities || miniApp.permissions).map((c: any) => ({
+          type: c.type || c.capabilityKey || String(c),
+          purpose: c.purpose,
+          riskLevel: c.riskLevel,
+        }))
+      : [];
+
+  const basePerms = (
+    hasAnyPermDiff
+      ? [
+          ...(d.permissions?.unchanged || []),
+          ...(d.permissions?.removed || []),
+          ...(d.permissions?.modified?.map((m: any) => ({ type: m.type, purpose: m.oldPurpose })) || []),
+        ]
+      : fallbackCaps
+  ).map((p: any) => ({
     type: p.type,
     purpose: p.purpose || 'MiniApp capability access',
     riskLevel: p.riskLevel || 'LOW',
   }));
 
-  const targetPerms = [
-    ...(d.permissions?.unchanged || []),
-    ...(d.permissions?.added || []),
-    ...(d.permissions?.modified?.map((m: any) => ({ type: m.type, purpose: m.newPurpose })) || []),
-  ].map((p: any) => ({
+  const targetPerms = (
+    hasAnyPermDiff
+      ? [
+          ...(d.permissions?.unchanged || []),
+          ...(d.permissions?.added || []),
+          ...(d.permissions?.modified?.map((m: any) => ({ type: m.type, purpose: m.newPurpose })) || []),
+        ]
+      : fallbackCaps
+  ).map((p: any) => ({
     type: p.type,
     purpose: p.purpose || 'MiniApp capability access',
     riskLevel: p.riskLevel || (p.type?.includes('AUTH') || p.type?.includes('CAMERA') ? 'HIGH' : 'LOW'),
   }));
 
   addFile(
-    'permissions',
-    'permissions.json',
-    'config/permissions.json',
+    'capabilities',
+    'capabilities.json',
+    'config/capabilities.json',
     'json',
     JSON.stringify({ capabilities: basePerms }, null, 2),
     JSON.stringify({ capabilities: targetPerms }, null, 2),
   );
 
-  // 6. Network Security & Endpoints (for flutter / SDK)
-  if (isFlutter) {
-    const baseAllowed = [
-      ...(d.integration?.allowedDomains?.unchanged || []),
-      ...(d.integration?.allowedDomains?.removed || []),
-    ];
-    const targetAllowed = [
-      ...(d.integration?.allowedDomains?.unchanged || []),
-      ...(d.integration?.allowedDomains?.added || []),
-    ];
-
-    const baseNetwork = {
-      productionUrl: d.integration?.productionUrl?.base || miniApp?.integrationConfig?.productionUrl || 'https://api.fintechcenterfsa.com',
-      stagingUrl: d.integration?.stagingUrl?.base || miniApp?.integrationConfig?.stagingUrl || 'https://staging.fintechcenterfsa.com',
-      allowedDomains: baseAllowed.length > 0 ? baseAllowed : ['api.fintechcenterfsa.com'],
-      enforceHttps: true,
-      domainVerified: Boolean(d.security?.domainVerification?.base),
-    };
-
-    const targetNetwork = {
-      productionUrl: d.integration?.productionUrl?.target || d.integration?.productionUrl?.base || miniApp?.integrationConfig?.productionUrl || 'https://api.fintechcenterfsa.com',
-      stagingUrl: d.integration?.stagingUrl?.target || d.integration?.stagingUrl?.base || miniApp?.integrationConfig?.stagingUrl || 'https://staging.fintechcenterfsa.com',
-      allowedDomains: targetAllowed.length > 0 ? targetAllowed : ['api.fintechcenterfsa.com'],
-      enforceHttps: true,
-      domainVerified: Boolean(d.security?.domainVerification?.target),
-    };
-
-    addFile(
-      'network',
-      'network-security.json',
-      'config/network-security.json',
-      'json',
-      JSON.stringify(baseNetwork, null, 2),
-      JSON.stringify(targetNetwork, null, 2),
-    );
-  }
-
   // 7. Legal & Metadata (config/legal-metadata.json)
   const baseLegal = {
-    privacyPolicyUrl: d.metadata?.privacyPolicyUrl?.base || miniApp?.privacyPolicyUrl || 'https://fintechcenterfsa.com/privacy',
-    termsUrl: d.metadata?.termsUrl?.base || miniApp?.termsUrl || 'https://fintechcenterfsa.com/terms',
-    supportEmail: d.metadata?.supportEmail?.base || miniApp?.supportEmail || 'support@fintechcenterfsa.com',
+    privacyPolicyUrl: d.metadata?.privacyPolicyUrl?.base || miniApp?.privacyPolicyUrl || null,
+    termsUrl: d.metadata?.termsUrl?.base || miniApp?.termsUrl || null,
+    supportEmail: d.metadata?.supportEmail?.base || miniApp?.supportEmail || null,
     teamName: d.metadata?.teamName?.base || miniApp?.teamName || '',
     homeWidget: d.metadata?.homeWidget?.base || (miniApp?.homeWidget ? miniApp.homeWidget : null),
   };
 
   const targetLegal = {
-    privacyPolicyUrl: d.metadata?.privacyPolicyUrl?.target || d.metadata?.privacyPolicyUrl?.base || miniApp?.privacyPolicyUrl || 'https://fintechcenterfsa.com/privacy',
-    termsUrl: d.metadata?.termsUrl?.target || d.metadata?.termsUrl?.base || miniApp?.termsUrl || 'https://fintechcenterfsa.com/terms',
-    supportEmail: d.metadata?.supportEmail?.target || d.metadata?.supportEmail?.base || miniApp?.supportEmail || 'support@fintechcenterfsa.com',
+    privacyPolicyUrl: d.metadata?.privacyPolicyUrl?.target || d.metadata?.privacyPolicyUrl?.base || miniApp?.privacyPolicyUrl || null,
+    termsUrl: d.metadata?.termsUrl?.target || d.metadata?.termsUrl?.base || miniApp?.termsUrl || null,
+    supportEmail: d.metadata?.supportEmail?.target || d.metadata?.supportEmail?.base || miniApp?.supportEmail || null,
     teamName: d.metadata?.teamName?.target || d.metadata?.teamName?.base || miniApp?.teamName || '',
     homeWidget: d.metadata?.homeWidget?.target || (miniApp?.homeWidget ? miniApp.homeWidget : null),
   };

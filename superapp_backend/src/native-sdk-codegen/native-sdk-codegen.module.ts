@@ -1,5 +1,5 @@
 import { MiniAppRunsModule } from '../miniapps/miniapp-runs.module';
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
@@ -15,11 +15,11 @@ import { BuildMiniAppsService } from './build-miniapps.service';
   imports: [
     ConfigModule,
     TypeOrmModule.forFeature([MiniApp]),
-    IntegrationsModule,
+    forwardRef(() => IntegrationsModule),
     MiniAppRunsModule,
   ],
   controllers: [NativeSdkManifestController],
   providers: [NativeSdkCodegenService, GitlabMrService, BuildGitCredentialsService, BuildMiniAppsService],
-  exports: [NativeSdkCodegenService, GitlabMrService],
+  exports: [NativeSdkCodegenService, GitlabMrService, BuildMiniAppsService],
 })
 export class NativeSdkCodegenModule {}

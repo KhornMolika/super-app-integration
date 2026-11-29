@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as crypto from 'crypto';
+import { isPlaceholderCallbackToken } from '../../common/utils/callback-token.util';
 
 /**
  * Protects Jenkins callback endpoints with a shared secret sent in the
@@ -50,9 +51,10 @@ export class CallbackTokenGuard implements CanActivate {
     // A placeholder from the example env files is public: in production it would
     // let anyone post scan and build results (and the /pub gateway refuses it, so
     // builds fail at `flutter pub get`). Refuse it here too, with a clear log.
-    if (process.env.NODE_ENV === 'production' && expected.startsWith('CHANGE_ME')) {
+    const isPlaceholder = isPlaceholderCallbackToken(expected);
+    if (process.env.NODE_ENV === 'production' && isPlaceholder) {
       this.logger.error(
-        'RELEASE_CALLBACK_TOKEN is still the CHANGE_ME placeholder: refusing Jenkins callbacks in production. ' +
+        'RELEASE_CALLBACK_TOKEN is still a placeholder: refusing Jenkins callbacks in production. ' +
           'Set a random value (openssl rand -hex 32) in the backend secret and restart the backend.',
       );
       throw new UnauthorizedException('Callback token is not configured');
@@ -70,11 +72,6 @@ export class CallbackTokenGuard implements CanActivate {
       rawBody ||
       rawQuery;
     const provided = typeof raw === 'string' ? raw.trim() : '';
-
-    const isPlaceholder =
-      expected === 'CHANGE_ME_JENKINS_CALLBACK_TOKEN' ||
-      expected === 'dev-jenkins-callback-token' ||
-      expected.startsWith('CHANGE_ME');
 
     if (!provided) {
       if (isPlaceholder && process.env.NODE_ENV !== 'production') {

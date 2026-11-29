@@ -20,6 +20,7 @@ export interface CleanDropdownProps {
   align?: 'left' | 'right';
   className?: string;
   buttonClassName?: string;
+  valueClassName?: string;
   dropdownWidth?: string;
 }
 
@@ -32,6 +33,7 @@ export function CleanDropdown({
   align = 'left',
   className = '',
   buttonClassName = '',
+  valueClassName = 'text-slate-800 dark:text-slate-100',
   dropdownWidth = 'w-64',
 }: CleanDropdownProps) {
   const [isOpen, setIsOpen] = useState(false);
@@ -126,7 +128,7 @@ export function CleanDropdown({
           </span>
         )}
         <span className="text-slate-500 dark:text-slate-400 font-medium shrink-0">{label}</span>
-        <span className="font-bold truncate max-w-[130px] text-slate-800 dark:text-slate-100">
+        <span className={`font-bold truncate max-w-[130px] ${valueClassName}`}>
           {selectedOption ? selectedOption.label : 'Select'}
         </span>
 

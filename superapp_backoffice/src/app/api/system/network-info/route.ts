@@ -121,9 +121,82 @@ export async function GET(request: NextRequest) {
     lastModified: string;
     downloadUrl: string;
   }> = [];
+  let availableReleaseVersions: Array<{
+    version: string;
+    size: string;
+    buildMode: 'release' | 'debug';
+    lastModified: string;
+    downloadUrl: string;
+  }> = [];
+
+  const fetchRepoVersions = async (
+    nexusBase: string,
+    repo: 'apk-test-builds' | 'apk-releases',
+    type: 'test' | 'release',
+    headers: Record<string, string>,
+  ) => {
+    const ctrl = new AbortController();
+    const timeoutId = setTimeout(() => ctrl.abort(), 2500);
+    try {
+      const res = await fetch(
+        `${nexusBase}/service/rest/v1/search/assets?repository=${repo}`,
+        { headers, signal: ctrl.signal, cache: 'no-store' },
+      );
+      if (!res.ok) return null;
+      const nexusData = await res.json();
+      const assets = (nexusData.items || []).filter((item: any) =>
+        item.path?.endsWith('.apk'),
+      );
+      const versionMap = new Map<string, any>();
+      for (const asset of assets) {
+        const match = (asset.path || '').match(
+          /(?:\/|^)superapp\/(v?\d+\.\d+\.\d+|latest)\/([^/]+\.apk)$/i,
+        );
+        if (!match) continue;
+        const ver = match[1].startsWith('v') ? match[1] : `v${match[1]}`;
+        const apkName = match[2];
+        const mode: 'release' | 'debug' = apkName.includes('debug') ? 'debug' : 'release';
+        const sizeBytes = asset.fileSize || 0;
+        const sizeMb = (sizeBytes / (1024 * 1024)).toFixed(2) + ' MB';
+        const isRel = mode === 'release' || sizeBytes < 50 * 1024 * 1024;
+        const isArm64 = apkName.includes('arm64-v8a');
+        const existing = versionMap.get(ver);
+        if (!existing || isArm64 || (!existing.isArm64 && isRel)) {
+          const standardizedName =
+            type === 'release'
+              ? `superapp-release-${ver}.apk`
+              : `superapp-test-${ver}-arm64-v8a.apk`;
+          versionMap.set(ver, {
+            version: ver,
+            filename: standardizedName,
+            size: sizeMb,
+            sizeBytes,
+            isArm64,
+            buildMode: isRel ? 'release' : 'debug',
+            lastModified: asset.lastModified || asset.blobUpdated,
+          });
+        }
+      }
+      const verList = Array.from(versionMap.values()).filter((v) => v.version !== 'latest');
+      verList.sort((a, b) => {
+        const vA = a.version.replace(/^v/, '').split('.').map(Number);
+        const vB = b.version.replace(/^v/, '').split('.').map(Number);
+        for (let i = 0; i < 3; i++) {
+          if ((vB[i] || 0) !== (vA[i] || 0)) return (vB[i] || 0) - (vA[i] || 0);
+        }
+        return new Date(b.lastModified).getTime() - new Date(a.lastModified).getTime();
+      });
+      return verList;
+    } catch (_) {
+      return null;
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  };
 
   // 1. Query Sonatype Nexus directly for live, accurate APK releases
   const nexusCandidates = [
+    process.env.NEXUS_INTERNAL_URL,
     process.env.NEXUS_BASE_URL,
     process.env.NEXUS_URL,
     process.env.INTERNAL_NEXUS_URL,
@@ -135,100 +208,51 @@ export async function GET(request: NextRequest) {
     .map((u) => (u as string).replace(/\/+$/, ''));
 
   const adminUser = process.env.NEXUS_ADMIN_USER || 'admin';
-  const adminPass = process.env.NEXUS_ADMIN_PASSWORD || '';
+  const adminPass = process.env.NEXUS_ADMIN_PASSWORD || process.env.NEXUS_PASSWORD || '';
   const b64 = adminPass ? Buffer.from(`${adminUser}:${adminPass}`).toString('base64') : '';
 
   for (const nexusBase of nexusCandidates) {
-    if (apkExists) break;
-    try {
-      const nexusController = new AbortController();
-      const timeoutId = setTimeout(() => nexusController.abort(), 2000);
-      const headers: Record<string, string> = { cache: 'no-store' };
-      if (b64) {
-        headers['Authorization'] = `Basic ${b64}`;
-      }
-      const nexusRes = await fetch(
-        `${nexusBase}/service/rest/v1/search/assets?repository=apk-test-builds`,
-        {
-          headers,
-          signal: nexusController.signal,
-          cache: 'no-store',
-        },
-      );
-      clearTimeout(timeoutId);
+    if (apkExists && availableReleaseVersions.length > 0) break;
+    const headers: Record<string, string> = { cache: 'no-store' };
+    if (b64) headers['Authorization'] = `Basic ${b64}`;
 
-      if (nexusRes.ok) {
-        const nexusData = await nexusRes.json();
-        const assets = (nexusData.items || []).filter((item: any) =>
-          item.path?.endsWith('.apk'),
-        );
+    const [testList, releaseList] = await Promise.all([
+      !apkExists ? fetchRepoVersions(nexusBase, 'apk-test-builds', 'test', headers) : Promise.resolve(null),
+      availableReleaseVersions.length === 0
+        ? fetchRepoVersions(nexusBase, 'apk-releases', 'release', headers)
+        : Promise.resolve(null),
+    ]);
 
-        const versionMap = new Map<string, any>();
-        for (const asset of assets) {
-          // Match e.g. /superapp/v0.2.0/superapp-test-v0.2.0.apk or /superapp/1.2.5/app-release.apk
-          const match = (asset.path || '').match(/(?:\/|^)superapp\/(v?\d+\.\d+\.\d+|latest)\/([^/]+\.apk)$/i);
-          if (match) {
-            const ver = match[1].startsWith('v') ? match[1] : `v${match[1]}`;
-            const apkName = match[2];
-            const mode: 'release' | 'debug' = apkName.includes('debug') ? 'debug' : 'release';
-            const sizeBytes = asset.fileSize || 0;
-            const sizeMb = (sizeBytes / (1024 * 1024)).toFixed(2) + ' MB';
-            const isRel = mode === 'release' || sizeBytes < 50 * 1024 * 1024;
+    if (testList && testList.length > 0) {
+      const top = testList[0];
+      apkExists = true;
+      apkVersion = top.version;
+      apkFilename = top.filename;
+      apkSizeMb = top.size;
+      isRelease = top.buildMode === 'release';
+      lastModified = top.lastModified;
+      availableVersions = testList.map((v) => ({
+        version: v.version,
+        size: v.size,
+        buildMode: v.buildMode,
+        lastModified: v.lastModified,
+        downloadUrl: `/api/download-apk?version=${v.version}&type=test&appName=superapp`,
+      }));
+    }
 
-            const isArm64 = apkName.includes('arm64-v8a');
-            const existing = versionMap.get(ver);
-            if (!existing || isArm64 || (!existing.isArm64 && isRel)) {
-              const standardizedName = `superapp-test-${ver}-arm64-v8a.apk`;
-              versionMap.set(ver, {
-                version: ver,
-                filename: standardizedName,
-                size: sizeMb,
-                sizeBytes,
-                isArm64,
-                buildMode: isRel ? 'release' : 'debug',
-                lastModified: asset.lastModified || asset.blobUpdated,
-              });
-            }
-          }
-        }
-
-        // Sort versions semver descending, placing real versions above 'latest'
-        const verList = Array.from(versionMap.values()).filter((v) => v.version !== 'latest');
-        verList.sort((a, b) => {
-          const vA = a.version.replace(/^v/, '').split('.').map(Number);
-          const vB = b.version.replace(/^v/, '').split('.').map(Number);
-          for (let i = 0; i < 3; i++) {
-            if ((vB[i] || 0) !== (vA[i] || 0)) {
-              return (vB[i] || 0) - (vA[i] || 0);
-            }
-          }
-          return new Date(b.lastModified).getTime() - new Date(a.lastModified).getTime();
-        });
-
-        if (verList.length > 0) {
-          const top = verList[0];
-          apkExists = true;
-          apkVersion = top.version;
-          apkFilename = top.filename;
-          apkSizeMb = top.size;
-          isRelease = top.buildMode === 'release';
-          lastModified = top.lastModified;
-          availableVersions = verList.map((v) => ({
-            version: v.version,
-            size: v.size,
-            buildMode: v.buildMode,
-            lastModified: v.lastModified,
-            downloadUrl: `/api/download-apk?version=${v.version}&type=test&appName=superapp`,
-          }));
-        }
-      }
-    } catch (_) {
-      // Nexus candidate unreachable, try next candidate
+    if (releaseList && releaseList.length > 0) {
+      availableReleaseVersions = releaseList.map((v) => ({
+        version: v.version,
+        size: v.size,
+        buildMode: v.buildMode,
+        lastModified: v.lastModified,
+        downloadUrl: `/api/download-apk?version=${v.version}&type=release&appName=superapp`,
+      }));
     }
   }
 
-  // 1b. Fallback: Query Backend ecosystem status for latest host shell test version
-  if (!apkExists) {
+  // 1b. Fallback: Query Backend ecosystem status for latest host shell test & release versions
+  if (!apkExists || availableReleaseVersions.length === 0) {
     const backendCandidates = [
       process.env.BACKEND_INTERNAL_URL,
       process.env.BACKEND_BASE_URL,
@@ -241,7 +265,7 @@ export async function GET(request: NextRequest) {
       .map((u) => (u as string).replace(/\/+$/, '').replace(/\/api$/, ''));
 
     for (const backendBase of backendCandidates) {
-      if (apkExists) break;
+      if (apkExists && availableReleaseVersions.length > 0) break;
       try {
         const ctrl = new AbortController();
         const tId = setTimeout(() => ctrl.abort(), 1500);
@@ -253,7 +277,7 @@ export async function GET(request: NextRequest) {
         if (res.ok) {
           const data = await res.json();
           const testVer = data?.superAppTestVersion || data?.superAppVersion;
-          if (testVer && testVer !== 'v0.0.1') {
+          if (!apkExists && testVer && testVer !== 'v0.0.1') {
             const normVer = testVer.startsWith('v') ? testVer : `v${testVer}`;
             apkExists = true;
             apkVersion = normVer;
@@ -266,6 +290,19 @@ export async function GET(request: NextRequest) {
                 buildMode: 'release',
                 lastModified: new Date().toISOString(),
                 downloadUrl: `/api/download-apk?version=${normVer}&type=test&appName=superapp`,
+              },
+            ];
+          }
+          const relVer = data?.superAppVersion;
+          if (availableReleaseVersions.length === 0 && relVer && relVer !== 'v0.0.1') {
+            const normRel = relVer.startsWith('v') ? relVer : `v${relVer}`;
+            availableReleaseVersions = [
+              {
+                version: normRel,
+                size: '',
+                buildMode: 'release',
+                lastModified: new Date().toISOString(),
+                downloadUrl: `/api/download-apk?version=${normRel}&type=release&appName=superapp`,
               },
             ];
           }
@@ -324,6 +361,13 @@ export async function GET(request: NextRequest) {
           apkSizeMb = latest.sizeMb;
           isRelease = latest.isRelease;
           lastModified = latest.mtime.toISOString();
+          availableVersions = apkDetails.map((d) => ({
+            version: d.version || 'v0.2.3',
+            size: d.sizeMb,
+            buildMode: d.isRelease ? ('release' as const) : ('debug' as const),
+            lastModified: d.mtime.toISOString(),
+            downloadUrl: `/api/download-apk?version=${d.version || 'v0.2.3'}&type=test&appName=superapp`,
+          }));
         }
       }
     } catch (_) {}
@@ -379,8 +423,10 @@ export async function GET(request: NextRequest) {
       directUrl: `${effectiveBase}/${apkFilename}`,
       apiDownloadUrl: `${effectiveBase}/api/download-apk?version=${apkVersion}&type=${isRelease ? 'release' : 'test'}`,
       availableVersions,
+      availableReleaseVersions,
     },
     availableVersions,
+    availableReleaseVersions,
     backend: {
       port: backendPort,
       baseUrl: isHttps ? 'https://app.fintechcenterfsa.com/api' : `http://${primaryIp}:${backendPort}`,

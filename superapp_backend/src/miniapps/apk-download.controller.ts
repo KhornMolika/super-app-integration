@@ -38,10 +38,13 @@ export class ApkDownloadController {
     versionQuery: string | undefined,
     res: Response,
   ) {
-    const isRelease = typeQuery === 'release';
+    const isRelease = typeQuery?.trim().toLowerCase() === 'release';
     const repoName = isRelease ? 'apk-releases' : 'apk-test-builds';
     const rawVer = (versionQuery || 'v0.2.5').trim();
-    const normVer = rawVer.startsWith('v') ? rawVer : `v${rawVer}`;
+    const unprefixedVer = rawVer.replace(/^v(?=\d)/i, '');
+    const normVer = rawVer.startsWith('v') || rawVer.startsWith('V')
+      ? `v${unprefixedVer}`
+      : `v${unprefixedVer}`;
     const standardizedFilename = isRelease
       ? `superapp-release-${normVer}.apk`
       : `superapp-test-${normVer}-arm64-v8a.apk`;
@@ -64,17 +67,25 @@ export class ApkDownloadController {
       ? Buffer.from(`${nexusUser}:${nexusPass}`).toString('base64')
       : '';
 
-    const primaryFilename = isRelease ? 'app-release.apk' : 'app-debug.apk';
-    const altFilename = 'app-debug.apk';
+    const versionDirs = Array.from(new Set([normVer, unprefixedVer].filter(Boolean)));
+    const candidateUrls = isRelease
+      ? Array.from(
+          new Set(
+            versionDirs.flatMap((verDir) => [
+              `${nexusBase}/repository/${repoName}/superapp/${verDir}/${standardizedFilename}`,
+              `${nexusBase}/repository/${repoName}/superapp/${verDir}/superapp-release-${normVer}-arm64-v8a.apk`,
+              `${nexusBase}/repository/${repoName}/superapp/${verDir}/app-release.apk`,
+            ]),
+          ),
+        )
+      : [
+          `${nexusBase}/repository/${repoName}/superapp/${normVer}/${standardizedFilename}`,
+          `${nexusBase}/repository/${repoName}/superapp/${normVer}/superapp-test-${normVer}.apk`,
+          `${nexusBase}/repository/${repoName}/superapp/${normVer}/app-debug.apk`,
+          `${nexusBase}/repository/${repoName}/superapp/latest/app-debug.apk`,
+        ];
 
-    const candidateUrls = [
-      `${nexusBase}/repository/${repoName}/superapp/${normVer}/${standardizedFilename}`,
-      `${nexusBase}/repository/${repoName}/superapp/${normVer}/${isRelease ? `superapp-release-${normVer}-arm64-v8a.apk` : `superapp-test-${normVer}.apk`}`,
-      `${nexusBase}/repository/${repoName}/superapp/${normVer}/${primaryFilename}`,
-      `${nexusBase}/repository/${repoName}/superapp/${normVer}/${altFilename}`,
-      `${nexusBase}/repository/${repoName}/superapp/latest/${primaryFilename}`,
-      `${nexusBase}/repository/${repoName}/superapp/latest/${altFilename}`,
-    ];
+    let upstreamFailure: { status?: number; message: string } | null = null;
 
     for (const url of candidateUrls) {
       try {
@@ -112,38 +123,62 @@ export class ApkDownloadController {
             return res.send(Buffer.from(buf));
           }
         }
+
+        if (upstreamRes.status >= 500) {
+          upstreamFailure = {
+            status: upstreamRes.status,
+            message: `Nexus returned HTTP ${upstreamRes.status}`,
+          };
+        }
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
+        upstreamFailure = { message: msg };
         this.logger.debug(`Could not stream from ${url}: ${msg}`);
       }
     }
 
-    // Local disk fallback
-    const localFallbackPath = path.resolve(
-      process.cwd(),
-      '../superapp_backoffice/public/superapp-test.apk',
-    );
-    if (fs.existsSync(localFallbackPath)) {
-      const stats = fs.statSync(localFallbackPath);
-      const buf = fs.readFileSync(localFallbackPath);
-      res.setHeader('Content-Type', 'application/vnd.android.package-archive');
-      res.setHeader(
-        'Content-Disposition',
-        `attachment; filename="${standardizedFilename}"`,
+    // Local disk fallback (test builds only — never serve superapp-test.apk for type=release)
+    if (!isRelease) {
+      const localFallbackPath = path.resolve(
+        process.cwd(),
+        '../superapp_backoffice/public/superapp-test.apk',
       );
-      res.setHeader('Content-Length', stats.size);
-      return res.send(buf);
+      if (fs.existsSync(localFallbackPath)) {
+        const stats = fs.statSync(localFallbackPath);
+        const buf = fs.readFileSync(localFallbackPath);
+        res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+        res.setHeader(
+          'Content-Disposition',
+          `attachment; filename="${standardizedFilename}"`,
+        );
+        res.setHeader('Content-Length', stats.size);
+        return res.send(buf);
+      }
+    }
+
+    if (upstreamFailure) {
+      this.logger.error(
+        `Upstream Nexus error while fetching ${isRelease ? 'release' : 'test'} APK "${standardizedFilename}" (${normVer}): ${upstreamFailure.message}`,
+      );
+      res.setHeader('Content-Type', 'application/json');
+      return res.status(502).json({
+        statusCode: 502,
+        error: 'Bad Gateway',
+        message: `Failed to retrieve ${isRelease ? 'release' : 'test'} APK "${standardizedFilename}" (${normVer}) from Nexus: ${upstreamFailure.message}`,
+      });
     }
 
     // Real artifact check: If not found on Nexus or disk, return 404
     this.logger.warn(
-      `APK artifact "${standardizedFilename}" (version ${normVer}) not found on Nexus or local storage.`,
+      `APK artifact "${standardizedFilename}" (version ${normVer}, repo ${repoName}) not found on Nexus or local storage.`,
     );
     res.setHeader('Content-Type', 'application/json');
     return res.status(404).json({
       statusCode: 404,
       error: 'Not Found',
-      message: `APK binary "${standardizedFilename}" not found on repository storage. Please verify CI/CD build completion.`,
+      message: isRelease
+        ? `Release APK binary "${standardizedFilename}" (version ${normVer}) was not found in Nexus repository "${repoName}". Verify the release build completed and uploaded the APK.`
+        : `APK binary "${standardizedFilename}" not found on repository storage. Please verify CI/CD build completion.`,
     });
   }
 }

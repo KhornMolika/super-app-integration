@@ -349,5 +349,27 @@ describe('TelegramService & Helper Modules', () => {
       expect(info).toHaveProperty('botUsername');
       expect(info).toHaveProperty('hasDefaultChat');
     });
+
+    it('never fetches or attaches test APKs when miniAppSet is release', async () => {
+      const sendMessageSpy = jest
+        .spyOn(service, 'sendMessage')
+        .mockResolvedValue(true as any);
+      const sendApkSpy = jest
+        .spyOn(service, 'sendApkDocument')
+        .mockResolvedValue(true);
+      (service as any).defaultChatId = '-100999';
+
+      await service.notifyNotificationCreated(
+        'SuperApp Release Ready (v1.0.0)',
+        'Official release ready',
+        'TEST_BUILD_READY',
+        'superapp',
+        [],
+        { version: 'v1.0.0', releaseVersion: 'v1.0.0', miniAppSet: 'release' },
+      );
+
+      expect(sendMessageSpy).toHaveBeenCalled();
+      expect(sendApkSpy).not.toHaveBeenCalled();
+    });
   });
 });
