@@ -23,6 +23,7 @@ import {
   OrganizationStatusFilter,
   OrganizationFormData,
 } from '@/components/organizations';
+import { useLiveRefresh } from '@/lib/realtime';
 
 function OrganizationsContent() {
   const router = useRouter();
@@ -68,7 +69,7 @@ function OrganizationsContent() {
     isLoaded: false,
   });
 
-  const fetchGlobalCounts = useCallback(async () => {
+  const fetchGlobalCounts = useCallback(async (quiet?: boolean) => {
     try {
       const res = await organizationsApi.getStats();
       const stats = unwrapItem(res);
@@ -95,6 +96,7 @@ function OrganizationsContent() {
       } catch (_) {}
     }
   }, []);
+  useLiveRefresh(['organization', 'user', 'miniapp'], () => fetchGlobalCounts(true));
 
   // Modal states
   const [isCreateEditModalOpen, setIsCreateEditModalOpen] = useState(false);
@@ -200,10 +202,10 @@ function OrganizationsContent() {
   }, []);
 
   // 1. Fetch organizations from database via Server-Driven Query API
-  const fetchOrganizations = useCallback(async () => {
+  const fetchOrganizations = useCallback(async (quiet?: boolean) => {
     if (!isSuperOrAdmin) return;
     try {
-      setLoading(true);
+      if (quiet !== true) setLoading(true);
       const queryParams: Record<string, any> = {
         page: currentPage,
         limit: pageSize,
@@ -239,6 +241,7 @@ function OrganizationsContent() {
       setLoading(false);
     }
   }, [isSuperOrAdmin, currentPage, pageSize, debouncedSearch, statusFilter]);
+  useLiveRefresh(['organization', 'user', 'miniapp'], () => fetchOrganizations(true));
 
   // Load global KPI stats once on mount
   useEffect(() => {

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth';
 import { Card, CardHeader } from '@/components/ui/card';
+import { Button } from '@/components/ui/inputs';
 import IntegrationForm from '@/components/forms/IntegrationForm';
 import CapabilitiesForm from '@/components/forms/CapabilitiesForm';
 import { TargetAudienceSelector } from '@/components/forms/TargetAudienceSelector';
@@ -40,6 +41,7 @@ function UpdateEnvironmentContent() {
     isEditable,
     isEditingUnlocked,
     setIsEditingUnlocked,
+    hasRemoteChanges,
     customPermission,
     setCustomPermission,
     modalState,
@@ -103,6 +105,22 @@ function UpdateEnvironmentContent() {
     window.addEventListener('beforeunload', handler);
     return () => window.removeEventListener('beforeunload', handler);
   }, [dirty]);
+
+  // Someone else changed this app while it was open here
+  const reloadFromServer = async () => {
+    if (dirty) {
+      const ok = await confirm({
+        title: 'Load the latest version?',
+        message: `Your ${changes.length} unsaved change${changes.length === 1 ? '' : 's'} will be replaced by what is saved now.`,
+        confirmText: 'Load latest',
+        cancelText: 'Keep my changes',
+        confirmVariant: 'warning',
+      });
+      if (!ok) return;
+    }
+    setBaseline(null);
+    await fetchApp(false, true);
+  };
 
   const leave = async () => {
     if (dirty) {
@@ -200,6 +218,18 @@ function UpdateEnvironmentContent() {
               : stillScanning || !actions?.edit
                 ? 'This mini app is being scanned or reviewed right now. You can change it again once the review has a result.'
                 : 'You can view this mini app but not change it.'}
+        </div>
+      )}
+
+      {hasRemoteChanges && (
+        <div
+          role="status"
+          className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 px-5 py-3.5 text-sm text-slate-700 dark:text-slate-300"
+        >
+          <span>This mini app was changed somewhere else since you opened it.</span>
+          <Button variant="secondary" size="sm" onClick={reloadFromServer}>
+            Load latest
+          </Button>
         </div>
       )}
 

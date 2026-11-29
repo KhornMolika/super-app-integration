@@ -1,12 +1,13 @@
 "use client";
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import Link from 'next/link';
 import { Search } from 'lucide-react';
 import { superAppApi, miniappsApi, MiniApp } from '@/api';
 import { SuperAppReleaseCompareModal } from '@/components/releases/SuperAppReleaseCompareModal';
 import { SuperAppRebuildPanel } from '@/components/releases/SuperAppRebuildPanel';
 import { useAuth } from '@/lib/auth';
+import { forMiniApp, useLiveEvent, useLiveRefresh } from '@/lib/realtime';
 import {
   isReleaseQueueEligible,
   resolveMiniAppPackageName,
@@ -111,7 +112,8 @@ export default function ReleasesPage() {
       .catch(() => {});
   };
 
-  useEffect(() => {
+  // Release status and the queue of apps; refreshed live when apps or releases change
+  const loadReleaseData = useCallback(() => {
     superAppApi.getEcosystemStatus()
       .then(data => setEcosystemStatus(data))
       .catch(() => {});
@@ -124,39 +126,54 @@ export default function ReleasesPage() {
         setIsLoading(false);
       })
       .catch(() => setIsLoading(false));
-
-    fetchNextVersion();
   }, []);
 
   useEffect(() => {
-    if (releaseBuildStatus !== 'BUILDING') return;
-    const trackedId = gate2Result?.verifiedApps?.[0]?.id;
+    loadReleaseData();
+    fetchNextVersion();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useLiveRefresh(['release', 'miniapp', 'version'], loadReleaseData);
+
+  // The release build, followed live through the tracked app's build updates
+  const trackedId: string | undefined = gate2Result?.verifiedApps?.[0]?.id;
+  const followBuild = releaseBuildStatus === 'BUILDING' && Boolean(trackedId);
+  const checkReleaseBuild = useCallback(async () => {
     if (!trackedId) return;
-
-    const timer = setInterval(async () => {
-      try {
-        const app = await miniappsApi.getById(trackedId);
-        if (app?.buildStages) {
-          setReleaseBuildStages(app.buildStages);
-        }
-        const bStatus = String(app?.buildStatus || '').toUpperCase();
-        const publishDone =
-          String(app?.buildStages?.publish?.status || '').toUpperCase() === 'COMPLETED';
-        if (bStatus === 'COMPLETED' || publishDone) {
-          setReleaseBuildStatus('COMPLETED');
-          superAppApi.getEcosystemStatus().then(setEcosystemStatus).catch(() => {});
-          fetchNextVersion();
-        } else if (bStatus === 'FAILED') {
-          setReleaseBuildStatus('FAILED');
-          setReleaseBuildError((app as any)?.buildError || 'Release build failed in Jenkins.');
-        }
-      } catch {
-        // Ignore transient poll errors while Jenkins is building
+    try {
+      const app = await miniappsApi.getById(trackedId);
+      if (app?.buildStages) {
+        setReleaseBuildStages(app.buildStages);
       }
-    }, 4000);
-
-    return () => clearInterval(timer);
-  }, [releaseBuildStatus, gate2Result]);
+      const bStatus = String(app?.buildStatus || '').toUpperCase();
+      const publishDone =
+        String(app?.buildStages?.publish?.status || '').toUpperCase() === 'COMPLETED';
+      if (bStatus === 'COMPLETED' || publishDone) {
+        setReleaseBuildStatus('COMPLETED');
+        superAppApi.getEcosystemStatus().then(setEcosystemStatus).catch(() => {});
+        fetchNextVersion();
+      } else if (bStatus === 'FAILED') {
+        setReleaseBuildStatus('FAILED');
+        setReleaseBuildError((app as any)?.buildError || 'Release build failed in Jenkins.');
+      }
+    } catch {
+      // Ignore transient poll errors while Jenkins is building
+    }
+  }, [trackedId]);
+  useLiveRefresh(forMiniApp([trackedId], ['build', 'miniapp']), checkReleaseBuild, {
+    enabled: followBuild,
+    debounceMs: 250,
+  });
+  const onTrackedBuild = useCallback(
+    (data: any) => {
+      if (data && trackedId && (data.miniAppId === trackedId || data.appId === trackedId)) {
+        void checkReleaseBuild();
+      }
+    },
+    [trackedId, checkReleaseBuild],
+  );
+  useLiveEvent('miniapp.build_stage_updated', onTrackedBuild, followBuild);
+  useLiveEvent('miniapp.build_completed', onTrackedBuild, followBuild);
 
   const handleRunGate2 = async () => {
     setIsAssembling(true);

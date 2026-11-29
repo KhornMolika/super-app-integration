@@ -7,6 +7,7 @@ import { authApi, AccessTokenItem } from '@/api/auth.api';
 import { toast } from '@/components/ui/Toast';
 import { useConfirm } from '@/components/ui/ConfirmationProvider';
 import { copyText } from '@/lib/clipboard';
+import { useLiveRefresh } from '@/lib/realtime';
 
 export function AccessTokensCard() {
   const confirm = useConfirm();
@@ -27,9 +28,9 @@ export function AccessTokensCard() {
   const [expirationDays, setExpirationDays] = useState('7');
   const [scopes, setScopes] = useState<string[]>(['sdk:read', 'packages:read']);
 
-  const fetchTokens = async () => {
+  const fetchTokens = async (quiet?: boolean) => {
     try {
-      setLoading(true);
+      if (quiet !== true) setLoading(true);
       const res = await authApi.getAccessTokens();
       if (res && res.tokens) {
         setTokens(res.tokens);
@@ -44,6 +45,7 @@ export function AccessTokensCard() {
   useEffect(() => {
     fetchTokens();
   }, []);
+  useLiveRefresh(['token'], () => fetchTokens(true));
 
   const handleCreateToken = async (e: React.FormEvent) => {
     e.preventDefault();

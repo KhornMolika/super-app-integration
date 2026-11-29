@@ -12,6 +12,7 @@ import { DotBadge } from '@/components/ui/Icons';
 import { useAuth } from '@/lib/auth';
 import { copyText } from '@/lib/clipboard';
 import { CleanDropdown, CleanDropdownOption } from '@/components/ui/CleanDropdown';
+import { forMiniApp, useLiveRefresh } from '@/lib/realtime';
 
 export interface VersionRecord {
   id?: string;
@@ -238,9 +239,9 @@ export default function VersionHistoryTab({
     }
   };
 
-  const fetchVersions = useCallback(async () => {
+  const fetchVersions = useCallback(async (quiet?: boolean) => {
     if (!miniAppId) return;
-    setLoading(true);
+    if (quiet !== true) setLoading(true);
     try {
       const result = await miniappsApi.getVersions(miniAppId);
       setData(result as any);
@@ -250,6 +251,7 @@ export default function VersionHistoryTab({
       setLoading(false);
     }
   }, [miniAppId]);
+  useLiveRefresh(forMiniApp([miniAppId], ['version', 'miniapp']), () => fetchVersions(true));
 
   useEffect(() => {
     fetchVersions();

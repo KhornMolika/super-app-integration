@@ -113,7 +113,7 @@ describe('NotificationGateway', () => {
       data: { id: 'n-1', userId: 'user-123' },
     });
 
-    expect(toMock).toHaveBeenCalledWith('user:user-123');
+    expect(toMock).toHaveBeenCalledWith(['user:user-123']);
     expect(emitMock).toHaveBeenCalledWith('notification.created', {
       type: 'notification.created',
       data: { id: 'n-1', userId: 'user-123' },

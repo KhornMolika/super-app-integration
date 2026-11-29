@@ -23,6 +23,7 @@ import {
   calculateUserCounts,
 } from '../utils/analytics.utils';
 import { versionStageOf } from '@/components/miniapp-detail/MiniAppStatusBadges';
+import { MINIAPP_TOPICS, useLiveRefresh } from '@/lib/realtime';
 
 export function useDashboardData() {
   const { can, role, user } = useAuth();
@@ -50,7 +51,7 @@ export function useDashboardData() {
   const [isBackendDown, setIsBackendDown] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
 
-  const fetchMetrics = useCallback(async () => {
+  const fetchMetrics = useCallback(async (quiet?: boolean) => {
     try {
       let isDown = false;
 
@@ -164,6 +165,7 @@ export function useDashboardData() {
       setIsLoading(false);
     }
   }, [can]);
+  useLiveRefresh([...MINIAPP_TOPICS, 'user', 'organization', 'capability', 'release', 'setting'], () => fetchMetrics(true), { debounceMs: 1500 });
 
   useEffect(() => {
     fetchMetrics();

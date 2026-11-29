@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ExternalLink } from 'lucide-react';
 import { miniappsApi } from '@/api';
+import { forMiniApp, useLiveRefresh } from '@/lib/realtime';
 
 interface MiniAppActivity {
   id: string;
@@ -21,8 +22,9 @@ export default function ActivityTab({ miniAppId }: ActivityTabProps) {
   const [activities, setActivities] = useState<MiniAppActivity[]>([]);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    async function fetchActivities() {
+  const fetchActivities = useCallback(async () => {
+    if (!miniAppId) return;
+    {
       try {
         const res: any = await miniappsApi.getActivities(miniAppId);
         const list = Array.isArray(res)
@@ -40,10 +42,12 @@ export default function ActivityTab({ miniAppId }: ActivityTabProps) {
         setLoading(false);
       }
     }
-    if (miniAppId) {
-      fetchActivities();
-    }
   }, [miniAppId]);
+
+  useEffect(() => {
+    fetchActivities();
+  }, [fetchActivities]);
+  useLiveRefresh(forMiniApp([miniAppId], ['activity', 'miniapp', 'version', 'build', 'scan']), fetchActivities);
 
   if (loading) {
     return (

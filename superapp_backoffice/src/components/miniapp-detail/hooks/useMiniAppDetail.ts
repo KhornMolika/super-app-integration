@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
-import { io } from 'socket.io-client';
+import { forMiniApp, useLiveEvent, useLiveRefresh } from '@/lib/realtime';
 import { miniappsApi, superAppApi, unwrapItem } from '@/api';
 import { toast } from '@/components/ui/Toast';
 import { validateUrlFormat } from '@/components/ui/ValidatedUrlInput';
@@ -172,6 +172,7 @@ export function useMiniAppDetail(id: string, can: (permission: string) => boolea
       const data = unwrapItem(raw);
       if (data && data.id) {
         setFetchError(null);
+        setHasRemoteChanges(false);
         const activeOrRev = data.pendingRevision ? { ...data, ...data.pendingRevision } : data;
         setFormData({
           ...data,
@@ -262,192 +263,278 @@ export function useMiniAppDetail(id: string, can: (permission: string) => boolea
     fetchApp();
   }, [fetchApp]);
 
-  // Polling for automated builds
-  useEffect(() => {
-    const isBuilding =
-      (formData.status === 'BUILDING' && formData.buildStatus !== 'FAILED') ||
-      (buildModalState.isOpen && buildModalState.status === 'building');
-    if (!isBuilding) return;
+  // Builds: refreshed whenever the backend reports a change to this app's builds
+  const isBuilding =
+    (formData.status === 'BUILDING' && formData.buildStatus !== 'FAILED') ||
+    (buildModalState.isOpen && buildModalState.status === 'building');
+  const refreshBuild = useCallback(async () => {
+    if (isSubmitting) return;
 
-    const pollInterval = setInterval(async () => {
-      if (isSubmitting) return;
+    try {
+      const updated = await miniappsApi.getById(id);
+      if (updated) {
+        setFormData((prev: any) => ({
+          ...prev,
+          ...updated,
+          status: updated.status || prev.status,
+          buildStages: updated.buildStages || prev.buildStages,
+          buildStatus: updated.buildStatus || prev.buildStatus,
+          buildError: updated.buildError || prev.buildError,
+          activeTestVersion: updated.activeTestVersion || prev.activeTestVersion,
+        }));
 
-      try {
-        const updated = await miniappsApi.getById(id);
-        if (updated) {
-          setFormData((prev: any) => ({
-            ...prev,
-            ...updated,
-            status: updated.status || prev.status,
-            buildStages: updated.buildStages || prev.buildStages,
-            buildStatus: updated.buildStatus || prev.buildStatus,
-            buildError: updated.buildError || prev.buildError,
-            activeTestVersion: updated.activeTestVersion || prev.activeTestVersion,
-          }));
+        setBuildModalState((prev) => {
+          if (!prev.isOpen) return prev;
 
-          setBuildModalState((prev) => {
-            if (!prev.isOpen) return prev;
+          const hasFailedStage =
+            updated.buildStages &&
+            Object.values(updated.buildStages).some(
+              (s: any) => s?.status === 'FAILED',
+            );
+          const isFailed =
+            updated.status === 'BUILD_FAILED' ||
+            updated.buildStatus === 'FAILED' ||
+            Boolean(updated.buildError) ||
+            hasFailedStage;
 
-            const hasFailedStage =
-              updated.buildStages &&
-              Object.values(updated.buildStages).some(
-                (s: any) => s?.status === 'FAILED',
-              );
-            const isFailed =
-              updated.status === 'BUILD_FAILED' ||
-              updated.buildStatus === 'FAILED' ||
-              Boolean(updated.buildError) ||
-              hasFailedStage;
-
-            // Priority 1: If failed, immediately stop spinner and transition to error state
-            if (isFailed) {
-              return {
-                ...prev,
-                status: 'error',
-                stages: updated.buildStages || prev.stages,
-                errorMessage:
-                  updated.buildError ||
-                  prev.errorMessage ||
-                  (Object.values(updated.buildStages || {}).find(
-                    (s: any) => s?.status === 'FAILED',
-                  ) as any)?.details ||
-                  'The SuperApp Fastlane build pipeline encountered an error. Check Jenkins console for details.',
-                releaseVersion: updated.activeTestVersion || prev.releaseVersion,
-              };
-            }
-
-            // Priority 2: If actively building, keep spinner running (even if app.status is TESTING during a rebuild)
-            const hasRunningStage =
-              updated.buildStages &&
-              Object.values(updated.buildStages).some(
-                (s: any) => s?.status === 'RUNNING',
-              );
-            const isCurrentlyBuilding =
-              updated.status === 'BUILDING' ||
-              updated.buildStatus === 'BUILDING' ||
-              updated.buildStatus === 'QUEUED' ||
-              updated.buildStatus === 'RUNNING' ||
-              Boolean(hasRunningStage);
-
-            if (isCurrentlyBuilding) {
-              return {
-                ...prev,
-                status: 'building',
-                stages: updated.buildStages || prev.stages,
-                releaseVersion: updated.activeTestVersion || prev.releaseVersion,
-              };
-            }
-
-            // Priority 3: If completed, transition to success
-            const isSuccess =
-              updated.buildStatus === 'COMPLETED' ||
-              updated.buildStatus === 'SUCCESS' ||
-              (updated.status === 'TESTING' && updated.buildStatus !== 'BUILDING');
-            if (isSuccess) {
-              return {
-                ...prev,
-                status: 'success',
-                stages: updated.buildStages || prev.stages,
-                releaseVersion: updated.activeTestVersion || prev.releaseVersion,
-              };
-            }
-
+          // Priority 1: If failed, immediately stop spinner and transition to error state
+          if (isFailed) {
             return {
               ...prev,
+              status: 'error',
+              stages: updated.buildStages || prev.stages,
+              errorMessage:
+                updated.buildError ||
+                prev.errorMessage ||
+                (Object.values(updated.buildStages || {}).find(
+                  (s: any) => s?.status === 'FAILED',
+                ) as any)?.details ||
+                'The SuperApp Fastlane build pipeline encountered an error. Check Jenkins console for details.',
+              releaseVersion: updated.activeTestVersion || prev.releaseVersion,
+            };
+          }
+
+          // Priority 2: If actively building, keep spinner running (even if app.status is TESTING during a rebuild)
+          const hasRunningStage =
+            updated.buildStages &&
+            Object.values(updated.buildStages).some(
+              (s: any) => s?.status === 'RUNNING',
+            );
+          const isCurrentlyBuilding =
+            updated.status === 'BUILDING' ||
+            updated.buildStatus === 'BUILDING' ||
+            updated.buildStatus === 'QUEUED' ||
+            updated.buildStatus === 'RUNNING' ||
+            Boolean(hasRunningStage);
+
+          if (isCurrentlyBuilding) {
+            return {
+              ...prev,
+              status: 'building',
               stages: updated.buildStages || prev.stages,
               releaseVersion: updated.activeTestVersion || prev.releaseVersion,
             };
-          });
-        }
-      } catch (_) {}
-    }, 20000); // 20s watchdog fallback; real-time updates arrive instantly via WebSocket
+          }
 
-    return () => clearInterval(pollInterval);
-  }, [formData.status, formData.buildStatus, buildModalState.isOpen, buildModalState.status, isSubmitting, id]);
-
-  // Real-time WebSocket listener for immediate build and stage failure/completion updates
-  useEffect(() => {
-    if (!id) return;
-    const socketUrl =
-      process.env.NEXT_PUBLIC_SOCKET_URL ||
-      process.env.NEXT_PUBLIC_API_URL ||
-      (typeof window !== 'undefined'
-        ? `${window.location.protocol}//${window.location.hostname}:3000`
-        : 'http://localhost:3000');
-
-    const socket = io(socketUrl, {
-      transports: ['websocket', 'polling'],
-      reconnectionAttempts: 5,
-    });
-
-    socket.on('miniapp.build_stage_updated', (data: any) => {
-      if (data && (data.miniAppId === id || data.appId === id)) {
-        if (data.stage) {
-          const isStageFailed = data.stage.status === 'FAILED';
-          setBuildModalState((prev) => {
-            const currentStages = {
-              ...(prev.stages || {}),
-              [data.stage.id]: data.stage,
-            };
+          // Priority 3: If completed, transition to success
+          const isSuccess =
+            updated.buildStatus === 'COMPLETED' ||
+            updated.buildStatus === 'SUCCESS' ||
+            (updated.status === 'TESTING' && updated.buildStatus !== 'BUILDING');
+          if (isSuccess) {
             return {
               ...prev,
-              status: isStageFailed ? 'error' : prev.status,
-              stages: currentStages,
-              errorMessage: isStageFailed
-                ? data.stage.details || 'Build stage failed in Jenkins'
-                : prev.errorMessage,
+              status: 'success',
+              stages: updated.buildStages || prev.stages,
+              releaseVersion: updated.activeTestVersion || prev.releaseVersion,
             };
-          });
+          }
 
-          setFormData((prev: any) => {
-            const currentStages = {
-              ...(prev.buildStages || {}),
-              [data.stage.id]: data.stage,
-            };
-            return {
-              ...prev,
-              buildStages: currentStages,
-              buildStatus: isStageFailed ? 'FAILED' : prev.buildStatus,
-              buildError: isStageFailed
-                ? data.stage.details || prev.buildError
-                : prev.buildError,
-            };
-          });
-        }
+          return {
+            ...prev,
+            stages: updated.buildStages || prev.stages,
+            releaseVersion: updated.activeTestVersion || prev.releaseVersion,
+          };
+        });
       }
-    });
+    } catch (_) {}
+  }, [isSubmitting, id]);
+  useLiveRefresh(forMiniApp([id, formData.id], ['build', 'miniapp']), refreshBuild, {
+    enabled: isBuilding,
+    debounceMs: 250,
+  });
 
-    socket.on('miniapp.build_completed', (data: any) => {
-      if (data && (data.miniAppId === id || data.appId === id)) {
-        const isFailed = data.status === 'FAILED' || Boolean(data.error);
-        const errorMsg =
-          data.error ||
-          data.errorMessage ||
-          (isFailed ? 'SuperApp compilation failed.' : undefined);
+  // Detailed build pushes for this app, applied as they arrive
+  const isThisApp = useCallback(
+    (data: any) =>
+      Boolean(data) &&
+      [data.miniAppId, data.appId].some((v) => Boolean(v) && (v === id || v === formData.id)),
+    [id, formData.id],
+  );
+  const onBuildStage = useCallback(
+    (data: any) => {
+      if (!isThisApp(data)) return;
+      if (data.stage) {
+        const isStageFailed = data.stage.status === 'FAILED';
+        setBuildModalState((prev) => {
+          const currentStages = {
+            ...(prev.stages || {}),
+            [data.stage.id]: data.stage,
+          };
+          return {
+            ...prev,
+            status: isStageFailed ? 'error' : prev.status,
+            stages: currentStages,
+            errorMessage: isStageFailed
+              ? data.stage.details || 'Build stage failed in Jenkins'
+              : prev.errorMessage,
+          };
+        });
 
-        setBuildModalState((prev) => ({
-          ...prev,
-          status: isFailed ? 'error' : 'success',
-          errorMessage: errorMsg,
-          releaseVersion: data.releaseVersion || prev.releaseVersion,
-        }));
+        setFormData((prev: any) => {
+          const currentStages = {
+            ...(prev.buildStages || {}),
+            [data.stage.id]: data.stage,
+          };
+          return {
+            ...prev,
+            buildStages: currentStages,
+            buildStatus: isStageFailed ? 'FAILED' : prev.buildStatus,
+            buildError: isStageFailed
+              ? data.stage.details || prev.buildError
+              : prev.buildError,
+          };
+        });
+      }
+    },
+    [isThisApp],
+  );
+  const onBuildCompleted = useCallback(
+    (data: any) => {
+      if (!isThisApp(data)) return;
+      const isFailed = data.status === 'FAILED' || Boolean(data.error);
+      const errorMsg =
+        data.error ||
+        data.errorMessage ||
+        (isFailed ? 'SuperApp compilation failed.' : undefined);
 
+      setBuildModalState((prev) => ({
+        ...prev,
+        status: isFailed ? 'error' : 'success',
+        errorMessage: errorMsg,
+        releaseVersion: data.releaseVersion || prev.releaseVersion,
+      }));
+
+      setFormData((prev: any) => ({
+        ...prev,
+        status: isFailed ? prev.status : 'TESTING',
+        buildStatus: isFailed ? 'FAILED' : 'SUCCESS',
+        buildError: isFailed ? errorMsg : null,
+        activeTestVersion: data.releaseVersion || prev.activeTestVersion,
+      }));
+
+      fetchApp(false);
+    },
+    [isThisApp, fetchApp],
+  );
+  useLiveEvent('miniapp.build_stage_updated', onBuildStage, Boolean(id));
+  useLiveEvent('miniapp.build_completed', onBuildCompleted, Boolean(id));
+
+  // Anything else that changes this app (review decisions, issues, versions,
+  // team, another admin's edit). Never over a form being edited: the page is
+  // told instead, and the user chooses when to reload.
+  const [hasRemoteChanges, setHasRemoteChanges] = useState(false);
+  const refreshQuietly = useCallback(() => fetchApp(false, true), [fetchApp]);
+  useLiveRefresh(forMiniApp([id, formData.id]), refreshQuietly, {
+    enabled: Boolean(id) && !isEditingUnlocked && !isSubmitting,
+  });
+  const flagRemoteChange = useCallback(() => setHasRemoteChanges(true), []);
+  useLiveRefresh(forMiniApp([id, formData.id], ['miniapp', 'version']), flagRemoteChange, {
+    enabled: Boolean(id) && isEditingUnlocked && !isSubmitting,
+  });
+
+  // After a save that starts a scan: re-read the app whenever the backend
+  // reports progress on it, until the scan settles (5 minute limit)
+  const [awaitingValidation, setAwaitingValidation] = useState(false);
+  const checkValidation = useCallback(async () => {
+    try {
+      const appData = await miniappsApi.getById(id);
+      if (appData) {
         setFormData((prev: any) => ({
-          ...prev,
-          status: isFailed ? prev.status : 'TESTING',
-          buildStatus: isFailed ? 'FAILED' : 'SUCCESS',
-          buildError: isFailed ? errorMsg : null,
-          activeTestVersion: data.releaseVersion || prev.activeTestVersion,
+          ...appData,
+          permissions: Array.isArray(appData.permissions) ? appData.permissions : prev.permissions,
+          integrationConfigWebView: appData.integrationMethod === IntegrationMethod.WEBVIEW ? appData.integrationConfig : prev.integrationConfigWebView,
+          integrationConfigFlutter: appData.integrationMethod === IntegrationMethod.FLUTTER_PACKAGE ? appData.integrationConfig : prev.integrationConfigFlutter,
+          integrationConfigDeepLink: appData.integrationMethod === IntegrationMethod.DEEP_LINK ? appData.integrationConfig : prev.integrationConfigDeepLink,
+          integrationConfigNativeSdk: appData.integrationMethod === IntegrationMethod.NATIVE_SDK ? appData.integrationConfig : prev.integrationConfigNativeSdk,
         }));
 
-        fetchApp(false);
-      }
-    });
+        if (appData.validationStages || appData.securityChecks) {
+          setModalState((prev) => ({
+            ...prev,
+            stages: appData.validationStages ?? prev.stages,
+            securityChecks: appData.securityChecks ?? prev.securityChecks,
+          }));
+        }
 
-    return () => {
-      socket.disconnect();
-    };
+        const statusUpper = (appData.status || '').toUpperCase();
+        const valStatusUpper = (appData.validationStatus || '').toUpperCase();
+        if (statusUpper === 'PROCESSING' || valStatusUpper === 'RUNNING') {
+          return;
+        }
+
+        const hasValidationErrors =
+          valStatusUpper === 'FAILED' ||
+          (appData.validationErrors && Object.keys(appData.validationErrors).length > 0) ||
+          (Array.isArray(appData.issues) && appData.issues.length > 0);
+
+        setAwaitingValidation(false);
+        setModalState((prev) => ({
+          ...prev,
+          isOpen: prev.isOpen,
+          status: statusUpper === 'REJECTED' || hasValidationErrors ? 'error' : 'success',
+          message:
+            statusUpper === 'REJECTED' || hasValidationErrors
+              ? 'Security audit identified blocking issues. Please review and resolve the flagged violations.'
+              : undefined,
+          errors: appData.validationErrors,
+          stages: appData.validationStages ?? prev.stages,
+          securityChecks: appData.securityChecks ?? prev.securityChecks,
+        }));
+        setIsSubmitting(false);
+        setIsEditingUnlocked(false);
+        fetchApp();
+      }
+    } catch (_) { }
   }, [id, fetchApp]);
+  useLiveRefresh(forMiniApp([id, formData.id], ['miniapp', 'scan', 'issue']), checkValidation, {
+    enabled: awaitingValidation,
+    debounceMs: 250,
+  });
+  const onScanStage = useCallback(
+    (data: any) => {
+      if (isThisApp(data)) void checkValidation();
+    },
+    [isThisApp, checkValidation],
+  );
+  useLiveEvent('miniapp.stage_updated', onScanStage, awaitingValidation);
+  useEffect(() => {
+    if (!awaitingValidation) return;
+    void checkValidation();
+    const limit = setTimeout(() => {
+      setAwaitingValidation(false);
+      setModalState((prev) => ({
+        ...prev,
+        isOpen: prev.isOpen,
+        status: 'error',
+        message: 'Validation timed out.',
+      }));
+      setIsSubmitting(false);
+      setIsEditingUnlocked(false);
+      fetchApp();
+    }, 300000);
+    return () => clearTimeout(limit);
+  }, [awaitingValidation, checkValidation, fetchApp]);
 
   // Form field change handlers
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
@@ -866,72 +953,8 @@ export function useMiniAppDetail(id: string, can: (permission: string) => boolea
           return;
         }
 
-        let attempts = 0;
-        const pollTimer = setInterval(async () => {
-          attempts++;
-          try {
-            const appData = await miniappsApi.getById(id);
-            if (appData) {
-              setFormData((prev: any) => ({
-                ...appData,
-                permissions: Array.isArray(appData.permissions) ? appData.permissions : prev.permissions,
-                integrationConfigWebView: appData.integrationMethod === IntegrationMethod.WEBVIEW ? appData.integrationConfig : prev.integrationConfigWebView,
-                integrationConfigFlutter: appData.integrationMethod === IntegrationMethod.FLUTTER_PACKAGE ? appData.integrationConfig : prev.integrationConfigFlutter,
-                integrationConfigDeepLink: appData.integrationMethod === IntegrationMethod.DEEP_LINK ? appData.integrationConfig : prev.integrationConfigDeepLink,
-                integrationConfigNativeSdk: appData.integrationMethod === IntegrationMethod.NATIVE_SDK ? appData.integrationConfig : prev.integrationConfigNativeSdk,
-              }));
-
-              if (appData.validationStages || appData.securityChecks) {
-                setModalState((prev) => ({
-                  ...prev,
-                  stages: appData.validationStages ?? prev.stages,
-                  securityChecks: appData.securityChecks ?? prev.securityChecks,
-                }));
-              }
-
-              const statusUpper = (appData.status || '').toUpperCase();
-              const valStatusUpper = (appData.validationStatus || '').toUpperCase();
-              if (statusUpper === 'PROCESSING' || valStatusUpper === 'RUNNING') {
-                return;
-              }
-
-              const hasValidationErrors =
-                valStatusUpper === 'FAILED' ||
-                (appData.validationErrors && Object.keys(appData.validationErrors).length > 0) ||
-                (Array.isArray(appData.issues) && appData.issues.length > 0);
-
-              clearInterval(pollTimer);
-              setModalState((prev) => ({
-                ...prev,
-                isOpen: prev.isOpen,
-                status: statusUpper === 'REJECTED' || hasValidationErrors ? 'error' : 'success',
-                message:
-                  statusUpper === 'REJECTED' || hasValidationErrors
-                    ? 'Security audit identified blocking issues. Please review and resolve the flagged violations.'
-                    : undefined,
-                errors: appData.validationErrors,
-                stages: appData.validationStages ?? prev.stages,
-                securityChecks: appData.securityChecks ?? prev.securityChecks,
-              }));
-              setIsSubmitting(false);
-              setIsEditingUnlocked(false);
-              fetchApp();
-            }
-          } catch (_) { }
-
-          if (attempts >= 300) {
-            clearInterval(pollTimer);
-            setModalState((prev) => ({
-              ...prev,
-              isOpen: prev.isOpen,
-              status: 'error',
-              message: 'Validation timed out.',
-            }));
-            setIsSubmitting(false);
-            setIsEditingUnlocked(false);
-            fetchApp();
-          }
-        }, 1000);
+        // Followed live until the scan settles (see checkValidation)
+        setAwaitingValidation(true);
       }
     } catch (error: any) {
       let errorsObj: Record<string, string> | undefined = undefined;
@@ -1038,6 +1061,7 @@ export function useMiniAppDetail(id: string, can: (permission: string) => boolea
     isEditable,
     isEditingUnlocked,
     setIsEditingUnlocked,
+    hasRemoteChanges,
     latestTestVersion,
     showPreview,
     setShowPreview,

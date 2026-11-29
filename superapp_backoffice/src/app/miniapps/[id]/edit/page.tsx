@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { forMiniApp, useLiveRefresh } from '@/lib/realtime';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth';
@@ -96,6 +97,33 @@ export default function EditMiniAppInfoPage() {
   useEffect(() => {
     if (id) load();
   }, [id, load]);
+
+  // Someone else saved this app: take their values for the fields not being
+  // edited here, keep what is being typed
+  const latest = useRef({ initial, form });
+  useEffect(() => {
+    latest.current = { initial, form };
+  }, [initial, form]);
+  const refresh = useCallback(async () => {
+    try {
+      const data = unwrapItem<any>(await miniappsApi.getById(id));
+      if (!data) return;
+      const values = infoOf(data);
+      const { initial: was, form: now } = latest.current;
+      const merged = { ...values };
+      for (const k of Object.keys(values) as InfoField[]) {
+        if (now[k].trim() !== was[k].trim()) merged[k] = now[k];
+      }
+      setApp(data);
+      setInitial(values);
+      setForm(merged);
+    } catch {
+      // Keep what is on screen; the next change tries again
+    }
+  }, [id]);
+  useLiveRefresh(forMiniApp([id, app?.id], ['miniapp', 'legal']), refresh, {
+    enabled: Boolean(id) && !saving,
+  });
 
   const changed = useMemo(
     () => (Object.keys(form) as InfoField[]).filter((k) => form[k].trim() !== initial[k].trim()),

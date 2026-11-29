@@ -23,6 +23,7 @@ import { BannersModule } from './banners/banners.module';
 
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
+import { RealtimeModule } from './realtime/realtime.module';
 
 @Module({
   imports: [
@@ -55,6 +56,7 @@ import { AppService } from './app.service';
     AuthModule,
     AccessControlModule,
     NotificationsModule,
+    RealtimeModule,
     CapabilitiesModule,
     CapabilityProposalsModule,
     SuperAppModule,

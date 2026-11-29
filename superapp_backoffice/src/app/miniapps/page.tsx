@@ -39,6 +39,7 @@ import ActionMenu from '@/components/ui/ActionMenu';
 import { PaginationProps } from '@/components/ui/Pagination';
 import { DataTable, DataTableColumn, SortDirection } from '@/components/ui/DataTable';
 import { getAvatarColor } from '@/components/forms/team/team.utils';
+import { MINIAPP_TOPICS, useLiveRefresh } from '@/lib/realtime';
 
 /**
  * MiniApp catalog. Search, filters, sorting and paging all run on the API and
@@ -357,8 +358,8 @@ function MiniAppsContent() {
       .catch(() => setOrgOptions([]));
   }, [isPlatformAdmin]);
 
-  const fetchApps = useCallback(async () => {
-    setIsLoading(true);
+  const fetchApps = useCallback(async (quiet?: boolean) => {
+    if (quiet !== true) setIsLoading(true);
     setFetchError(null);
     try {
       const params: Record<string, any> = {
@@ -385,6 +386,7 @@ function MiniAppsContent() {
       setIsLoading(false);
     }
   }, [state, scope]);
+  useLiveRefresh([...MINIAPP_TOPICS, 'organization'], () => fetchApps(true));
 
   useEffect(() => {
     fetchApps();
@@ -865,7 +867,7 @@ function MiniAppsContent() {
           <p className="text-xs text-slate-500 mt-1">{fetchError}</p>
           <button
             type="button"
-            onClick={fetchApps}
+            onClick={() => fetchApps()}
             className="mt-4 h-9 px-4 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold cursor-pointer"
           >
             Retry

@@ -21,6 +21,7 @@ import {
   permissionsApi,
 } from '@/api/permissions.api';
 import { Button } from '@/components/ui/inputs';
+import { useLiveRefresh } from '@/lib/realtime';
 
 const STATE_STYLE: Record<ProgressState, { ring: string; text: string; line: string }> = {
   done: {
@@ -146,8 +147,8 @@ export function ProposalProgress({ proposalId, refreshKey }: { proposalId: strin
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (quiet?: boolean) => {
+    if (quiet !== true) setLoading(true);
     setError(null);
     try {
       setProgress(await permissionsApi.getProposalProgress(proposalId));
@@ -161,6 +162,7 @@ export function ProposalProgress({ proposalId, refreshKey }: { proposalId: strin
   useEffect(() => {
     void load();
   }, [load, refreshKey]);
+  useLiveRefresh(['proposal', 'capability', 'release'], () => load(true));
 
   return (
     <section aria-label="Progress" className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 space-y-2.5">

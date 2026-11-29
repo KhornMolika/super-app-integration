@@ -13,6 +13,7 @@ import {
   CheckIcon,
 } from '@/components/ui/Icons';
 import { healthApi, BackendHealthResponse } from '@/api/health.api';
+import { useRealtime } from '@/lib/realtime';
 
 export interface BackendServiceOfflineNoticeProps {
   mode?: 'page' | 'card' | 'banner';
@@ -79,6 +80,12 @@ export function BackendServiceOfflineNotice({
       setCountdown(autoRetrySeconds);
     }
   }, [onRetry, autoRetrySeconds]);
+
+  // The live connection coming back means the backend is up again: retry now
+  const { resyncs } = useRealtime();
+  useEffect(() => {
+    if (resyncs > 0) handleRetry();
+  }, [resyncs, handleRetry]);
 
   // Live auto-retry timer
   useEffect(() => {

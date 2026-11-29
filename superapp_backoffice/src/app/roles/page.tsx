@@ -29,6 +29,7 @@ import {
   getRoleTheme,
   isSystemRole,
 } from '@/components/users/types';
+import { useLiveRefresh } from '@/lib/realtime';
 
 function RolesPageContent() {
   const router = useRouter();
@@ -46,7 +47,7 @@ function RolesPageContent() {
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(5);
 
-  const fetchRoles = useCallback(async () => {
+  const fetchRoles = useCallback(async (quiet?: boolean) => {
     try {
       const data = await rolesApi.getAll();
       setRoles(Array.isArray(data) ? data : []);
@@ -60,6 +61,7 @@ function RolesPageContent() {
       setRefreshing(false);
     }
   }, [toast]);
+  useLiveRefresh(['role'], () => fetchRoles(true));
 
   useEffect(() => {
     fetchRoles();

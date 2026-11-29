@@ -52,7 +52,8 @@ export const useNotificationStore = create<NotificationStoreState>()(
       },
 
       fetchNotifications: async () => {
-        set({ isLoading: true });
+        // Live refreshes keep the list on screen; only the first load shows a loader
+        if (!get().isInitialized) set({ isLoading: true });
         try {
           const res = await notificationsApi.getAll();
           const rawList = Array.isArray(res) ? res : (res as any)?.data || [];

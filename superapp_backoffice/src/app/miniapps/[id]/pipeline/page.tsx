@@ -20,6 +20,7 @@ import {
   Workflow,
   AlertCircle,
 } from 'lucide-react';
+import { forMiniApp, useLiveRefresh } from '@/lib/realtime';
 
 function MiniAppPipelinePageContent() {
   const params = useParams();
@@ -31,10 +32,10 @@ function MiniAppPipelinePageContent() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const fetchApp = useCallback(async () => {
+  const fetchApp = useCallback(async (quiet?: boolean) => {
     if (!id) return;
     try {
-      setLoading(true);
+      if (quiet !== true) setLoading(true);
       setError(null);
       const data = await miniappsApi.getById(id);
       setMiniApp(data);
@@ -45,6 +46,7 @@ function MiniAppPipelinePageContent() {
       setLoading(false);
     }
   }, [id]);
+  useLiveRefresh(forMiniApp([id]), () => fetchApp(true));
 
   useEffect(() => {
     fetchApp();
@@ -103,7 +105,7 @@ function MiniAppPipelinePageContent() {
         <div className="flex items-center gap-2 self-start sm:self-auto">
           <button
             type="button"
-            onClick={fetchApp}
+            onClick={() => fetchApp()}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 transition-colors shadow-sm"
           >
             <RefreshCw className="w-3.5 h-3.5" />

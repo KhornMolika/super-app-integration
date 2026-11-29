@@ -29,6 +29,7 @@ import {
   ArrowRight,
 } from 'lucide-react';
 import { renderCapabilityIcon } from '@/lib/capability-visuals';
+import { useLiveRefresh } from '@/lib/realtime';
 
 function CapabilitiesContent() {
   const pathname = usePathname();
@@ -123,9 +124,9 @@ function CapabilitiesContent() {
   const [isSyncingGitLab, setIsSyncingGitLab] = useState(false);
   const [showCreateModal, setShowCreateModal] = useState(false);
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (quiet?: boolean) => {
     try {
-      setLoading(true);
+      if (quiet !== true) setLoading(true);
       const [capData, propData] = await Promise.all([
         permissionsApi.getCapabilities().catch(() => []),
         view.canSeeRequests ? permissionsApi.getProposals().catch(() => []) : Promise.resolve([]),
@@ -138,6 +139,7 @@ function CapabilitiesContent() {
       setLoading(false);
     }
   }, [view.canSeeRequests]);
+  useLiveRefresh(['capability', 'proposal', 'miniapp'], () => loadData(true));
 
   const handleSyncGitLab = async () => {
     try {

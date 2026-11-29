@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState, useMemo, use } from 'react';
+import React, { useCallback, useEffect, useRef, useState, useMemo, use } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams, usePathname } from 'next/navigation';
 import { BackButton } from '@/components/ui/BackButton';
@@ -47,6 +47,7 @@ import {
 } from 'lucide-react';
 import { Pagination } from '@/components/ui/Pagination';
 import { copyText } from '@/lib/clipboard';
+import { useLiveRefresh } from '@/lib/realtime';
 
 export default function CapabilityDetailPage({
   params,
@@ -143,11 +144,16 @@ export default function CapabilityDetailPage({
     setTimeout(() => setCopiedKey(null), 1500);
   };
 
-  // Fetch Capability Details & Associated Mini-Apps
+  // Fetch Capability Details & Associated Mini-Apps. Live refreshes are quiet
+  // and leave an open edit form alone.
+  const editingRef = useRef(isEditing);
   useEffect(() => {
-    async function loadData() {
+    editingRef.current = isEditing;
+  }, [isEditing]);
+  const loadData = useCallback(
+    async (quiet?: boolean) => {
       try {
-        setLoading(true);
+        if (quiet !== true) setLoading(true);
         const [capRes, appsRes] = await Promise.all([
           permissionsApi.getById(id),
           miniappsApi.getAll().catch(() => []),
@@ -155,8 +161,10 @@ export default function CapabilityDetailPage({
 
         const capData = unwrapItem<Permission>(capRes) || (capRes as any);
         setCapability(capData);
-        setEditForm(capData);
-        setMetadataText(JSON.stringify(capData.metadata || {}, null, 2));
+        if (!editingRef.current) {
+          setEditForm(capData);
+          setMetadataText(JSON.stringify(capData.metadata || {}, null, 2));
+        }
 
         // Find associated mini apps by permission key
         const allApps = unwrapData<MiniApp>(appsRes);
@@ -173,9 +181,13 @@ export default function CapabilityDetailPage({
       } finally {
         setLoading(false);
       }
-    }
+    },
+    [id],
+  );
+  useEffect(() => {
     loadData();
-  }, [id]);
+  }, [loadData]);
+  useLiveRefresh(['capability', 'proposal', 'miniapp'], () => loadData(true));
 
   // Handle Save Edits
   const handleSave = async (e: React.FormEvent) => {

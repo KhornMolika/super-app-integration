@@ -15,6 +15,7 @@ import {
   OrganizationModal,
   OrganizationFormData,
 } from '@/components/organizations';
+import { useLiveRefresh } from '@/lib/realtime';
 
 
 function OrganizationDetailContent() {
@@ -55,10 +56,10 @@ function OrganizationDetailContent() {
 
   const confirm = useConfirm();
 
-  const fetchOrganization = useCallback(async () => {
+  const fetchOrganization = useCallback(async (quiet?: boolean) => {
     if (!id) return;
     try {
-      setLoading(true);
+      if (quiet !== true) setLoading(true);
       const res = await organizationsApi.getById(id);
       const data = unwrapItem<Organization>(res);
       setOrganization(data);
@@ -69,6 +70,7 @@ function OrganizationDetailContent() {
       setLoading(false);
     }
   }, [id]);
+  useLiveRefresh(['organization', 'user', 'miniapp'], () => fetchOrganization(true));
 
   useEffect(() => {
     fetchOrganization();

@@ -12,6 +12,7 @@
   "include": [
     "src/lib/release-assembly.helper.ts",
     "src/lib/miniapp-field-registry.ts",
+    "src/lib/realtime-match.ts",
     "src/lib/__tests__/*.test.ts",
     "src/components/miniapp-register/utils/flutterConfig.utils.ts",
     "src/components/miniapp-register/utils/__tests__/*.test.ts"

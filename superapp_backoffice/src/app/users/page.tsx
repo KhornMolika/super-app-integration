@@ -33,6 +33,7 @@ import {
   UserAvatar,
 } from '@/components/users';
 import { OrganizationAvatar } from '@/components/organizations';
+import { useLiveRefresh } from '@/lib/realtime';
 function UsersContent() {
   const router = useRouter();
   const pathname = usePathname();
@@ -80,7 +81,7 @@ function UsersContent() {
     unverified: 0,
     inactive: 0,
   });
-  const fetchGlobalCounts = useCallback(async () => {
+  const fetchGlobalCounts = useCallback(async (quiet?: boolean) => {
     if (!can('user:read')) return;
     try {
       const res = await usersApi.getStats();
@@ -112,6 +113,7 @@ function UsersContent() {
       console.error('Failed to fetch user counts', err);
     }
   }, [can]);
+  useLiveRefresh(['user', 'role', 'organization'], () => fetchGlobalCounts(true));
   // Modals State
   const lastPushedUrlRef = React.useRef<string>('');
   // Debounce search input to avoid spamming the backend on every keystroke
@@ -164,7 +166,7 @@ function UsersContent() {
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
   // Fetch Users from Database via Server-Side Query API
-  const fetchUsers = useCallback(async () => {
+  const fetchUsers = useCallback(async (quiet?: boolean) => {
     if (!can('user:read')) return;
     try {
       setLoadingUsers(true);
@@ -223,9 +225,10 @@ function UsersContent() {
       setLoadingUsers(false);
     }
   }, [can, currentPage, pageSize, debouncedSearch, roleFilter, statusFilter, toast]);
+  useLiveRefresh(['user', 'role', 'organization'], () => fetchUsers(true));
 
   // Fetch Roles and Organizations from Database via Next.js BFF proxy
-  const fetchRoles = useCallback(async () => {
+  const fetchRoles = useCallback(async (quiet?: boolean) => {
     if (!can('role:read') && !can('user:read')) return;
     try {
       setLoadingRoles(true);
@@ -247,6 +250,7 @@ function UsersContent() {
       setLoadingRoles(false);
     }
   }, [can]);
+  useLiveRefresh(['role', 'organization'], () => fetchRoles(true));
   useEffect(() => {
     if (hasUserRead) {
       fetchUsers();

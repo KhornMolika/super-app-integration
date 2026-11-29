@@ -1,8 +1,9 @@
 'use client';
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/lib/auth';
+import { forMiniApp, useLiveEvent, useLiveRefresh } from '@/lib/realtime';
 import { useSidebar } from '@/components/ui/SidebarContext';
 import {
   CreateMiniAppDto,
@@ -977,6 +978,91 @@ export function useMiniAppRegister() {
     }
   };
 
+  // After submitting: re-read the new app whenever the backend reports scan
+  // progress on it, until the scan settles (5 minute limit)
+  const [watchingId, setWatchingId] = useState<string | null>(null);
+  const checkRegistration = useCallback(async () => {
+    const appId = watchingId;
+    if (!appId) return;
+    try {
+      const appData = await miniappsApi.getById(appId);
+      if (appData) {
+        if (appData.validationStages) {
+          setModalState((prev) => ({
+            ...prev,
+            stages: appData.validationStages,
+          }));
+        }
+
+        const statusUpper = (appData.status || '').toUpperCase();
+        const valStatusUpper = (appData.validationStatus || '').toUpperCase();
+
+        if (statusUpper === 'PROCESSING' || valStatusUpper === 'RUNNING') {
+          return;
+        }
+
+        const hasValidationIssues =
+          valStatusUpper === 'FAILED' ||
+          (appData.validationErrors && Object.keys(appData.validationErrors).length > 0) ||
+          (appData.issues && appData.issues.length > 0);
+
+        if (hasValidationIssues) {
+          setWatchingId(null);
+          const displayErrors = extractValidationErrors(appData);
+
+          setModalState({
+            isOpen: true,
+            status: 'error',
+            message:
+              'Security audit identified blocking issues. Please review and resolve the flagged violations.',
+            errors: displayErrors,
+            createdId: appId,
+          });
+          setIsSubmitting(false);
+        } else {
+          setWatchingId(null);
+          try {
+            if (typeof window !== 'undefined') {
+              localStorage.removeItem(DRAFT_STORAGE_KEY);
+            }
+          } catch (_) {}
+          setHasRestoredDraft(false);
+          setDraftSavedAt(null);
+          setModalState({ isOpen: true, status: 'success' });
+          setTimeout(() => router.push(`/miniapps/${appId}`), 1200);
+        }
+      }
+    } catch (_) {}
+  }, [watchingId, router]);
+  useLiveRefresh(forMiniApp([watchingId], ['miniapp', 'scan', 'issue']), checkRegistration, {
+    enabled: Boolean(watchingId),
+    debounceMs: 250,
+  });
+  const onScanStage = useCallback(
+    (data: any) => {
+      if (data && watchingId && data.miniAppId === watchingId) void checkRegistration();
+    },
+    [watchingId, checkRegistration],
+  );
+  useLiveEvent('miniapp.stage_updated', onScanStage, Boolean(watchingId));
+  useEffect(() => {
+    if (!watchingId) return;
+    const appId = watchingId;
+    void checkRegistration();
+    const limit = setTimeout(() => {
+      setWatchingId(null);
+      setModalState({
+        isOpen: true,
+        status: 'error',
+        message: 'Validation timed out.',
+        createdId: appId,
+      });
+      setIsSubmitting(false);
+    }, 300000);
+    return () => clearTimeout(limit);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [watchingId]);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSubmitting(true);
@@ -1023,71 +1109,8 @@ export function useMiniAppRegister() {
       if (resData) {
         const appId = modalState.createdId || resData.id;
         await sendSdkFiles(appId, payload);
-        let attempts = 0;
-
-        const pollTimer = setInterval(async () => {
-          attempts++;
-          try {
-            const appData = await miniappsApi.getById(appId);
-            if (appData) {
-              if (appData.validationStages) {
-                setModalState((prev) => ({
-                  ...prev,
-                  stages: appData.validationStages,
-                }));
-              }
-
-              const statusUpper = (appData.status || '').toUpperCase();
-              const valStatusUpper = (appData.validationStatus || '').toUpperCase();
-
-              if (statusUpper === 'PROCESSING' || valStatusUpper === 'RUNNING') {
-                return;
-              }
-
-              const hasValidationIssues =
-                valStatusUpper === 'FAILED' ||
-                (appData.validationErrors && Object.keys(appData.validationErrors).length > 0) ||
-                (appData.issues && appData.issues.length > 0);
-
-              if (hasValidationIssues) {
-                clearInterval(pollTimer);
-                const displayErrors = extractValidationErrors(appData);
-
-                setModalState({
-                  isOpen: true,
-                  status: 'error',
-                  message:
-                    'Security audit identified blocking issues. Please review and resolve the flagged violations.',
-                  errors: displayErrors,
-                  createdId: appId,
-                });
-                setIsSubmitting(false);
-              } else {
-                clearInterval(pollTimer);
-                try {
-                  if (typeof window !== 'undefined') {
-                    localStorage.removeItem(DRAFT_STORAGE_KEY);
-                  }
-                } catch (_) {}
-                setHasRestoredDraft(false);
-                setDraftSavedAt(null);
-                setModalState({ isOpen: true, status: 'success' });
-                setTimeout(() => router.push(`/miniapps/${appId}`), 1200);
-              }
-            }
-          } catch (_) {}
-
-          if (attempts > 500) {
-            clearInterval(pollTimer);
-            setModalState({
-              isOpen: true,
-              status: 'error',
-              message: 'Validation timed out.',
-              createdId: appId,
-            });
-            setIsSubmitting(false);
-          }
-        }, 600);
+        // Followed live until the scan settles (see checkRegistration)
+        setWatchingId(appId);
       }
     } catch (error: any) {
       let errorsObj: Record<string, string> | undefined = undefined;

@@ -4,6 +4,7 @@ import React, { useEffect, ReactNode, useCallback } from 'react';
 import { useNotificationStore } from '@/store/useNotificationStore';
 import { useNotificationSocket } from '@/hooks/useNotificationSocket';
 import { useAuth } from '@/lib/auth';
+import { useLiveRefresh } from '@/lib/realtime';
 
 export function NotificationProvider({ children }: { children: ReactNode }) {
   const { user, isAuthenticated } = useAuth();
@@ -25,6 +26,9 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
   }, [addNotification, userId]);
 
   useNotificationSocket(handleNewNotification, userId);
+
+  // Read, deleted or announced in another tab or by the system
+  useLiveRefresh(['notification'], fetchNotifications, { enabled: Boolean(userId) });
 
   useEffect(() => {
     syncUserScope(userId);

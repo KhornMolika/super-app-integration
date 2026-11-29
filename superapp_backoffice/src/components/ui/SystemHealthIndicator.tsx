@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { healthApi, BackendHealthResponse } from '@/api/health.api';
 import {
@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/Icons';
 import { copyText } from '@/lib/clipboard';
 import { useAuth } from '@/lib/auth';
+import { useLiveChannel, useLiveEvent, useRealtime } from '@/lib/realtime';
 
 export function SystemHealthIndicator() {
   const { hasRole } = useAuth();
@@ -51,13 +52,22 @@ export function SystemHealthIndicator() {
     }
   }, [isSuperAdmin]);
 
+  // Live: the backend pushes a fresh report every few seconds while this is
+  // watched. Losing the connection usually means the backend is down, so the
+  // report is re-read then (and on reconnect)
+  const live = isSuperAdmin && autoRefresh;
+  useLiveChannel('health', live);
+  const applyHealth = useCallback((data: BackendHealthResponse) => {
+    if (!data || typeof data !== 'object') return;
+    setHealth(data);
+    setError(null);
+    setLastChecked(new Date());
+  }, []);
+  useLiveEvent('system.health', applyHealth, live);
+  const { connected } = useRealtime();
   useEffect(() => {
-    if (!isSuperAdmin || !autoRefresh) return;
-    const interval = setInterval(() => {
-      fetchHealth(false);
-    }, 10000);
-    return () => clearInterval(interval);
-  }, [isSuperAdmin, autoRefresh]);
+    if (live) fetchHealth(false);
+  }, [connected, live]);
 
   // Keyboard shortcut: Close on Escape key
   useEffect(() => {
