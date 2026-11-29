@@ -117,6 +117,38 @@ export class MiniappRetirementHelper {
     }
   }
 
+  /**
+   * Admins by role level: every Super Admin, and the org admins of the app's
+   * organization, get the event in-app (who did it, and why). Found on prod:
+   * only the owner was told, so admins saw nothing in the Back Office. The
+   * owner's notification already sent the one Telegram fan-out to these same
+   * admins, so this adds no second Telegram message.
+   */
+  private async tellAdmins(
+    app: MiniApp,
+    actor: RetirementActor,
+    title: string,
+    message: string,
+    type: string,
+  ) {
+    try {
+      await this.notificationsService.notifyAdmins(
+        title,
+        `${message} (by ${actor.name || 'an admin'})`,
+        type,
+        app.id,
+        undefined,
+        {
+          roles: ['SUPER_ADMIN', 'ORG_ADMIN'],
+          skipTelegram: Boolean(app.ownerId),
+          excludeUserIds: [app.ownerId],
+        },
+      );
+    } catch (err) {
+      this.logger.warn(`Could not notify admins of ${app.id}: ${(err as Error).message}`);
+    }
+  }
+
   private async askSuperAdmins(app: MiniApp, actor: RetirementActor, reason: string) {
     app.archiveRequest = {
       reason,
@@ -178,12 +210,9 @@ export class MiniappRetirementHelper {
     });
     if (asksArchive) await this.record(app, MiniAppStatusEventType.ARCHIVE_REQUESTED, actor, { reason });
 
-    await this.notifyOwner(
-      app,
-      'MiniApp suspended',
-      `"${MiniappRetirementHelper.label(app)}" was suspended and is hidden from users: ${reason}`,
-      'MINIAPP_SUSPENDED',
-    );
+    const suspendedMsg = `"${MiniappRetirementHelper.label(app)}" was suspended and is hidden from users: ${reason}`;
+    await this.notifyOwner(app, 'MiniApp suspended', suspendedMsg, 'MINIAPP_SUSPENDED');
+    await this.tellAdmins(app, actor, 'MiniApp suspended', suspendedMsg, 'MINIAPP_SUSPENDED');
     await log(
       app.id,
       actor.id,
@@ -214,12 +243,9 @@ export class MiniappRetirementHelper {
     await this.miniappRepository.save(app);
     await this.record(app, MiniAppStatusEventType.RESUMED, actor);
 
-    await this.notifyOwner(
-      app,
-      'MiniApp resumed',
-      `"${MiniappRetirementHelper.label(app)}" is available again.`,
-      'MINIAPP_RESUMED',
-    );
+    const resumedMsg = `"${MiniappRetirementHelper.label(app)}" is available again.`;
+    await this.notifyOwner(app, 'MiniApp resumed', resumedMsg, 'MINIAPP_RESUMED');
+    await this.tellAdmins(app, actor, 'MiniApp resumed', resumedMsg, 'MINIAPP_RESUMED');
     await log(
       app.id,
       actor.id,
@@ -308,6 +334,7 @@ export class MiniappRetirementHelper {
 
     const label = MiniappRetirementHelper.label(app);
     await this.notifyOwner(app, 'MiniApp archived', `"${label}" was archived: ${reason}`, 'MINIAPP_ARCHIVED');
+    await this.tellAdmins(app, actor, 'MiniApp archived', `"${label}" was archived: ${reason}`, 'MINIAPP_ARCHIVED');
     if (request?.requestedById && request.requestedById !== app.ownerId) {
       try {
         await this.notificationsService.createNotification(
@@ -393,6 +420,13 @@ export class MiniappRetirementHelper {
       app,
       'MiniApp restored',
       `"${MiniappRetirementHelper.label(app)}" was restored as a draft${reopened ? ' (a new version)' : ''}. Submit it again for review.`,
+      'MINIAPP_RESTORED',
+    );
+    await this.tellAdmins(
+      app,
+      actor,
+      'MiniApp restored',
+      `"${MiniappRetirementHelper.label(app)}" was restored from the archive as a draft.`,
       'MINIAPP_RESTORED',
     );
     await log(

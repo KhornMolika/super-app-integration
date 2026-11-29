@@ -86,7 +86,7 @@ describe('Mobile HTTP (in-process)', () => {
         name: 'Admin',
         isActive: true,
         status: 'ACTIVE',
-        roles: [{ name: 'ADMIN', permissions: [] }],
+        roles: [{ name: 'ORG_ADMIN', permissions: [] }],
       }),
       getPasswordHash: async () => adminPasswordHash,
     } as any);

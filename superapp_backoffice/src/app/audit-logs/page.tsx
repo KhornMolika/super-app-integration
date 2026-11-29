@@ -41,7 +41,6 @@ const COMMON_ACTOR_ROLES = [
   'ALL',
   'SUPER_ADMIN',
   'ORG_ADMIN',
-  'ADMIN',
   'APP_REVIEWER',
   'MA_DEVELOPER',
 ];
@@ -230,7 +229,7 @@ function AuditLogsContent() {
     if (r === 'SUPER_ADMIN' || r === 'PLATFORM_ADMIN') {
       return 'bg-purple-50 text-purple-700 dark:bg-purple-950/40 dark:text-purple-300 border-purple-200 dark:border-purple-800';
     }
-    if (r === 'ORG_ADMIN' || r === 'ADMIN' || r === 'ORGANIZATION_ADMIN') {
+    if (r === 'ORG_ADMIN') {
       return 'bg-sky-50 text-sky-700 dark:bg-sky-950/40 dark:text-sky-300 border-sky-200 dark:border-sky-800';
     }
     if (r === 'APP_REVIEWER') {

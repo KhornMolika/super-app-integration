@@ -133,8 +133,11 @@ export class MiniappMutationHelper {
       await s.deleteObject(bucket, key); // logs, never throws; a missing key is fine
     }
 
-    // Folder ids must be a plain path segment: never let a bad value widen the prefix
-    const ids = [...new Set([app.appId, app.id].filter((v) => typeof v === 'string' && /^[A-Za-z0-9_-]+$/.test(v)))];
+    // Folder ids must be a plain path segment: never let a bad value widen the prefix.
+    // Dots are allowed (App IDs are usually com.fsa.x, and their logo folder is
+    // miniapps/com.fsa.x/), but not "..", a leading dot, or a slash.
+    const SEGMENT = /^(?!.*\.\.)[A-Za-z0-9_-][A-Za-z0-9._-]*$/;
+    const ids = [...new Set([app.appId, app.id].filter((v) => typeof v === 'string' && SEGMENT.test(v)))];
     const folders: Array<[string, string]> = [];
     for (const id of ids) {
       folders.push(
@@ -1255,9 +1258,9 @@ export class MiniappMutationHelper {
       const roles = Array.isArray(user?.roles)
         ? user.roles
         : (user?.role ? [user.role] : []);
-      // ADMIN here is an organization admin of this app's organization: the
+      // ORG_ADMIN here is an organization admin of this app's organization: the
       // controller already required OWN access (MiniAppAccessService)
-      const isAdmin = roles.includes('SUPER_ADMIN') || roles.includes('ADMIN');
+      const isAdmin = roles.includes('SUPER_ADMIN') || roles.includes('ORG_ADMIN');
       const isOwner =
         (actorId && (existing.ownerId === actorId || (existing.owner as any)?.id === actorId)) ||
         (user?.sub && (existing.ownerId === user.sub || (existing.owner as any)?.id === user.sub));

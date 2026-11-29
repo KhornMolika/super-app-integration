@@ -12,7 +12,7 @@ const superAdmin = { sub: 'u-super', email: 's@fsa.gov.kh', roles: ['SUPER_ADMIN
 const admin = {
   sub: 'u-admin',
   email: 'a@fsa.gov.kh',
-  roles: ['ADMIN'],
+  roles: ['ORG_ADMIN'],
   permissions: ['permission_proposal:read', 'miniapp:approve'],
 };
 const developer = { sub: 'u-dev', email: 'd@partner.com', roles: ['MA_DEVELOPER'], permissions: [] };
@@ -69,8 +69,8 @@ describe('who can do what with capability requests', () => {
     expect(userHasPermissions(admin, ['permission_proposal:approve'])).toBe(false);
   });
 
-  it('the ADMIN role fallback (legacy token, no permissions) cannot review or approve either', () => {
-    const legacyAdmin = { sub: 'x', roles: ['ADMIN'] };
+  it('the ORG_ADMIN role fallback (legacy token, no permissions) cannot review or approve either', () => {
+    const legacyAdmin = { sub: 'x', roles: ['ORG_ADMIN'] };
     expect(userHasPermissions(legacyAdmin, ['permission_proposal:read'])).toBe(true);
     expect(userHasPermissions(legacyAdmin, ['permission_proposal:review'])).toBe(false);
     expect(userHasPermissions(legacyAdmin, ['permission_proposal:approve'])).toBe(false);
@@ -82,7 +82,7 @@ describe('who can do what with capability requests', () => {
     expect(userHasPermissions({ sub: 'x', roles: ['MINI_APP_VIEWER'] }, ['miniapp:create'])).toBe(false);
   });
 
-  it('an ADMIN token that still carries review cannot approve (403), and nothing is generated', async () => {
+  it('an ORG_ADMIN token that still carries review cannot approve (403), and nothing is generated', async () => {
     const { controller, generator, service } = makeController({ proposal: pendingProposal() });
     const staleAdmin = { ...admin, permissions: ['permission_proposal:read', 'permission_proposal:review'] };
     await expect(
@@ -269,9 +269,9 @@ describe('NotificationsService.notifyAdmins roles', () => {
   }
   const users = [
     { id: 'a', roles: [{ name: 'SUPER_ADMIN' }] },
-    { id: 'b', roles: [{ name: 'ADMIN' }], staffProfile: { organizationId: 'org-a' } },
+    { id: 'b', roles: [{ name: 'ORG_ADMIN' }], staffProfile: { organizationId: 'org-a' } },
     { id: 'c', roles: [{ name: 'MA_DEVELOPER' }] },
-    { id: 'd', roles: [{ name: 'ADMIN' }], staffProfile: { organizationId: 'org-b' } },
+    { id: 'd', roles: [{ name: 'ORG_ADMIN' }], staffProfile: { organizationId: 'org-b' } },
   ];
 
   it('reaches only the roles asked for', async () => {

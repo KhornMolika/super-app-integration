@@ -82,8 +82,7 @@ export function AssignRoleModal({
 
   const userRoles = useMemo(() => getUserRoles(user), [user]);
   const currentPrimaryRole = useMemo(() => {
-    const raw = userRoles[0]?.name || user.role?.name || 'MA_DEVELOPER';
-    return raw === 'ADMIN' ? 'ORG_ADMIN' : raw;
+    return userRoles[0]?.name || user.role?.name || 'MA_DEVELOPER';
   }, [user, userRoles]);
 
   useEffect(() => {
@@ -112,7 +111,7 @@ export function AssignRoleModal({
     }
     for (const r of roles) {
       if (!r?.name) continue;
-      const key = r.name === 'ADMIN' ? 'ORG_ADMIN' : r.name;
+      const key = r.name;
       if (!map.has(key)) {
         const theme = getRoleTheme(key);
         map.set(key, {
@@ -132,7 +131,7 @@ export function AssignRoleModal({
         );
       }
       if (!isSuper) {
-        return (['ORG_ADMIN', 'ADMIN', 'MA_DEVELOPER', 'STAFF'] as string[]).includes(
+        return (['ORG_ADMIN', 'MA_DEVELOPER', 'STAFF'] as string[]).includes(
           opt.key,
         );
       }

@@ -136,7 +136,7 @@ export function generateDonutTabs(
     usersList.forEach((u) => {
       const uRole = u.role?.name || (u.roles && u.roles[0]?.name) || '';
       if (uRole === 'SUPER_ADMIN') superAdmins++;
-      else if (uRole === 'ADMIN') admins++;
+      else if (uRole === 'ORG_ADMIN') admins++;
       else devs++;
     });
 
@@ -197,7 +197,7 @@ export function calculateUserCounts(usersList: User[]) {
     const uRole = u.role?.name || (u.roles && u.roles[0]?.name) || '';
     if (uRole === 'MA_DEVELOPER' || uRole === 'MINI_APP_DEVELOPER') {
       devCount++;
-    } else if (uRole === 'ADMIN' || uRole === 'SUPER_ADMIN') {
+    } else if (uRole === 'ORG_ADMIN' || uRole === 'SUPER_ADMIN') {
       admCount++;
     }
     if (u.status === 'PENDING' || u.isActive === false) {

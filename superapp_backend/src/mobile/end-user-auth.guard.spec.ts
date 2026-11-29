@@ -24,7 +24,7 @@ describe('EndUserAuthGuard', () => {
         name: 'Admin',
         isActive: true,
         status: 'ACTIVE',
-        roles: [{ name: 'ADMIN', permissions: [{ name: 'p' }] }],
+        roles: [{ name: 'ORG_ADMIN', permissions: [{ name: 'p' }] }],
       }),
       getPasswordHash: async () => adminPasswordHash,
     } as any);

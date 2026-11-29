@@ -32,7 +32,7 @@ describe('platform owner organization', () => {
   it('reads role names and role objects', () => {
     expect(includesSuperAdmin(['SUPER_ADMIN'])).toBe(true);
     expect(includesSuperAdmin([{ name: 'super_admin' }])).toBe(true);
-    expect(includesSuperAdmin(['ADMIN'])).toBe(false);
+    expect(includesSuperAdmin(['ORG_ADMIN'])).toBe(false);
   });
 
   describe('token issuance', () => {
@@ -51,7 +51,7 @@ describe('platform owner organization', () => {
     );
     it('leaves other roles alone', () => {
       expect(() =>
-        assertSuperAdminInPlatformOrg(['ADMIN'], 'IRC'),
+        assertSuperAdminInPlatformOrg(['ORG_ADMIN'], 'IRC'),
       ).not.toThrow();
     });
   });
@@ -91,7 +91,7 @@ describe('platform owner organization', () => {
     );
 
     it('does not touch an organization admin of a tenant', () => {
-      const { run } = guardFor({ roles: ['ADMIN'], organizationCode: 'IRC' });
+      const { run } = guardFor({ roles: ['ORG_ADMIN'], organizationCode: 'IRC' });
       expect(run()).toBe(true);
     });
   });

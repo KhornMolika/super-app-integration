@@ -211,7 +211,7 @@ export default function DownloadApkModal({
   }, [isOpen, selectedIp, targetEnv, networkData?.backendPort]);
 
   const { role, user } = useAuth();
-  const isAdmin = role === 'SUPER_ADMIN' || role === 'ADMIN';
+  const isAdmin = role === 'SUPER_ADMIN' || role === 'ORG_ADMIN';
 
   // Keyboard shortcut: Close on Escape
   useEffect(() => {

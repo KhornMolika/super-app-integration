@@ -337,7 +337,7 @@ export class AuthService implements OnModuleInit {
           'audit_log:read',
         ].forEach((p) => permissions.add(p));
       }
-      if (roles.includes('ORG_ADMIN') || roles.includes('ADMIN')) {
+      if (roles.includes('ORG_ADMIN')) {
         [
           'miniapp:create',
           'miniapp:read',
@@ -1331,7 +1331,7 @@ export class AuthService implements OnModuleInit {
     if (user.status !== 'PENDING_EMAIL_VERIFICATION') return user.status;
     const isSuperOrAdmin =
       user.role?.name === 'SUPER_ADMIN' ||
-      user.role?.name === 'ADMIN' ||
+      user.role?.name === 'ORG_ADMIN' ||
       Boolean(OFFICIAL_SEEDS[rawEmail]);
     const nextStatus = isSuperOrAdmin ? 'ACTIVE' : 'PENDING_APPROVAL';
     await this.accessControlService.updateUserStatus(user.id, nextStatus);
@@ -1370,7 +1370,6 @@ export function platformRoles(user: any): string[] {
         .filter(Boolean)
         .map((r: string) => {
           const upper = r.toUpperCase().trim();
-          if (upper === 'ORGANIZATION_ADMIN') return 'ORG_ADMIN';
           if (['MINI_APP_DEVELOPER', 'DEVELOPER'].includes(upper))
             return 'MA_DEVELOPER';
           if (['REVIEWER', 'APP_REVIEW'].includes(upper))
@@ -1385,7 +1384,6 @@ export function platformRoles(user: any): string[] {
             'PLATFORM_ADMIN',
             'APP_REVIEWER',
             'ORG_ADMIN',
-            'ADMIN',
             'MA_DEVELOPER',
             'STAFF',
           ].includes(r),
@@ -1403,7 +1401,6 @@ export const BACKOFFICE_ROLES = [
   'PLATFORM_ADMIN',
   'APP_REVIEWER',
   'ORG_ADMIN',
-  'ADMIN',
   'MA_DEVELOPER',
 ] as const;
 

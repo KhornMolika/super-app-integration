@@ -86,7 +86,6 @@ export const SYSTEM_ROLE_NAMES = [
   'PLATFORM_ADMIN',
   'APP_REVIEWER',
   'ORG_ADMIN',
-  'ADMIN',
   'MA_DEVELOPER',
   'STAFF',
 ] as const;
@@ -99,7 +98,6 @@ export const isSystemRole = (roleName?: string): boolean => {
     upper === 'PLATFORM_ADMIN' ||
     upper === 'APP_REVIEWER' ||
     upper === 'ORG_ADMIN' ||
-    upper === 'ADMIN' ||
     upper === 'MA_DEVELOPER' ||
     upper === 'MINI_APP_DEVELOPER' ||
     upper === 'DEVELOPER' ||
@@ -135,7 +133,6 @@ export const getRoleTheme = (roleName: string) => {
         label: 'App Reviewer',
       };
     case 'ORG_ADMIN':
-    case 'ADMIN':
       return {
         badge: 'bg-accent-50 text-accent-800 dark:bg-accent-500/10 dark:text-accent-300 border-accent-200 dark:border-accent-500/30',
         gradient: 'from-accent-500/10 via-accent-500/5 to-transparent border-accent-200/80 dark:border-accent-500/30',

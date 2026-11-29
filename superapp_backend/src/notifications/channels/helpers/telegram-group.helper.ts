@@ -569,7 +569,7 @@ export class TelegramGroupHelper {
       const role = user?.staffProfile?.role?.name;
       const mayModify =
         role === 'SUPER_ADMIN' ||
-        (role === 'ADMIN' &&
+        (role === 'ORG_ADMIN' &&
           Boolean(user?.staffProfile?.organizationId) &&
           user?.staffProfile?.organizationId === app.organizationId) ||
         app.ownerId === userId;
@@ -653,7 +653,7 @@ export class TelegramGroupHelper {
 
 /**
  * The mini apps whose Telegram alerts a user administers: every app for
- * SUPER_ADMIN ({}), their organization's for ADMIN, otherwise the ones they own.
+ * SUPER_ADMIN ({}), their organization's for ORG_ADMIN, otherwise the ones they own.
  * null when there is nothing to match on.
  */
 function adminAppScope(
@@ -663,6 +663,6 @@ function adminAppScope(
   const role = user?.staffProfile?.role?.name;
   if (role === 'SUPER_ADMIN') return {};
   const orgId = user?.staffProfile?.organizationId;
-  if (role === 'ADMIN') return orgId ? { organizationId: orgId } : null;
+  if (role === 'ORG_ADMIN') return orgId ? { organizationId: orgId } : null;
   return userId ? { ownerId: userId } : null;
 }

@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { miniappsApi } from '@/api';
 import { useAuth } from '@/lib/auth';
 import { toast } from '@/components/ui/Toast';
+import { useConfirm } from '@/components/ui/ConfirmationProvider';
 import StructuredReviewDecisionModal from '@/components/ui/StructuredReviewDecisionModal';
 import { LoadingScreen } from '@/components/ui/LoadingScreen';
 import ChangesRequestedBanner from '@/components/miniapp-detail/ChangesRequestedBanner';
@@ -43,6 +44,7 @@ function MiniAppReviewPageContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const { user, can } = useAuth();
+  const confirm = useConfirm();
 
   const id = params?.id as string;
 
@@ -253,6 +255,26 @@ function MiniAppReviewPageContent() {
       return;
     }
 
+    // Both start a Jenkins build or change what users see: ask first.
+    if (action === 'start-testing' || action === 'publish-revision') {
+      const ok = await confirm(
+        action === 'start-testing'
+          ? {
+              title: 'Approve for test build',
+              message: `This triggers a SuperApp test build with "${miniApp?.name}" and moves it to sandbox testing.`,
+              confirmText: 'Approve for Test',
+              cancelText: 'Cancel',
+            }
+          : {
+              title: 'Publish revision live',
+              message: `This publishes the pending revision of "${miniApp?.name}" to SuperApp users.`,
+              confirmText: 'Publish Live',
+              cancelText: 'Cancel',
+            },
+      );
+      if (!ok) return;
+    }
+
     const reason = explicitReason || '';
     setActionLoading(action);
     try {
@@ -362,12 +384,14 @@ function MiniAppReviewPageContent() {
         badge: 'Nexus SHA-256',
       };
 
+  // Same version on both sides = a first submission: nothing to diff against.
+  const comparingSameVersion = baseVersion === targetVersion;
   const auditTabs = [
     {
       id: 'OVERVIEW' as AuditSubTab,
       label: 'Summary',
       icon: Layers,
-      badge: `${totalAdditions + totalDeletions} changes`,
+      badge: comparingSameVersion ? 'Initial' : `${totalAdditions + totalDeletions} lines`,
     },
     {
       id: 'PERMISSIONS' as AuditSubTab,
@@ -380,7 +404,7 @@ function MiniAppReviewPageContent() {
       id: 'DIFF' as AuditSubTab,
       label: 'Diff',
       icon: FileCode2,
-      badge: `+${totalAdditions} -${totalDeletions}`,
+      badge: comparingSameVersion ? 'Initial' : `+${totalAdditions} -${totalDeletions}`,
     },
   ];
 
@@ -404,7 +428,12 @@ function MiniAppReviewPageContent() {
         scanFailed={scanFailed}
         canApprove={canApprove}
         canPublish={
-          miniApp.status !== 'ACTIVE' ||
+          // publish-revision only exists for a LIVE app with a pending revision.
+          // A first submission goes Approve for Test -> Pass testing -> Activate
+          // on the app page; offering it here only produced a 400.
+          miniApp.status === 'ACTIVE' &&
+          Boolean(miniApp.pendingRevision) &&
+          String(miniApp.pendingRevision?.revisionStatus || '').toUpperCase() !== 'CHANGES_REQUESTED' &&
           !(isFlutter && !['TESTING', 'TEST_PASSED'].includes(String(miniApp.pendingRevision?.revisionStatus || '').toUpperCase()))
         }
         canReject={canReject}
@@ -511,7 +540,12 @@ function MiniAppReviewPageContent() {
                 versionConstraint={d?.integration?.flutterVersionConstraint}
                 checksum={d?.artifacts?.checksums?.target || (miniApp as any).checksum}
                 apkSizeDiff={d?.artifacts?.apkSizeDiff}
-                testApkUrl={`/api/download-apk?type=test&version=${encodeURIComponent(targetVersion)}`}
+                testApkUrl={
+                  // The SuperApp test build that carries this MiniApp, not the MiniApp's own version
+                  (miniApp as any).activeTestVersion || miniApp.pendingRevision?.testVersion
+                    ? `/api/download-apk?type=test&version=${encodeURIComponent((miniApp as any).activeTestVersion || miniApp.pendingRevision?.testVersion)}`
+                    : undefined
+                }
               />
             )}
 

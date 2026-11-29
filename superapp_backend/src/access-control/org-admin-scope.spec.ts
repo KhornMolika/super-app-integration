@@ -17,7 +17,7 @@ const ORG_B = 'org-b';
 const superAdmin = { sub: 'sa', roles: ['SUPER_ADMIN'], permissions: [] };
 const adminA = {
   sub: 'admin-a',
-  roles: ['ADMIN'],
+  roles: ['ORG_ADMIN'],
   organizationId: ORG_A,
   permissions: [
     'user:read',
@@ -54,7 +54,7 @@ describe('AccessControlService.assertUserInScope', () => {
     ).resolves.toBeUndefined();
   });
 
-  it('ADMIN reaches users of their own organization only (404 otherwise)', async () => {
+  it('ORG_ADMIN reaches users of their own organization only (404 otherwise)', async () => {
     const service = accessService();
     await expect(
       service.assertUserInScope('user-a', adminA),
@@ -67,7 +67,7 @@ describe('AccessControlService.assertUserInScope', () => {
     );
   });
 
-  it('ADMIN without an organization reaches nobody', async () => {
+  it('ORG_ADMIN without an organization reaches nobody', async () => {
     await expect(
       accessService().assertUserInScope('user-a', {
         ...adminA,
@@ -102,7 +102,7 @@ describe('UsersController scoping', () => {
     return { ctrl: new UsersController(service as any), service };
   }
 
-  it('an ADMIN lists their own organization whatever the query asks for', async () => {
+  it('an ORG_ADMIN lists their own organization whatever the query asks for', async () => {
     const { ctrl } = controller();
     const q: any = await ctrl.findAll({ organizationId: ORG_B } as any, {
       user: adminA,
@@ -118,7 +118,7 @@ describe('UsersController scoping', () => {
     expect(q.organizationId).toBe(ORG_B);
   });
 
-  it('an ADMIN cannot read or update a user of another organization', async () => {
+  it('an ORG_ADMIN cannot read or update a user of another organization', async () => {
     const { ctrl, service } = controller();
     await expect(ctrl.findOne('user-b', { user: adminA })).rejects.toThrow(
       NotFoundException,
@@ -143,7 +143,7 @@ describe('OrganizationsController: organization admins edit their own profile on
   const ctrl = new OrganizationsController(service as any);
   const image: any = { mimetype: 'image/png' };
 
-  it('ADMIN may edit name and description of their own organization', async () => {
+  it('ORG_ADMIN may edit name and description of their own organization', async () => {
     await expect(
       ctrl.update(ORG_A, { name: 'New name', description: 'd' } as any, {
         user: adminA,
@@ -154,7 +154,7 @@ describe('OrganizationsController: organization admins edit their own profile on
     );
   });
 
-  it('ADMIN may not edit another organization', async () => {
+  it('ORG_ADMIN may not edit another organization', async () => {
     await expect(
       ctrl.update(ORG_B, { name: 'x' } as any, { user: adminA }),
     ).rejects.toThrow(ForbiddenException);
@@ -211,7 +211,7 @@ describe('AuditService scoping', () => {
     return { service, wheres };
   }
 
-  it('ADMIN sees entries by their members or about their mini apps', async () => {
+  it('ORG_ADMIN sees entries by their members or about their mini apps', async () => {
     const { service, wheres } = capture();
     await service.findAll({ page: 1, limit: 20 } as any, adminA);
     const scope = wheres.find((w) => w.params?.scopeOrgId);
@@ -226,7 +226,7 @@ describe('AuditService scoping', () => {
     expect(wheres.some((w) => w.params?.scopeOrgId)).toBe(false);
   });
 
-  it('ADMIN without an organization sees nothing', async () => {
+  it('ORG_ADMIN without an organization sees nothing', async () => {
     const { service, wheres } = capture();
     await service.findAll({ page: 1, limit: 20 } as any, {
       ...adminA,
@@ -243,7 +243,7 @@ describe('AuditService scoping', () => {
 });
 
 describe('Platform settings are SUPER_ADMIN only', () => {
-  it('ADMIN cannot read artifact retention (platform storage)', async () => {
+  it('ORG_ADMIN cannot read artifact retention (platform storage)', async () => {
     const ctrl = new SettingsController({} as any, {} as any);
     await expect(ctrl.getArtifactRetention({ user: adminA })).rejects.toThrow(
       ForbiddenException,

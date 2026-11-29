@@ -204,8 +204,17 @@ export default function ReleasesPage() {
     );
   }
 
-  const officialVer = ecosystemStatus?.officialReleaseVersion || 'v0.0.1';
-  const testVer = ecosystemStatus?.superAppVersion || releaseVersion || 'v0.0.1';
+  // From the release registry: null until the first official release succeeds
+  const officialVer: string | null = ecosystemStatus?.officialReleaseVersion || null;
+  const previousReleases: Array<{ version: string; releasedAt?: string | null }> =
+    ecosystemStatus?.previousReleases || [];
+  const lastOldBuild = previousReleases[0] || null;
+  const compareHref = (base: string | null, target: string | null) => {
+    const q = new URLSearchParams();
+    if (base) q.set('base', base);
+    if (target) q.set('target', target);
+    return `/releases/compare?${q.toString()}`;
+  };
 
   return (
     <div className="w-full min-w-0 space-y-8 animate-in fade-in duration-500">
@@ -230,7 +239,7 @@ export default function ReleasesPage() {
         <div className="flex items-center gap-2.5 shrink-0 flex-wrap sm:flex-nowrap">
           {/* 1. Compare Button */}
           <Link
-            href={`/releases/compare?base=${encodeURIComponent(officialVer)}&target=${encodeURIComponent(releaseVersion)}`}
+            href={compareHref(officialVer, releaseVersion)}
             className="h-10 px-3.5 rounded-xl text-xs font-semibold bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200/90 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700/80 transition-all flex items-center gap-2 shadow-2xs shrink-0 whitespace-nowrap"
             title="Compare official live and target release manifests"
           >
@@ -297,16 +306,16 @@ export default function ReleasesPage() {
           </div>
           <div>
             <h3 className="text-2xl font-black text-slate-900 dark:text-slate-100 font-mono flex items-center gap-2">
-              {officialVer}
+              {officialVer ?? 'None yet'}
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
               Active master build serving end users with approved ACTIVE MiniApps. Compiled via production pipeline.
             </p>
           </div>
           <div className="pt-3 border-t border-emerald-100 dark:border-emerald-900/40 flex items-center justify-between text-xs">
-            <span className="text-slate-500">Status: <strong className="text-emerald-700 dark:text-emerald-400">Live in Production</strong></span>
+            <span className="text-slate-500">Status: <strong className="text-emerald-700 dark:text-emerald-400">{officialVer ? 'Live in Production' : 'No release yet'}</strong></span>
             <Link
-              href={`/releases/compare?base=${encodeURIComponent(officialVer)}&target=${encodeURIComponent(releaseVersion)}`}
+              href={compareHref(officialVer, releaseVersion)}
               className="text-xs font-bold text-emerald-700 dark:text-emerald-400 hover:underline flex items-center gap-1 cursor-pointer"
             >
               <span>View Bundle</span>
@@ -335,7 +344,7 @@ export default function ReleasesPage() {
           <div className="pt-3 border-t border-accent-100 dark:border-accent-900/40 flex items-center justify-between text-xs">
             <span className="text-slate-500">Queue: <strong className="text-accent-700 dark:text-accent-400">{apps.length} MAs Ready</strong></span>
             <Link
-              href={`/releases/compare?base=${encodeURIComponent(officialVer)}&target=${encodeURIComponent(releaseVersion)}`}
+              href={compareHref(officialVer, releaseVersion)}
               className="text-xs font-bold text-accent-700 dark:text-accent-400 hover:underline flex items-center gap-1 cursor-pointer"
             >
               <span>Compare Diff</span>
@@ -355,21 +364,27 @@ export default function ReleasesPage() {
           </div>
           <div>
             <h3 className="text-2xl font-black text-slate-900 dark:text-slate-100 font-mono flex items-center gap-2">
-              v0.0.1
+              {lastOldBuild?.version ?? 'None yet'}
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              Historical baseline release preserved in Nexus registry for regression audit and rollback capability.
+              {lastOldBuild
+                ? `Official release before ${officialVer ?? 'the live one'}${
+                    lastOldBuild.releasedAt ? `, released ${new Date(lastOldBuild.releasedAt).toLocaleDateString()}` : ''
+                  }. ${previousReleases.length} earlier release${previousReleases.length === 1 ? '' : 's'} kept for rollback.`
+                : 'No earlier official release. When a new release goes live, the one it replaces appears here.'}
             </p>
           </div>
           <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs">
-            <span className="text-slate-500">Repository: <strong className="text-slate-700 dark:text-slate-300">Nexus S3</strong></span>
-            <Link
-              href={`/releases/compare?base=v0.0.1&target=${encodeURIComponent(releaseVersion)}`}
-              className="text-xs font-bold text-slate-600 dark:text-slate-400 hover:underline flex items-center gap-1 cursor-pointer"
-            >
-              <span>View History</span>
-              <ArrowRightIcon className="w-3 h-3" />
-            </Link>
+            <span className="text-slate-500">Repository: <strong className="text-slate-700 dark:text-slate-300 font-mono">apk-releases</strong></span>
+            {lastOldBuild && (
+              <Link
+                href={compareHref(lastOldBuild.version, officialVer)}
+                className="text-xs font-bold text-slate-600 dark:text-slate-400 hover:underline flex items-center gap-1 cursor-pointer"
+              >
+                <span>View History</span>
+                <ArrowRightIcon className="w-3 h-3" />
+              </Link>
+            )}
           </div>
         </div>
       </div>
@@ -915,7 +930,7 @@ export default function ReleasesPage() {
       <SuperAppReleaseCompareModal
         isOpen={compareModalOpen}
         onClose={() => setCompareModalOpen(false)}
-        defaultBaseVersion={officialVer}
+        defaultBaseVersion={officialVer ?? undefined}
         defaultTargetVersion={releaseVersion}
       />
     </div>

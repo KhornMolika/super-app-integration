@@ -27,7 +27,7 @@ function OrganizationDetailContent() {
   // admin edits their own organization's profile only (name, logo, description).
   const isSuperOrAdmin = role === 'SUPER_ADMIN';
   const isOwnOrgAdmin =
-    role === 'ADMIN' && can('organization:manage') && user?.organizationId === id;
+    role === 'ORG_ADMIN' && can('organization:manage') && user?.organizationId === id;
   const canEditProfile = isSuperOrAdmin || isOwnOrgAdmin;
 
   const [organization, setOrganization] = useState<Organization | null>(null);

@@ -333,7 +333,11 @@ function VersionSelectorPopover({
   const activeVerObj = versionList.find(
     (v) => (v.version || v) === selectedVersion
   );
-  const isLive = activeVerObj?.status === 'ACTIVE' || selectedVersion === miniApp.currentReleaseVersion;
+  // currentReleaseVersion stays set on a suspended/archived/restored app, so it
+  // only means "live" while the app itself is ACTIVE
+  const isLive =
+    activeVerObj?.status === 'ACTIVE' ||
+    (selectedVersion === miniApp.currentReleaseVersion && String(miniApp.status || miniApp.lifecycleStatus || '').toUpperCase() === 'ACTIVE');
   const isTesting = activeVerObj?.status === 'TESTING' || selectedVersion === miniApp.activeTestVersion;
   const isReview = activeVerObj?.status === 'IN_REVIEW';
 
@@ -384,7 +388,9 @@ function VersionSelectorPopover({
               versionList.map((ver) => {
                 const verName = ver.version || ver;
                 const isSelected = verName === selectedVersion;
-                const vLive = ver.status === 'ACTIVE' || verName === miniApp.currentReleaseVersion;
+                const vLive =
+                  ver.status === 'ACTIVE' ||
+                  (verName === miniApp.currentReleaseVersion && String(miniApp.status || miniApp.lifecycleStatus || '').toUpperCase() === 'ACTIVE');
                 const vTesting = ver.status === 'TESTING' || verName === miniApp.activeTestVersion;
                 const vReview = ver.status === 'IN_REVIEW';
 
@@ -1667,7 +1673,9 @@ export default function ValidationReportTab({
                     versionList.map((ver) => {
                       const isSelected = (ver.version || ver) === selectedVersion;
                       const verName = ver.version || ver;
-                      const isLive = ver.status === 'ACTIVE' || verName === miniApp.currentReleaseVersion;
+                      const isLive =
+                        ver.status === 'ACTIVE' ||
+                        (verName === miniApp.currentReleaseVersion && String(miniApp.status || miniApp.lifecycleStatus || '').toUpperCase() === 'ACTIVE');
                       const isTesting = ver.status === 'TESTING' || verName === miniApp.activeTestVersion;
                       const isReview = ver.status === 'IN_REVIEW';
 

@@ -121,7 +121,7 @@ export default function MiniAppLifecycleBanners({
         </div>
       )}
 
-      {/* Archive requested by an ADMIN: a SUPER_ADMIN decides */}
+      {/* Archive requested by an ORG_ADMIN: a SUPER_ADMIN decides */}
       {actions.archiveRequested && actions.phase !== 'archived' && (
         <div className="mb-6 p-4 rounded-2xl border border-rose-200 dark:border-rose-900/50 bg-rose-50/80 dark:bg-rose-950/40 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm animate-in fade-in">
           <div className="flex items-start gap-3">

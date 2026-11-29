@@ -2,6 +2,7 @@ import {
   Controller,
   HttpException,
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   NotFoundException,
   Get,
@@ -178,6 +179,30 @@ export class MiniappsController {
     return dataToSave;
   }
 
+  /**
+   * Register / Save draft with an App ID that already exists. Re-saving your own
+   * unfinished app is allowed (the wizard retries this way); anyone else gets a
+   * 409 instead of silently overwriting and taking over their app.
+   */
+  private async updateExistingByAppId(
+    existing: any,
+    dataToSave: any,
+    req: any,
+  ) {
+    const editable = ['DRAFT', 'REJECTED', 'CHANGES_REQUESTED', 'SUBMITTED'];
+    const userId = req.user?.sub || req.user?.id;
+    if (
+      !editable.includes(existing.lifecycleStatus) ||
+      existing.ownerId !== userId
+    ) {
+      throw new ConflictException('An app with this App ID already exists.');
+    }
+    await this.require(existing.id, req, MiniAppAccess.EDIT);
+    return this.miniappService.update(existing.id, dataToSave, userId, {
+      lockOwnership: !isSuperAdmin(req.user),
+    });
+  }
+
   @Post('draft')
   @RequirePermissions('miniapp:create')
   async createDraft(@Body() createData: any, @Req() req: any) {
@@ -233,21 +258,12 @@ export class MiniappsController {
 
     const existing = await this.miniappService.findByAppId(dataToSave.appId);
     if (existing) {
-      const allowedUpdateStatuses = [
-        'DRAFT',
-        'REJECTED',
-        'CHANGES_REQUESTED',
-        'SUBMITTED',
-      ];
-      if (allowedUpdateStatuses.includes(existing.lifecycleStatus)) {
-        const updated = await this.miniappService.update(
-          existing.id,
-          dataToSave,
-          req.user.sub,
-        );
-        return maskMiniAppCredentials(updated);
-      }
-      throw new BadRequestException('An app with this App ID already exists.');
+      const updated = await this.updateExistingByAppId(
+        existing,
+        dataToSave,
+        req,
+      );
+      return maskMiniAppCredentials(updated);
     }
 
     const created = await this.miniappService.create(dataToSave, req.user.sub);
@@ -301,21 +317,12 @@ export class MiniappsController {
 
     const existing = await this.miniappService.findByAppId(dataToSave.appId);
     if (existing) {
-      const allowedUpdateStatuses = [
-        'DRAFT',
-        'REJECTED',
-        'CHANGES_REQUESTED',
-        'SUBMITTED',
-      ];
-      if (allowedUpdateStatuses.includes(existing.lifecycleStatus)) {
-        const updated = await this.miniappService.update(
-          existing.id,
-          dataToSave,
-          req.user.sub,
-        );
-        return maskMiniAppCredentials(updated);
-      }
-      throw new BadRequestException('An app with this App ID already exists.');
+      const updated = await this.updateExistingByAppId(
+        existing,
+        dataToSave,
+        req,
+      );
+      return maskMiniAppCredentials(updated);
     }
 
     const created = await this.miniappService.create(dataToSave, req.user.sub);

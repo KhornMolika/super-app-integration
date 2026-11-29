@@ -183,8 +183,7 @@ function EditUserContent() {
 
 
   const userRolesList = user ? getUserRoles(user) : [];
-  const rawPrimaryRole = userRolesList[0]?.name || user?.role?.name || 'MA_DEVELOPER';
-  const currentPrimaryRole = rawPrimaryRole === 'ADMIN' ? 'ORG_ADMIN' : rawPrimaryRole;
+  const currentPrimaryRole = userRolesList[0]?.name || user?.role?.name || 'MA_DEVELOPER';
   const roleTheme = getRoleTheme(currentPrimaryRole);
   const isTargetSuperAdmin = Boolean(
     user && (

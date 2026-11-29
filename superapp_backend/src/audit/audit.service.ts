@@ -265,7 +265,7 @@ export class AuditService implements OnApplicationBootstrap {
   /**
    * Role-level scoping for audit logs:
    * - SUPER_ADMIN / PLATFORM_ADMIN: unrestricted platform-wide visibility.
-   * - ORG_ADMIN / ADMIN: scoped to actors in their organization, MiniApps
+   * - ORG_ADMIN: scoped to actors in their organization, MiniApps
    *   belonging to their organization, or their Organization resource itself.
    * - Other roles with audit_log:read: scoped strictly to their own actions.
    * - Internal calls (requester === undefined): unrestricted.

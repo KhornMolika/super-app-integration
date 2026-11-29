@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { IsNull, Not, Repository } from 'typeorm';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as crypto from 'crypto';
@@ -31,6 +31,30 @@ export class SuperAppService implements OnApplicationBootstrap {
 
   async onApplicationBootstrap() {
     await this.seedInitialCapabilities();
+    await this.backfillOfficialReleaseFromManifest();
+  }
+
+  /**
+   * The live release used to be kept only in data/super_app_release.json.
+   * Copies it into the version registry once, so it survives a redeploy.
+   */
+  private async backfillOfficialReleaseFromManifest() {
+    try {
+      const manifest = this.readReleaseManifest();
+      if (!manifest?.version || !manifest.releasedAt) return;
+      const already = await this.superAppCapabilityRepository.findOne({
+        where: { releasedAt: Not(IsNull()) },
+      });
+      if (already) return;
+      await this.markOfficialRelease(manifest.version, manifest.releasedAt);
+      this.logger.log(
+        `Recorded official release ${manifest.version} from super_app_release.json.`,
+      );
+    } catch (err: any) {
+      this.logger.warn(
+        `Could not record the official release from the manifest: ${err.message}`,
+      );
+    }
   }
 
   /**
@@ -98,6 +122,167 @@ export class SuperAppService implements OnApplicationBootstrap {
   }
 
   /**
+   * Newest Super App version whose build actually succeeded (publishedAt set),
+   * or null. Mini apps that need no compile (WebView / Deep link) are tested in
+   * that existing APK instead of using up a version number with no APK behind it.
+   */
+  async getLatestPublishedVersion(): Promise<string | null> {
+    const row = await this.superAppCapabilityRepository.findOne({
+      where: { publishedAt: Not(IsNull()) },
+      order: { publishedAt: 'DESC' },
+    });
+    return row?.superAppVersion || null;
+  }
+
+  /** -1, 0 or 1 comparing v1.2.3 tags by number (a tag that does not parse sorts lowest). */
+  static compareVersions(a?: string | null, b?: string | null): number {
+    const parse = (v?: string | null) => {
+      const m = String(v || '').match(/^v?(\d+)\.(\d+)(?:\.(\d+))?/);
+      return m ? [Number(m[1]), Number(m[2]), Number(m[3] || 0)] : null;
+    };
+    const pa = parse(a);
+    const pb = parse(b);
+    if (!pa || !pb) return pa ? 1 : pb ? -1 : 0;
+    for (let i = 0; i < 3; i++) {
+      if (pa[i] !== pb[i]) return pa[i] > pb[i] ? 1 : -1;
+    }
+    return 0;
+  }
+
+  /**
+   * The highest version handed out so far, test build or release. Test builds
+   * and official releases share one sequence, so a test build never gets the
+   * number of a release (found on prod: next test v1.5.3 = the live release).
+   */
+  async findHighestVersionRow(): Promise<SuperAppCapability | null> {
+    const rows = await this.superAppCapabilityRepository.find();
+    let best: SuperAppCapability | null = null;
+    for (const row of rows) {
+      if (
+        !best ||
+        SuperAppService.compareVersions(
+          row.superAppVersion,
+          best.superAppVersion,
+        ) > 0
+      ) {
+        best = row;
+      }
+    }
+    return best;
+  }
+
+  /** Official releases, newest version first. The first one is Live. */
+  async findOfficialReleases(): Promise<SuperAppCapability[]> {
+    const rows = await this.superAppCapabilityRepository.find({
+      where: { releasedAt: Not(IsNull()) },
+    });
+    return rows.sort((a, b) =>
+      SuperAppService.compareVersions(b.superAppVersion, a.superAppVersion),
+    );
+  }
+
+  /** The Live official release, or null when none was ever released. */
+  async resolveOfficialReleaseVersion(): Promise<string | null> {
+    const [live] = await this.findOfficialReleases();
+    if (live) return live.superAppVersion;
+    const manifest = this.readReleaseManifest();
+    return manifest?.releasedAt ? manifest.version : null;
+  }
+
+  /** Records [version] as an official release that succeeded at [when]. */
+  async markOfficialRelease(
+    version: string,
+    when: Date | string = new Date(),
+  ): Promise<void> {
+    const formatted = String(version || '')
+      .trim()
+      .replace(/^(?!v)/, 'v');
+    if (!/^v\d+\.\d+\.\d+$/.test(formatted)) return;
+    const at = new Date(when);
+    const row = await this.superAppCapabilityRepository.findOne({
+      where: { superAppVersion: formatted },
+    });
+    if (row) {
+      row.isRelease = true;
+      row.releasedAt = row.releasedAt || at;
+      row.publishedAt = row.publishedAt || at;
+      await this.superAppCapabilityRepository.save(row);
+      return;
+    }
+    const latest = await this.findLatestCapability();
+    await this.superAppCapabilityRepository.save({
+      superAppVersion: formatted,
+      platform: 'ALL',
+      capabilities: latest?.capabilities?.length
+        ? latest.capabilities
+        : await this.getActiveCapabilities(),
+      isRelease: true,
+      releasedAt: at,
+      publishedAt: at,
+    });
+  }
+
+  /** Holds [version] for an official release build that is starting. */
+  async reserveReleaseVersion(version: string): Promise<void> {
+    const formatted = String(version || '')
+      .trim()
+      .replace(/^(?!v)/, 'v');
+    if (!/^v\d+\.\d+\.\d+$/.test(formatted)) return;
+    const row = await this.superAppCapabilityRepository.findOne({
+      where: { superAppVersion: formatted },
+    });
+    if (row) {
+      if (!row.isRelease) {
+        row.isRelease = true;
+        await this.superAppCapabilityRepository.save(row);
+      }
+      return;
+    }
+    const latest = await this.findLatestCapability();
+    await this.superAppCapabilityRepository.save({
+      superAppVersion: formatted,
+      platform: 'ALL',
+      capabilities: latest?.capabilities?.length
+        ? latest.capabilities
+        : await this.getActiveCapabilities(),
+      isRelease: true,
+    });
+  }
+
+  /**
+   * The version the next build gets: the highest one again when it may be
+   * reused (never built, or a release build that has not succeeded yet when
+   * [forRelease]), otherwise the one after the highest.
+   */
+  private async nextVersionInSequence(
+    forRelease: boolean,
+  ): Promise<{ version: string; reuse: boolean }> {
+    const highest = await this.findHighestVersionRow();
+    const official = await this.resolveOfficialReleaseVersion();
+    if (!highest && !official) return { version: 'v1.0.0', reuse: false };
+    const highestWins =
+      highest &&
+      SuperAppService.compareVersions(highest.superAppVersion, official) >= 0;
+    if (highest && highestWins) {
+      const pendingRelease = highest.isRelease && !highest.releasedAt;
+      if (
+        (forRelease && pendingRelease) ||
+        (await this.isReusableVersion(highest))
+      ) {
+        return { version: highest.superAppVersion, reuse: true };
+      }
+      return {
+        version: this.computeNextVersion(highest.superAppVersion),
+        reuse: false,
+      };
+    }
+    return {
+      version: this.computeNextVersion(official as string),
+      reuse: false,
+    };
+  }
+
+  /**
    * Computes the next version tag using single-digit 3-octet rollover (0-9 per position)
    * Example sequence: v1.0.0 -> v1.0.1 -> ... -> v1.0.9 -> v1.1.0 -> ... -> v1.9.9 -> v2.0.0
    */
@@ -152,26 +337,14 @@ export class SuperAppService implements OnApplicationBootstrap {
       return formatted;
     }
 
-    if (!latest) {
-      const initialVer = 'v1.0.0';
-      await this.superAppCapabilityRepository.save({
-        superAppVersion: initialVer,
-        platform: 'ALL',
-        capabilities: activeCaps,
-      });
-      return initialVer;
-    }
-
-    const currentVer = latest.superAppVersion || 'v1.0.0';
-
     // A version that was never published (its builds failed, or the app that
     // held it was deleted) is handed out again: failed builds do not use up
     // version numbers.
-    if (await this.isReusableVersion(latest)) {
-      return currentVer;
+    const { version: nextVersion, reuse } =
+      await this.nextVersionInSequence(false);
+    if (reuse) {
+      return nextVersion;
     }
-
-    const nextVersion = this.computeNextVersion(currentVer);
 
     // Persist new version to advance sequence
     await this.superAppCapabilityRepository.save({
@@ -209,6 +382,8 @@ export class SuperAppService implements OnApplicationBootstrap {
    */
   async isReusableVersion(row: SuperAppCapability | null): Promise<boolean> {
     if (!row?.superAppVersion) return false;
+    // Taken by an official release (built, building or to retry): never a test build's
+    if (row.isRelease || row.releasedAt) return false;
     if (await this.isFailedTestVersion(row.superAppVersion)) return true;
     if (row.publishedAt) return false;
     const holders = await this.miniAppRepository.find({
@@ -216,7 +391,9 @@ export class SuperAppService implements OnApplicationBootstrap {
     });
     await this.runs?.attach(holders);
     return holders.every(
-      (a) => String(a.lifecycleStatus) === 'BUILD_FAILED' || String(a.buildStatus) === 'FAILED',
+      (a) =>
+        String(a.lifecycleStatus) === 'BUILD_FAILED' ||
+        String(a.buildStatus) === 'FAILED',
     );
   }
 
@@ -224,50 +401,48 @@ export class SuperAppService implements OnApplicationBootstrap {
    * Preview the next suggested version tag without immediately saving
    */
   async getNextSuggestedVersion(): Promise<string> {
-    const latest = await this.findLatestCapability();
-    if (!latest) return 'v1.0.0';
-    const currentVer = latest.superAppVersion || 'v1.0.0';
-    if (await this.isReusableVersion(latest)) return currentVer;
-    return this.computeNextVersion(currentVer);
+    return (await this.nextVersionInSequence(false)).version;
   }
 
-  /** Next version for Official SuperApp Releases, separate from test-build versions. */
-  getNextOfficialReleaseVersion(): string {
-    const manifestPath = path.resolve(process.cwd(), 'data/super_app_release.json');
-    try {
-      if (fs.existsSync(manifestPath)) {
-        const json = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
-        if (!json?.releasedAt) {
-          return 'v1.0.0';
-        }
-      } else {
-        return 'v1.0.0';
-      }
-    } catch (_) {
-      return 'v1.0.0';
+  /**
+   * Next version for an official release: above every version already used by
+   * a test build or a release (one sequence), or the version of a release
+   * build that has not succeeded yet, to try again.
+   */
+  async getNextOfficialReleaseVersion(): Promise<string> {
+    return (await this.nextVersionInSequence(true)).version;
+  }
+
+  /** Why [version] cannot be used for a new official release, or null when it can. */
+  async releaseVersionProblem(version: string): Promise<string | null> {
+    const formatted = String(version || '')
+      .trim()
+      .replace(/^(?!v)/, 'v');
+    if (!/^v\d+\.\d+\.\d+$/.test(formatted)) {
+      return `"${version}" is not a version like v1.2.3.`;
     }
-    return this.computeNextVersion(this.getOfficialReleaseVersion());
-  }
-
-  /** Persists the latest completed Official SuperApp Release version to super_app_release.json. */
-  recordOfficialReleaseVersion(version: string): void {
-    const clean = String(version || '').trim().replace(/^v/, '');
-    if (!clean) return;
-    const manifestPath = path.resolve(process.cwd(), 'data/super_app_release.json');
-    try {
-      const existing = fs.existsSync(manifestPath)
-        ? JSON.parse(fs.readFileSync(manifestPath, 'utf-8'))
-        : {};
-      existing.superAppVersion = clean;
-      existing.releasedAt = new Date().toISOString();
-      fs.mkdirSync(path.dirname(manifestPath), { recursive: true });
-      fs.writeFileSync(manifestPath, JSON.stringify(existing, null, 2) + '\n', 'utf-8');
-    } catch (e: any) {
-      this.logger.warn(`Could not update super_app_release.json: ${e?.message}`);
+    const next = await this.getNextOfficialReleaseVersion();
+    const row = await this.superAppCapabilityRepository.findOne({
+      where: { superAppVersion: formatted },
+    });
+    if (row?.releasedAt) {
+      return `${formatted} is already an official release. Use ${next}.`;
     }
+    if (row && !row.isRelease && !(await this.isReusableVersion(row))) {
+      return `${formatted} is already used by a test build. Use ${next}.`;
+    }
+    const official = await this.resolveOfficialReleaseVersion();
+    if (official && SuperAppService.compareVersions(formatted, official) <= 0) {
+      return `${formatted} is not newer than the live release ${official}. Use ${next}.`;
+    }
+    return null;
   }
 
-  getOfficialReleaseVersion(): string {
+  /** The live release written to super_app_release.json (older backends kept it only there). */
+  private readReleaseManifest(): {
+    version: string;
+    releasedAt: string | null;
+  } | null {
     try {
       const mobileDir = this.configService.get<string>('MOBILE_APP_DIR');
       const candidatePaths = [
@@ -276,24 +451,20 @@ export class SuperAppService implements OnApplicationBootstrap {
         ...(mobileDir
           ? [path.resolve(process.cwd(), mobileDir, 'super_app_release.json')]
           : []),
-        path.resolve(
-          process.cwd(),
-          '../superapp_mobile/super_app_release.json',
-        ),
       ];
-      for (const releaseManifestPath of candidatePaths) {
-        if (fs.existsSync(releaseManifestPath)) {
-          const raw = fs.readFileSync(releaseManifestPath, 'utf-8');
-          const json = JSON.parse(raw);
-          if (json.superAppVersion) {
-            return json.superAppVersion.startsWith('v')
-              ? json.superAppVersion
-              : `v${json.superAppVersion}`;
-          }
+      for (const p of candidatePaths) {
+        if (!fs.existsSync(p)) continue;
+        const json = JSON.parse(fs.readFileSync(p, 'utf-8'));
+        if (json?.superAppVersion) {
+          const v = String(json.superAppVersion);
+          return {
+            version: v.startsWith('v') ? v : `v${v}`,
+            releasedAt: json.releasedAt || null,
+          };
         }
       }
     } catch (_) {}
-    return 'v1.0.0';
+    return null;
   }
 
   async getSuperAppInfo(): Promise<{
@@ -317,7 +488,8 @@ export class SuperAppService implements OnApplicationBootstrap {
     serverTime: string;
   }> {
     const latestCap = await this.findLatestCapability();
-    const officialVer = this.getOfficialReleaseVersion();
+    const officialVer =
+      (await this.resolveOfficialReleaseVersion()) || 'v1.0.0';
     const cleanOfficialVer = officialVer.replace(/^v/, '');
 
     const minSupportedVersion =
@@ -367,8 +539,16 @@ export class SuperAppService implements OnApplicationBootstrap {
 
   async getEcosystemStatus(): Promise<any> {
     const latest = await this.findLatestCapability();
-    const testVersion = latest?.superAppVersion || 'v1.0.0';
-    const officialVersion = this.getOfficialReleaseVersion();
+    const latestTest = await this.superAppCapabilityRepository.findOne({
+      where: { isRelease: false },
+      order: { createdAt: 'DESC' },
+    });
+    const testVersion =
+      latestTest?.superAppVersion || latest?.superAppVersion || 'v1.0.0';
+    const officialVersion = await this.resolveOfficialReleaseVersion();
+    const previousReleases = (await this.findOfficialReleases())
+      .slice(1)
+      .map((r) => ({ version: r.superAppVersion, releasedAt: r.releasedAt }));
     const activeCaps = await this.getActiveCapabilities();
     const capabilities = latest?.capabilities?.length
       ? latest.capabilities
@@ -393,6 +573,7 @@ export class SuperAppService implements OnApplicationBootstrap {
       superAppVersion: testVersion,
       superAppTestVersion: testVersion,
       officialReleaseVersion: officialVersion,
+      previousReleases,
       kernelStatus: 'OPERATIONAL',
       bridgeProtocolVersion: '1.0.0',
       securityGateEnforcement: 'STRICT',
@@ -438,27 +619,22 @@ export class SuperAppService implements OnApplicationBootstrap {
   }
 
   /**
-   * Returns list of all SuperApp releases (Live Official, Candidate Test, Archived Old).
-   * All data queried dynamically from real PostgreSQL records (superapp_capabilities & miniapps).
-   * Zero mock or hardcoded objects.
+   * Super App versions, newest first:
+   * - LIVE_OFFICIAL: the newest official release (served to end users)
+   * - ARCHIVED: earlier official releases
+   * - CANDIDATE_ASSEMBLY: the newest test build above the live release
+   * - TEST_BUILD: other test builds (published, or held by a mini app)
+   * Versions that were never built and are not held by an app are left out.
    */
   async getReleaseHistory(): Promise<any[]> {
     const allApps = await this.miniAppRepository.find();
-    const approvedApps = allApps.filter((a) =>
-      ['APPROVED', 'PUBLISHED', 'ACTIVE'].includes(a.lifecycleStatus || ''),
-    );
-    const officialVer = this.getOfficialReleaseVersion();
-    const nexusUrl =
-      this.configService.get<string>('NEXUS_BASE_URL') ||
-      this.configService.get<string>('NEXUS_URL') ||
-      'http://localhost:8081';
-
+    const official = await this.resolveOfficialReleaseVersion();
     const realCapabilities = await this.getActiveCapabilities();
-    const registeredReleases = await this.superAppCapabilityRepository.find({
-      order: { createdAt: 'DESC' },
-    });
+    const rows = (await this.superAppCapabilityRepository.find()).sort((a, b) =>
+      SuperAppService.compareVersions(b.superAppVersion, a.superAppVersion),
+    );
 
-    const formatBundledApp = (a: MiniApp, releaseStatus = 'ACTIVE') => ({
+    const formatBundledApp = (a: MiniApp, releaseStatus: string) => ({
       id: a.id,
       name: a.name,
       packageName:
@@ -471,118 +647,116 @@ export class SuperAppService implements OnApplicationBootstrap {
       permissions: Array.isArray(a.capabilities) ? a.capabilities : [],
       status: releaseStatus,
     });
+    const isLiveApp = (a: MiniApp) => String(a.lifecycleStatus) === 'ACTIVE';
+    const releasedIn = (a: MiniApp) =>
+      a.integrationConfig?.superAppReleaseVersion;
+    const digestOf = (ver: string, at: string) =>
+      crypto.createHash('sha256').update(`superapp-${ver}-${at}`).digest('hex');
+    const downloadUrl = (ver: string, type: 'release' | 'test') =>
+      `/api/download-apk?type=${type}&version=${encodeURIComponent(ver)}&appName=superapp`;
 
-    const computeDigest = (ver: string, dateStr: string) => {
-      return crypto
-        .createHash('sha256')
-        .update(`superapp-${ver}-${dateStr}`)
-        .digest('hex');
-    };
-
+    const heldVersions = new Set(
+      allApps.map((a) => a.activeTestVersion).filter(Boolean),
+    );
     const releases: any[] = [];
+    let candidateTaken = false;
 
-    if (registeredReleases.length > 0) {
-      for (let i = 0; i < registeredReleases.length; i++) {
-        const item = registeredReleases[i];
-        const isOfficial = item.superAppVersion === officialVer;
-        const isCandidate = i === 0 && !isOfficial;
-        const releaseCaps = item.capabilities?.length
-          ? item.capabilities
-          : realCapabilities;
-        const assembledDate = item.createdAt
-          ? item.createdAt.toISOString()
-          : new Date().toISOString();
-        const digest = computeDigest(item.superAppVersion, assembledDate);
+    for (const row of rows) {
+      const ver = row.superAppVersion;
+      const caps = row.capabilities?.length
+        ? row.capabilities
+        : realCapabilities;
+      const at = (
+        row.releasedAt ||
+        row.publishedAt ||
+        row.createdAt ||
+        new Date()
+      ).toISOString();
+      const base = {
+        version: ver,
+        assembledAt: at,
+        capabilities: caps,
+        gate2AuditStatus: 'PASSED',
+        integrityDigest: digestOf(ver, at),
+        apkSize: null,
+      };
 
-        if (isCandidate) {
-          releases.push({
-            version: item.superAppVersion,
-            type: 'CANDIDATE_ASSEMBLY',
-            status: 'TESTING',
-            isLive: false,
-            title: 'SuperApp Candidate Assembly',
-            description:
-              'Candidate test compilation including newly approved mini app updates and security patches.',
-            assembledAt: assembledDate,
-            releasedBy: 'Jenkins CI/CD Pipeline',
-            apkSize: '19.12 MB',
-            buildMode: 'debug',
-            apkUrl: `${nexusUrl}/repository/superapp-binaries/releases/superapp/${item.superAppVersion}/superapp-${item.superAppVersion}-debug.apk`,
-            capabilities: releaseCaps,
-            bundledMiniApps: approvedApps.map((a) =>
-              formatBundledApp(a, a.lifecycleStatus || 'TESTING'),
-            ),
-            gate2AuditStatus: 'PASSED',
-            integrityDigest: digest,
-          });
-        } else if (isOfficial) {
-          releases.push({
-            version: item.superAppVersion,
-            type: 'LIVE_OFFICIAL',
-            status: 'ACTIVE',
-            isLive: true,
-            title: 'SuperApp Live Official Release',
-            description:
-              'Currently published master binary distributed across end-user devices with verified Gate 2 integrity.',
-            assembledAt: assembledDate,
-            releasedBy: 'SA Release Master',
-            apkSize: '19.12 MB',
-            buildMode: 'release',
-            apkUrl: `${nexusUrl}/repository/superapp-binaries/releases/superapp/${item.superAppVersion}/superapp-${item.superAppVersion}-release.apk`,
-            capabilities: releaseCaps,
-            bundledMiniApps: approvedApps
-              .filter(
-                (a) =>
-                  a.currentReleaseVersion ||
-                  a.lifecycleStatus === 'ACTIVE' ||
-                  a.lifecycleStatus === 'APPROVED',
-              )
-              .map((a) => formatBundledApp(a, 'ACTIVE')),
-            gate2AuditStatus: 'PASSED',
-            integrityDigest: digest,
-          });
-        } else {
-          releases.push({
-            version: item.superAppVersion,
-            type: 'ARCHIVED',
-            status: 'PREVIOUS',
-            isLive: false,
-            title: `SuperApp Release ${item.superAppVersion}`,
-            description: `Archived release ${item.superAppVersion} recorded in database registry.`,
-            assembledAt: assembledDate,
-            releasedBy: 'SA Release Master',
-            apkSize: '19.12 MB',
-            buildMode: 'release',
-            apkUrl: `${nexusUrl}/repository/superapp-binaries/releases/superapp/${item.superAppVersion}/superapp-${item.superAppVersion}-release.apk`,
-            capabilities: releaseCaps,
-            bundledMiniApps: approvedApps
-              .slice(0, Math.max(1, Math.floor(approvedApps.length / 2)))
-              .map((a) => formatBundledApp(a, 'PREVIOUS')),
-            gate2AuditStatus: 'PASSED',
-            integrityDigest: digest,
-          });
-        }
+      if (row.releasedAt) {
+        const isLive = ver === official;
+        releases.push({
+          ...base,
+          type: isLive ? 'LIVE_OFFICIAL' : 'ARCHIVED',
+          status: isLive ? 'ACTIVE' : 'PREVIOUS',
+          isLive,
+          title: isLive
+            ? 'SuperApp Live Official Release'
+            : `SuperApp Release ${ver}`,
+          description: isLive
+            ? 'Currently published release build served to end users.'
+            : `Earlier official release ${ver}, replaced by a newer release.`,
+          releasedBy: 'superapp-release-build',
+          buildMode: 'release',
+          apkUrl: downloadUrl(ver, 'release'),
+          bundledMiniApps: allApps
+            .filter(
+              (a) =>
+                releasedIn(a) === ver ||
+                (isLive && isLiveApp(a) && !releasedIn(a)),
+            )
+            .map((a) => formatBundledApp(a, isLive ? 'ACTIVE' : 'PREVIOUS')),
+        });
+        continue;
       }
-    } else {
-      // Clean dynamic fallback if no explicit capability releases are recorded yet
-      const fallbackDate = new Date().toISOString();
+
+      if (row.isRelease) continue; // a release build that has not succeeded
+      if (!row.publishedAt && !heldVersions.has(ver)) continue; // never built
+
+      const isCandidate =
+        !candidateTaken &&
+        (!official || SuperAppService.compareVersions(ver, official) > 0);
+      if (isCandidate) candidateTaken = true;
       releases.push({
-        version: officialVer,
+        ...base,
+        type: isCandidate ? 'CANDIDATE_ASSEMBLY' : 'TEST_BUILD',
+        status: 'TESTING',
+        isLive: false,
+        title: isCandidate
+          ? 'SuperApp Candidate Assembly'
+          : `SuperApp Test Build ${ver}`,
+        description: isCandidate
+          ? 'Newest test build, with the mini apps being tested for the next release.'
+          : `Test build ${ver} (debug), not an official release.`,
+        releasedBy: 'superapp-test-build',
+        buildMode: 'debug',
+        apkUrl: downloadUrl(ver, 'test'),
+        bundledMiniApps: allApps
+          .filter((a) => a.activeTestVersion === ver || isLiveApp(a))
+          .map((a) =>
+            formatBundledApp(a, String(a.lifecycleStatus || 'TESTING')),
+          ),
+      });
+    }
+
+    if (releases.length === 0 && official) {
+      const at = new Date().toISOString();
+      releases.push({
+        version: official,
         type: 'LIVE_OFFICIAL',
         status: 'ACTIVE',
         isLive: true,
         title: 'SuperApp Live Official Release',
-        description:
-          'Currently published master binary distributed across end-user devices with verified Gate 2 integrity.',
-        assembledAt: fallbackDate,
-        releasedBy: 'SA Release Master',
-        apkSize: '19.12 MB',
+        description: 'Currently published release build served to end users.',
+        assembledAt: at,
+        releasedBy: 'superapp-release-build',
+        apkSize: null,
         buildMode: 'release',
-        apkUrl: `${nexusUrl}/repository/superapp-binaries/releases/superapp/${officialVer}/superapp-${officialVer}-release.apk`,
+        apkUrl: downloadUrl(official, 'release'),
         capabilities: realCapabilities,
-        bundledMiniApps: approvedApps.map((a) => formatBundledApp(a, 'ACTIVE')),
+        bundledMiniApps: allApps
+          .filter(isLiveApp)
+          .map((a) => formatBundledApp(a, 'ACTIVE')),
         gate2AuditStatus: 'PASSED',
-        integrityDigest: computeDigest(officialVer, fallbackDate),
+        integrityDigest: digestOf(official, at),
       });
     }
 

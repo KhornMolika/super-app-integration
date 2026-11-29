@@ -15,6 +15,66 @@ import {
 import { CapabilityGateService } from '../../../capabilities/capability-gate.service';
 import { ScanFinalizerService } from '../scan-finalizer.service';
 
+const OFFICIAL_STORES: Array<{ key: string; label: string; hosts: string[] }> =
+  [
+    {
+      key: 'playStoreUrl',
+      label: 'Google Play Store link',
+      hosts: ['play.google.com'],
+    },
+    {
+      key: 'appStoreUrl',
+      label: 'Apple App Store link',
+      hosts: ['apps.apple.com', 'itunes.apple.com'],
+    },
+  ];
+
+/**
+ * Store fallback links must be HTTPS and on the official store host, and the
+ * web fallback must be HTTPS. Found on prod: the audit passed a "Play Store"
+ * link on evil-not-a-store.example.com.
+ */
+export function auditStoreUrls(
+  cfg: Record<string, any>,
+): ValidationFindingDto[] {
+  const findings: ValidationFindingDto[] = [];
+  for (const store of OFFICIAL_STORES) {
+    const raw =
+      typeof cfg?.[store.key] === 'string' ? cfg[store.key].trim() : '';
+    if (!raw) continue;
+    let url: URL | null = null;
+    try {
+      url = new URL(raw);
+    } catch {
+      url = null;
+    }
+    const host = url?.hostname.toLowerCase() || '';
+    if (!url || url.protocol !== 'https:' || !store.hosts.includes(host)) {
+      findings.push({
+        id: `STORE_URL_${store.key.toUpperCase()}`,
+        severity: 'HIGH',
+        category: 'STORE_URL',
+        title: `${store.label} is not an official store URL`,
+        description: `"${raw}" must be an https:// link on ${store.hosts.join(' or ')}. Users who do not have the app installed would be sent there.`,
+        recommendation: `Use the official listing, e.g. https://${store.hosts[0]}/...`,
+      });
+    }
+  }
+  const web =
+    typeof cfg?.webFallbackUrl === 'string' ? cfg.webFallbackUrl.trim() : '';
+  if (web && !/^https:\/\//i.test(web)) {
+    findings.push({
+      id: 'STORE_URL_WEB_FALLBACK',
+      severity: 'MEDIUM',
+      category: 'STORE_URL',
+      title: 'Web fallback URL is not HTTPS',
+      description: `"${web}" must use https://.`,
+      recommendation: 'Serve the web fallback over HTTPS.',
+    });
+  }
+  return findings;
+}
+
 @Injectable()
 export class DeepLinkSecurityScanner {
   private readonly logger = new Logger(DeepLinkSecurityScanner.name);
@@ -106,11 +166,18 @@ export class DeepLinkSecurityScanner {
         'Verifying App Store fallback URL and TLS security...';
       await emitUpdate(stageKey);
       await this.delay(400);
-      storeStage.status = 'COMPLETED';
-      storeStage.details =
-        'Fallback store URL uses secure HTTPS transport.';
+      const storeFindings = auditStoreUrls(app.integrationConfig || {});
+      if (storeFindings.length > 0) {
+        findings.push(...storeFindings);
+        storeStage.status = 'FAILED';
+        storeStage.details = storeFindings.map((f) => f.title).join('; ');
+      } else {
+        storeStage.status = 'COMPLETED';
+        storeStage.details =
+          'Store fallbacks point to the official stores over HTTPS.';
+      }
       checks[stageKey] = {
-        passed: true,
+        passed: storeFindings.length === 0,
         details: storeStage.details,
       };
       await emitUpdate(stageKey);

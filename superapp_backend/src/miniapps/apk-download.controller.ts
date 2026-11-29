@@ -1,4 +1,12 @@
-import { Controller, Get, Query, Param, Res, Logger } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Query,
+  Param,
+  Res,
+  Logger,
+  Headers,
+} from '@nestjs/common';
 import type { Response } from 'express';
 import { Readable } from 'stream';
 import * as fs from 'fs';
@@ -16,35 +24,47 @@ export class ApkDownloadController {
     @Query('version') versionQuery: string,
     @Query('appName') appNameQuery: string,
     @Res() res: Response,
+    @Headers('range') range?: string,
   ) {
-    return this.handleStreamApk(typeQuery, versionQuery, res);
+    return this.handleStreamApk(typeQuery, versionQuery, res, range);
   }
 
   @Get(':filename')
   async downloadApkByFilename(
     @Param('filename') filenameParam: string,
     @Res() res: Response,
+    @Headers('range') range?: string,
   ) {
     const match = filenameParam?.match(
       /superapp-(test|release)-(v?\d+\.\d+\.\d+)\.apk/i,
     );
     const type = match ? match[1].toLowerCase() : 'test';
     const version = match ? match[2] : 'v0.2.5';
-    return this.handleStreamApk(type, version, res);
+    return this.handleStreamApk(type, version, res, range);
   }
 
   private async handleStreamApk(
     typeQuery: string | undefined,
     versionQuery: string | undefined,
     res: Response,
+    range?: string,
   ) {
     const isRelease = typeQuery?.trim().toLowerCase() === 'release';
     const repoName = isRelease ? 'apk-releases' : 'apk-test-builds';
     const rawVer = (versionQuery || 'v0.2.5').trim();
+    // Only plain semantic versions reach the Nexus URL
+    if (!/^v?\d+\.\d+\.\d+$/i.test(rawVer)) {
+      return res.status(400).json({
+        statusCode: 400,
+        error: 'Bad Request',
+        message: 'version must look like v1.2.3',
+      });
+    }
     const unprefixedVer = rawVer.replace(/^v(?=\d)/i, '');
-    const normVer = rawVer.startsWith('v') || rawVer.startsWith('V')
-      ? `v${unprefixedVer}`
-      : `v${unprefixedVer}`;
+    const normVer =
+      rawVer.startsWith('v') || rawVer.startsWith('V')
+        ? `v${unprefixedVer}`
+        : `v${unprefixedVer}`;
     const standardizedFilename = isRelease
       ? `superapp-release-${normVer}.apk`
       : `superapp-test-${normVer}-arm64-v8a.apk`;
@@ -67,7 +87,9 @@ export class ApkDownloadController {
       ? Buffer.from(`${nexusUser}:${nexusPass}`).toString('base64')
       : '';
 
-    const versionDirs = Array.from(new Set([normVer, unprefixedVer].filter(Boolean)));
+    const versionDirs = Array.from(
+      new Set([normVer, unprefixedVer].filter(Boolean)),
+    );
     const candidateUrls = isRelease
       ? Array.from(
           new Set(
@@ -82,7 +104,8 @@ export class ApkDownloadController {
           `${nexusBase}/repository/${repoName}/superapp/${normVer}/${standardizedFilename}`,
           `${nexusBase}/repository/${repoName}/superapp/${normVer}/superapp-test-${normVer}.apk`,
           `${nexusBase}/repository/${repoName}/superapp/${normVer}/app-debug.apk`,
-          `${nexusBase}/repository/${repoName}/superapp/latest/app-debug.apk`,
+          // No "latest" fallback: an unknown version must 404, not serve a
+          // different build under the requested version's file name.
         ];
 
     let upstreamFailure: { status?: number; message: string } | null = null;
@@ -93,6 +116,8 @@ export class ApkDownloadController {
         if (b64) {
           headers['Authorization'] = `Basic ${b64}`;
         }
+        // Resumable downloads: pass a single byte range through to Nexus
+        if (range && /^bytes=\d*-\d*$/.test(range)) headers['Range'] = range;
         const upstreamRes = await fetch(url, {
           headers,
           cache: 'no-store',
@@ -114,6 +139,12 @@ export class ApkDownloadController {
 
           const len = upstreamRes.headers.get('content-length');
           if (len) res.setHeader('Content-Length', len);
+          res.setHeader('Accept-Ranges', 'bytes');
+          if (upstreamRes.status === 206) {
+            const contentRange = upstreamRes.headers.get('content-range');
+            if (contentRange) res.setHeader('Content-Range', contentRange);
+            res.status(206);
+          }
 
           if (upstreamRes.body) {
             const nodeStream = Readable.fromWeb(upstreamRes.body as any);
@@ -137,8 +168,9 @@ export class ApkDownloadController {
       }
     }
 
-    // Local disk fallback (test builds only — never serve superapp-test.apk for type=release)
-    if (!isRelease) {
+    // Local disk fallback for development only: on a deployed server it would
+    // hand out an arbitrary build labelled with whatever version was asked for.
+    if (!isRelease && process.env.NODE_ENV !== 'production') {
       const localFallbackPath = path.resolve(
         process.cwd(),
         '../superapp_backoffice/public/superapp-test.apk',
@@ -146,7 +178,10 @@ export class ApkDownloadController {
       if (fs.existsSync(localFallbackPath)) {
         const stats = fs.statSync(localFallbackPath);
         const buf = fs.readFileSync(localFallbackPath);
-        res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+        res.setHeader(
+          'Content-Type',
+          'application/vnd.android.package-archive',
+        );
         res.setHeader(
           'Content-Disposition',
           `attachment; filename="${standardizedFilename}"`,

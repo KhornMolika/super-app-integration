@@ -115,10 +115,7 @@ export function effectivePermissions(user: any): Set<string> | null {
   if (
     normalizedRoles.some(
       (r) =>
-        r === 'ORG_ADMIN' ||
-        r === 'ADMIN' ||
-        r === 'ADMINISTRATOR' ||
-        r === 'ORGANIZATION_ADMIN',
+        r === 'ORG_ADMIN',
     )
   ) {
     [

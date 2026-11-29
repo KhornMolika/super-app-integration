@@ -235,6 +235,7 @@ export function useMiniAppRegister() {
     status: 'loading',
   });
   const [localErrors, setLocalErrors] = useState<Record<string, string>>({});
+  const [uniquenessErrors, setUniquenessErrors] = useState<Record<string, string>>({});
   const [customPermission, setCustomPermission] = useState('');
   const [showPreview, setShowPreview] = useState(false);
   const [previewUrl, setPreviewUrl] = useState('');
@@ -460,29 +461,6 @@ export function useMiniAppRegister() {
     }
 
     setLocalErrors(errors);
-
-    if (formData.appId || formData.name) {
-      const timeoutId = setTimeout(async () => {
-        try {
-          const paramsToCheck: { appId?: string; name?: string } = {};
-          if (formData.appId && !errors.appId) paramsToCheck.appId = formData.appId;
-          if (formData.name && !errors.name) paramsToCheck.name = formData.name;
-
-          if (paramsToCheck.appId || paramsToCheck.name) {
-            const data = await miniappsApi.checkExists(paramsToCheck);
-            if (data) {
-              setLocalErrors((prev) => {
-                const newErrors = { ...prev };
-                if (data.appIdExists) newErrors.appId = 'This MiniApp ID is already taken.';
-                if (data.nameExists) newErrors.name = 'This MiniApp Name is already taken.';
-                return newErrors;
-              });
-            }
-          }
-        } catch (_) {}
-      }, 600);
-      return () => clearTimeout(timeoutId);
-    }
   }, [
     formData.appId,
     formData.name,
@@ -495,8 +473,60 @@ export function useMiniAppRegister() {
     formData.integrationConfigWebView?.productionUrl,
   ]);
 
+  /**
+   * Asks the backend whether the name or App ID is already used by another
+   * mini app. Kept apart from localErrors because the field-validation effect
+   * above rebuilds localErrors on every keystroke and would wipe this result.
+   */
+  const checkUniqueness = async (): Promise<Record<string, string>> => {
+    const params: { appId?: string; name?: string; excludeId?: string } = {};
+    if (formData.appId && /^[a-z0-9_.-]+$/.test(formData.appId)) params.appId = formData.appId;
+    if (formData.name && formData.name.trim().length >= 2) params.name = formData.name.trim();
+    if (!params.appId && !params.name) return {};
+    if (modalState.createdId) params.excludeId = modalState.createdId;
+    const data = await miniappsApi.checkExists(params);
+    const errs: Record<string, string> = {};
+    if (data?.appIdExists) errs.appId = 'This MiniApp ID is already taken.';
+    if (data?.nameExists) errs.name = 'This MiniApp Name is already taken.';
+    return errs;
+  };
+
+  // Live (debounced) uniqueness feedback while typing
+  useEffect(() => {
+    let cancelled = false;
+    const timeoutId = setTimeout(async () => {
+      try {
+        const errs = await checkUniqueness();
+        if (!cancelled) setUniquenessErrors(errs);
+      } catch (_) {
+        // Network hiccup: Continue / Submit re-check and the backend enforces it too
+      }
+    }, 600);
+    return () => {
+      cancelled = true;
+      clearTimeout(timeoutId);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [formData.appId, formData.name]);
+
+  /** Re-checks uniqueness right now; returns false (and shows why) when taken. */
+  const ensureUnique = async (): Promise<boolean> => {
+    let errs: Record<string, string> = {};
+    try {
+      errs = await checkUniqueness();
+    } catch (_) {
+      return true; // cannot reach the check endpoint; backend still rejects duplicates
+    }
+    setUniquenessErrors(errs);
+    if (Object.keys(errs).length > 0) {
+      toast.error(Object.values(errs).join(' '), 'Already registered');
+      return false;
+    }
+    return true;
+  };
+
   // Aggregate errors based on active integration method
-  const allRawErrors = { ...localErrors, ...(modalState.errors || {}) };
+  const allRawErrors = { ...localErrors, ...uniquenessErrors, ...(modalState.errors || {}) };
   const allErrors = Object.entries(allRawErrors).reduce((acc, [key, val]) => {
     if (
       formData.integrationMethod !== IntegrationMethod.WEBVIEW &&
@@ -881,9 +911,14 @@ export function useMiniAppRegister() {
     }
     setIsSubmitting(true);
     const valid = await validateStep(step);
+    // Name is set on step 1; for Deep link / Flutter / Native SDK the App ID is
+    // re-derived from the package name on step 3, so re-check both there.
+    const unique = valid && (step === 1 || step === 3) ? await ensureUnique() : true;
     setIsSubmitting(false);
-    if (valid) {
+    if (valid && unique) {
       setStep((prev) => prev + 1);
+    } else if (!valid) {
+      toast.warning('Fix the highlighted fields on this step to continue.', 'Cannot continue yet');
     }
   };
 
@@ -910,6 +945,10 @@ export function useMiniAppRegister() {
 
   const handleSaveDraft = async () => {
     setIsSubmitting(true);
+    if (!(await ensureUnique())) {
+      setIsSubmitting(false);
+      return;
+    }
     const sdkFiles = { ios: pendingIosFile, android: pendingAndroidFile };
     const payload = await prepareDraftPayload(formData, pendingArchiveFile, sdkFiles);
 
@@ -949,6 +988,12 @@ export function useMiniAppRegister() {
         setStep(s);
         return;
       }
+    }
+
+    if (!(await ensureUnique())) {
+      setIsSubmitting(false);
+      setStep(1);
+      return;
     }
 
     setModalState((prev) => ({ isOpen: true, status: 'loading', createdId: prev.createdId }));

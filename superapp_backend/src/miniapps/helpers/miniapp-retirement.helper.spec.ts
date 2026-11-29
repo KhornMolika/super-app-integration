@@ -2,7 +2,7 @@ import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { MiniappRetirementHelper, RetirementActor } from './miniapp-retirement.helper';
 
 const superAdmin: RetirementActor = { id: 'sa-1', name: 'Super', roles: ['SUPER_ADMIN'] };
-const admin: RetirementActor = { id: 'ad-1', name: 'Regulator', roles: ['ADMIN'] };
+const admin: RetirementActor = { id: 'ad-1', name: 'Regulator', roles: ['ORG_ADMIN'] };
 
 function setup() {
   const repo = { save: jest.fn(async (a) => a) };
@@ -38,10 +38,40 @@ describe('MiniappRetirementHelper', () => {
       expect(res.availabilityStatus).toBe('SUSPENDED');
       expect(res.suspension).toMatchObject({ reason: 'Fraud reports', suspendedById: 'ad-1', previousAvailability: 'PRODUCTION' });
       expect(res.archiveRequest).toBeUndefined();
-      expect(notifications.notifyAdmins).not.toHaveBeenCalled();
+      // No archive request goes to the Super Admins for a plain suspend...
+      expect(notifications.notifyAdmins).not.toHaveBeenCalledWith(
+        'Archive requested', expect.anything(), expect.anything(), expect.anything(), expect.anything(), expect.anything(),
+      );
     });
 
-    it('an ADMIN can ask a Super Admin to archive in the same step', async () => {
+    it('tells the owner (with Telegram) and the admins by role (in-app, no second Telegram)', async () => {
+      const { helper, log, notifications } = setup();
+      await helper.suspend(app({ availabilityStatus: 'PRODUCTION', lifecycleStatus: 'ACTIVE' }), superAdmin, { reason: 'Fraud reports' }, log);
+      expect(notifications.createNotification).toHaveBeenCalledWith(
+        'dev-1', 'MiniApp suspended', expect.stringContaining('Fraud reports'), 'MINIAPP_SUSPENDED', 'app-1',
+      );
+      // Found on prod: Super Admins and org admins were not told in the Back Office
+      expect(notifications.notifyAdmins).toHaveBeenCalledWith(
+        'MiniApp suspended',
+        expect.stringContaining('(by Super)'),
+        'MINIAPP_SUSPENDED',
+        'app-1',
+        undefined,
+        { roles: ['SUPER_ADMIN', 'ORG_ADMIN'], skipTelegram: true, excludeUserIds: ['dev-1'] },
+      );
+    });
+
+    it('sends the Telegram through the admin broadcast when the app has no owner', async () => {
+      const { helper, log, notifications } = setup();
+      await helper.suspend(app({ ownerId: undefined, availabilityStatus: 'PRODUCTION', lifecycleStatus: 'ACTIVE' }), superAdmin, { reason: 'Fraud reports' }, log);
+      expect(notifications.createNotification).not.toHaveBeenCalled();
+      expect(notifications.notifyAdmins).toHaveBeenCalledWith(
+        'MiniApp suspended', expect.any(String), 'MINIAPP_SUSPENDED', 'app-1', undefined,
+        expect.objectContaining({ skipTelegram: false }),
+      );
+    });
+
+    it('an ORG_ADMIN can ask a Super Admin to archive in the same step', async () => {
       const { helper, log, notifications } = setup();
       const res = await helper.suspend(app(), admin, { reason: 'Data leak found', requestArchive: true }, log);
       expect(res.archiveRequest).toMatchObject({ reason: 'Data leak found', requestedById: 'ad-1' });

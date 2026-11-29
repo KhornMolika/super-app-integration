@@ -394,31 +394,35 @@ export class GitHubProvider implements GitProvider {
       );
       const parsedYaml = YAML.parse(pubspecRaw);
 
+      // Same rules as the GitLab provider. Found on prod: any repo, even one
+      // without a pubspec.yaml (vercel/next.js), was reported as a valid
+      // Flutter package with a name made up from the repo name.
       if (!parsedYaml || typeof parsedYaml !== 'object') {
-        const inferredPkg = parsed.repo
-          .toLowerCase()
-          .replace(/[^a-z0-9_]/g, '_');
         return {
-          isValid: true,
-          isFlutterPackage: true,
-          packageName: inferredPkg,
-          version: effectiveRef?.replace(/^v/, '') || '1.0.0',
+          isValid: false,
+          isFlutterPackage: false,
           path: effectivePath || undefined,
+          error: `pubspec.yaml at '${targetFile}' exists but could not be parsed as valid YAML.`,
         };
       }
 
-      const inferredName =
-        parsedYaml.name ||
-        parsed.repo.toLowerCase().replace(/[^a-z0-9_]/g, '_');
+      if (!parsedYaml.name) {
+        return {
+          isValid: false,
+          isFlutterPackage: false,
+          path: effectivePath || undefined,
+          error: `pubspec.yaml at '${targetFile}' is missing the required 'name' field.`,
+        };
+      }
+
       const hasFlutterSdk =
         parsedYaml.dependencies?.flutter !== undefined ||
         parsedYaml.flutter !== undefined ||
-        parsedYaml.environment?.flutter !== undefined ||
-        true;
+        parsedYaml.environment?.flutter !== undefined;
 
       return {
         isValid: true,
-        packageName: inferredName,
+        packageName: parsedYaml.name,
         version:
           parsedYaml.version || effectiveRef?.replace(/^v/, '') || '1.0.0',
         description: parsedYaml.description,
@@ -428,13 +432,16 @@ export class GitHubProvider implements GitProvider {
         path: effectivePath || undefined,
       };
     } catch (err: any) {
-      const inferredPkg = parsed.repo.toLowerCase().replace(/[^a-z0-9_]/g, '_');
+      // pubspec.yaml not found / not readable (wrong ref or path, or a private
+      // repo without access). The wizard turns a "not found" into guidance to
+      // use a deploy key or token.
       return {
-        isValid: true,
-        isFlutterPackage: true,
-        packageName: inferredPkg,
-        version: effectiveRef?.replace(/^v/, '') || '1.0.0',
+        isValid: false,
+        isFlutterPackage: false,
         path: effectivePath || undefined,
+        error:
+          err?.message ||
+          `File '${targetFile}' not found in the repository (404).`,
       };
     }
   }

@@ -79,12 +79,7 @@ export function isPlatformAdmin(user: AccessSubject | null | undefined): boolean
 }
 
 export function isOrgAdmin(user: AccessSubject | null | undefined): boolean {
-  const roles = roleNames(user);
-  return (
-    roles.includes('ORG_ADMIN') ||
-    roles.includes('ADMIN') ||
-    roles.includes('ORGANIZATION_ADMIN')
-  );
+  return roleNames(user).includes('ORG_ADMIN');
 }
 
 /**

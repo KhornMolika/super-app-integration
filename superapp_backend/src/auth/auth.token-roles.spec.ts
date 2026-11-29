@@ -37,7 +37,7 @@ describe('access token roles', () => {
         organization: { code: 'FTC' },
       }),
     ).toEqual(['SUPER_ADMIN']);
-    expect(await tokenRoles({ roles: [{ name: 'ADMIN' }] })).toEqual(['ADMIN']);
+    expect(await tokenRoles({ roles: [{ name: 'ORG_ADMIN' }] })).toEqual(['ORG_ADMIN']);
     expect(
       await tokenRoles({ roles: [{ name: 'MINI_APP_DEVELOPER' }] }),
     ).toEqual(['MA_DEVELOPER']);

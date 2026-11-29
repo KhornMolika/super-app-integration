@@ -494,7 +494,9 @@ export default function VersionHistoryTab({
                   </span>
                 </div>
                 <h4 className="text-xl font-extrabold text-slate-900 dark:text-slate-100 flex items-center gap-2 mt-0.5">
-                  <span>{data?.activeTestVersion || 'develop'}</span>
+                  <span title={data?.activeTestVersion ? 'Version of the SuperApp test build that includes this MiniApp' : undefined}>
+                    {data?.activeTestVersion ? `SuperApp ${data.activeTestVersion}` : 'develop'}
+                  </span>
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-extrabold uppercase bg-brand-100 text-brand-800 dark:bg-brand-900/60 dark:text-brand-300">
                     <span>TESTING</span>
                   </span>
@@ -863,9 +865,8 @@ export default function VersionHistoryTab({
 
                           // Default: Flutter Package, Native SDK, Git
                           const isFullCommit = typeof rec.gitRef === 'string' && /^[0-9a-f]{40}$/i.test(rec.gitRef);
-                          const rawChecksum =
-                            rec.checksum ||
-                            (rec.gitRef ? `sha256:${rec.gitRef.substring(0, 16)}...` : null);
+                          // Only show a real checksum, never one derived from the git ref
+                          const rawChecksum = rec.checksum || null;
 
                           return (
                             <div className="flex items-center gap-2 min-w-0">

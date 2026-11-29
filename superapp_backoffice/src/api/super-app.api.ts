@@ -3,7 +3,10 @@ import { apiClient } from './client';
 export interface EcosystemStatus {
   superAppVersion: string;
   superAppTestVersion?: string;
-  officialReleaseVersion?: string;
+  /** The Live official release; null until the first release build succeeds. */
+  officialReleaseVersion?: string | null;
+  /** Earlier official releases, newest first (not test builds). */
+  previousReleases?: Array<{ version: string; releasedAt?: string | null }>;
   integratedServices?: {
     nexusRegistry?: { url: string; status: string };
     jenkinsCiCd?: { url: string; status: string };

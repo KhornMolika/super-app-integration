@@ -295,6 +295,31 @@ export class MailService {
     });
   }
 
+  /** Official release published: one email per app owner, listing their apps. */
+  async sendReleaseReadyEmail(
+    toEmail: string,
+    version: string,
+    apkUrl: string,
+    appNames: string[],
+    consoleUrl: string,
+  ): Promise<MailDispatchResult> {
+    const template = {
+      ...MailTemplateHelper.renderReleaseReadyEmail(
+        version,
+        apkUrl,
+        appNames,
+        consoleUrl,
+      ),
+      from: `SuperApp Platform <${this.fromEmail}>`,
+    };
+    return this.dispatchLifecycleNotification(toEmail, template, {
+      dummyLog: `[DUMMY] Would have sent Release Email to ${toEmail} for ${version} (${appNames.join(', ')})`,
+      skippedLog: `[SKIPPED] Skipped Release Email to mock/test address: ${toEmail}`,
+      successLog: `Release email sent to ${toEmail} for ${version}`,
+      errorLog: `Failed to send release email to ${toEmail}`,
+    });
+  }
+
   async sendTestBuildFailedEmail(
     toEmail: string,
     appName: string,

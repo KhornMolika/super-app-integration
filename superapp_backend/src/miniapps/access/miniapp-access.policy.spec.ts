@@ -9,7 +9,7 @@ const ORG_A = 'org-a';
 const ORG_B = 'org-b';
 
 const superAdmin = { sub: 'sa', roles: ['SUPER_ADMIN'], organizationId: ORG_A };
-const adminA = { sub: 'admin-a', roles: ['ADMIN'], organizationId: ORG_A };
+const adminA = { sub: 'admin-a', roles: ['ORG_ADMIN'], organizationId: ORG_A };
 const devA = { sub: 'dev-a', roles: ['MA_DEVELOPER'], organizationId: ORG_A };
 const devB = { sub: 'dev-b', roles: ['MA_DEVELOPER'], organizationId: ORG_B };
 const staffA = { sub: 'staff-a', roles: ['STAFF'], organizationId: ORG_A };
@@ -35,7 +35,7 @@ describe('resolveMiniAppAccess', () => {
     });
   });
 
-  describe('ADMIN (organization admin)', () => {
+  describe('ORG_ADMIN (organization admin)', () => {
     it('has ADMIN on every app of their organization', () => {
       expect(resolveMiniAppAccess(adminA, otherInOrgA)).toBe(
         MiniAppAccess.ADMIN,
@@ -136,7 +136,7 @@ describe('resolveMiniAppAccess', () => {
   it('accepts roles as objects with a name (TypeORM role rows)', () => {
     expect(
       resolveMiniAppAccess(
-        { sub: 'x', roles: [{ name: 'admin' }], organizationId: ORG_A },
+        { sub: 'x', roles: [{ name: 'org_admin' }], organizationId: ORG_A },
         otherInOrgA,
       ),
     ).toBe(MiniAppAccess.ADMIN);
@@ -169,7 +169,7 @@ describe('scopeMiniAppQuery', () => {
     expect(wheres).toHaveLength(0);
   });
 
-  it('ADMIN: their organization only', () => {
+  it('ORG_ADMIN: their organization only', () => {
     const { qb, wheres } = fakeQb();
     expect(scopeMiniAppQuery(qb, 'app', adminA)).toBe(true);
     expect(wheres).toEqual([

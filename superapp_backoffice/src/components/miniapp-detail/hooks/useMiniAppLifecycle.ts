@@ -191,6 +191,18 @@ export function useMiniAppLifecycle({
         ? 'restore (it comes back as a DRAFT and must be submitted again)'
         : action;
 
+      // Readable titles for actions whose label is a sentence fragment
+      const namedTitles: Record<string, string> = {
+        'pass-testing': 'Mark Testing as Passed',
+        activate: 'Activate MiniApp',
+        submit: 'Submit for Review',
+        restore: 'Restore MiniApp',
+      };
+      const namedMessages: Record<string, string> = {
+        'pass-testing': 'Are you sure the test build works? The MiniApp can then be activated for production.',
+        activate: 'Are you sure you want to activate this MiniApp? This starts the production release build.',
+        restore: 'Are you sure you want to restore this MiniApp? It comes back as a DRAFT and must be submitted again.',
+      };
       const isConfirmed = await confirm({
         title: isPublishRev
           ? 'Publish Staged Revision to Live'
@@ -198,14 +210,14 @@ export function useMiniAppLifecycle({
           ? 'Discard Staged Revision'
           : isTestBuild
           ? 'Trigger SuperApp Test Build'
-          : `Confirm ${actionLabel}`,
+          : namedTitles[action] || `Confirm ${actionLabel}`,
         message: isPublishRev
           ? 'Are you sure you want to publish the staged revision to production? This will update the live MiniApp in the SuperApp catalog immediately.'
           : isDiscardRev
           ? 'Are you sure you want to discard this pending draft revision? Any unmerged changes will be lost.'
           : isTestBuild
           ? 'Are you sure you want to trigger the Jenkins test build? It checks the scanned package in MinIO, publishes it to Nexus if needed, compiles a release-mode test APK, uploads it to Nexus and sends it to Telegram for manual testing.'
-          : `Are you sure you want to ${actionLabel} this MiniApp?`,
+          : namedMessages[action] || `Are you sure you want to ${actionLabel} this MiniApp?`,
         confirmText: isPublishRev
           ? 'Publish Live'
           : isDiscardRev

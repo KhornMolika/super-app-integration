@@ -20,7 +20,7 @@ export function RoleSwitcher() {
       ),
     },
     {
-      id: 'ADMIN',
+      id: 'ORG_ADMIN',
       label: 'Org Admin',
       badge: 'bg-brand-50 text-brand-800 border-brand-200 dark:bg-brand-950/50 dark:text-brand-300 dark:border-brand-800',
       icon: (

@@ -10,7 +10,6 @@ export type Role =
   | 'PLATFORM_ADMIN'
   | 'APP_REVIEWER'
   | 'ORG_ADMIN'
-  | 'ADMIN'
   | 'MA_DEVELOPER'
   | 'STAFF';
 
@@ -54,17 +53,6 @@ const ROLE_PERMISSIONS: Record<Role, string[]> = {
     'organization:read', 'organization:manage',
     'audit_log:read'
   ],
-  ADMIN: [
-    'miniapp:create', 'miniapp:read', 'miniapp:update', 'miniapp:submit', 'miniapp:delete', 'miniapp:suspend',
-    'miniapp_permission:approve', 'issue:resolve',
-    'permission_proposal:read',
-    'super_app:read',
-    'user:read', 'user:manage',
-    'role:read',
-    'permission:read',
-    'organization:read', 'organization:manage',
-    'audit_log:read'
-  ],
   MA_DEVELOPER: [
     'miniapp:create', 'miniapp:read', 'miniapp:update', 'miniapp:submit',
     'permission_proposal:read', 'permission_proposal:create',
@@ -85,8 +73,6 @@ const ROLE_ALIASES: Record<string, Role> = {
   APP_REVIEWER: 'APP_REVIEWER',
   REVIEWER: 'APP_REVIEWER',
   ORG_ADMIN: 'ORG_ADMIN',
-  ADMIN: 'ORG_ADMIN',
-  ORGANIZATION_ADMIN: 'ORG_ADMIN',
   MA_DEVELOPER: 'MA_DEVELOPER',
   MINI_APP_DEVELOPER: 'MA_DEVELOPER',
   DEVELOPER: 'MA_DEVELOPER',
@@ -97,7 +83,6 @@ const ROLE_PRIORITY: Role[] = [
   'PLATFORM_ADMIN',
   'APP_REVIEWER',
   'ORG_ADMIN',
-  'ADMIN',
   'MA_DEVELOPER',
   'STAFF',
 ];
@@ -376,16 +361,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const hasRole = useCallback(
-    (r: Role) => {
-      if (role === r) return true;
-      if (
-        (r === 'ADMIN' || r === 'ORG_ADMIN') &&
-        (role === 'ADMIN' || role === 'ORG_ADMIN')
-      ) {
-        return true;
-      }
-      return false;
-    },
+    (r: Role) => role === r,
     [role]
   );
 

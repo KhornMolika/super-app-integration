@@ -128,8 +128,8 @@ export function HeaderProfile() {
               <span>Settings</span>
             </Link>
 
-            {/* Audit Logs for Super Admin & Admin */}
-            {(role === 'SUPER_ADMIN' || role === 'ADMIN') && (
+            {/* Audit Logs for Super Admin & Org Admin */}
+            {(role === 'SUPER_ADMIN' || role === 'ORG_ADMIN') && (
               <Link
                 href="/audit-logs"
                 onClick={() => setIsOpen(false)}

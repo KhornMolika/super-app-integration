@@ -394,6 +394,7 @@ export class TelegramApiHelper {
     version: string,
     appName: string,
     logger?: TelegramLogger,
+    kind: 'test' | 'release' = 'test',
   ): Promise<boolean> {
     try {
       // Only this exact build: never another version's APK under this name
@@ -406,25 +407,35 @@ export class TelegramApiHelper {
       // Same build for 64-bit ARM only (superapp-test-build --split-per-abi): about 30 MB instead
       // of ~75 MB, so it fits Telegram. Older builds have only the universal APK.
       const arm64Name = `superapp-test-${normVer}-arm64-v8a.apk`;
+      // An official release lives in apk-releases under its own names. A release
+      // card carries the release APK, never a test one (found on prod: release
+      // builds sent only the text card).
+      const isRelease = kind === 'release';
+      const repo = isRelease ? 'apk-releases' : 'apk-test-builds';
+      const releaseName = `superapp-release-${normVer}.apk`;
+      const candidates = isRelease
+        ? [`superapp-release-${normVer}-arm64-v8a.apk`, releaseName, 'app-release.apk']
+        : [arm64Name, universalName];
+      const lastCandidate = candidates[candidates.length - 1];
 
       let apk: Buffer<ArrayBuffer> | null = null;
-      let filename = universalName;
+      let filename = isRelease ? releaseName : universalName;
       let tooLargeBytes = 0;
-      for (const name of [arm64Name, universalName]) {
-        const got = await TelegramApiHelper.fetchTestApk(normVer, name, logger);
+      for (const name of candidates) {
+        const got = await TelegramApiHelper.fetchTestApk(normVer, name, logger, repo);
         if (got.tooLargeBytes) {
-          if (name === universalName) tooLargeBytes = got.tooLargeBytes;
+          if (name === lastCandidate) tooLargeBytes = got.tooLargeBytes;
           continue;
         }
         if (got.apk) {
           apk = got.apk;
-          filename = name;
+          filename = name === 'app-release.apk' ? releaseName : name;
           break;
         }
       }
       if (!apk) {
         if (tooLargeBytes) {
-          await TelegramApiHelper.sendTooLargeNotice(botToken, chatId, universalName, tooLargeBytes, apkUrlOrPath, logger);
+          await TelegramApiHelper.sendTooLargeNotice(botToken, chatId, isRelease ? releaseName : universalName, tooLargeBytes, apkUrlOrPath, logger);
         }
         return false;
       }
@@ -436,7 +447,7 @@ export class TelegramApiHelper {
         : '';
       form.append(
         'caption',
-        `📲 <b>${TelegramApiHelper.escapeHtml(appName || 'Super App')}</b> test build <code>${normVer}</code> (${(apk.length / 1048576).toFixed(1)} MB)\nOptimized 64-bit ARM APK. Tap the file to install on Android.${downloadLink}`,
+        `📲 <b>${TelegramApiHelper.escapeHtml(appName || 'Super App')}</b> ${isRelease ? 'official release' : 'test build'} <code>${normVer}</code> (${(apk.length / 1048576).toFixed(1)} MB)\n${/arm64-v8a/.test(filename) ? 'Optimized 64-bit ARM APK. ' : ''}Tap the file to install on Android.${downloadLink}`,
       );
       form.append('parse_mode', 'HTML');
       form.append('document', new Blob([apk], { type: 'application/vnd.android.package-archive' }), filename);
@@ -466,6 +477,7 @@ export class TelegramApiHelper {
     version: string,
     filename: string,
     logger?: TelegramLogger,
+    repo: 'apk-test-builds' | 'apk-releases' = 'apk-test-builds',
   ): Promise<{ apk?: Buffer<ArrayBuffer>; tooLargeBytes?: number }> {
     const nexusBase =
       process.env.NEXUS_INTERNAL_URL || process.env.NEXUS_BASE_URL
@@ -476,7 +488,7 @@ export class TelegramApiHelper {
     const headers: Record<string, string> = nexusPass
       ? { Authorization: `Basic ${Buffer.from(`${nexusUser}:${nexusPass}`).toString('base64')}` }
       : {};
-    const source = `${nexusBase}/repository/apk-test-builds/superapp/${encodeURIComponent(version)}/${filename}`;
+    const source = `${nexusBase}/repository/${repo}/superapp/${encodeURIComponent(version)}/${filename}`;
 
     const res = await fetch(source, { headers, cache: 'no-store', signal: AbortSignal.timeout(120_000) });
     if (!res.ok) {

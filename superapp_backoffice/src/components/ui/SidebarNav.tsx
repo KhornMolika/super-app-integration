@@ -119,7 +119,7 @@ const mainNavGroups: NavGroup[] = [
       {
         name: 'Banners',
         href: '/banners',
-        requiredRole: ['SUPER_ADMIN', 'PLATFORM_ADMIN', 'ORG_ADMIN', 'ADMIN'],
+        requiredRole: ['SUPER_ADMIN', 'PLATFORM_ADMIN', 'ORG_ADMIN'],
         icon: (
           <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path

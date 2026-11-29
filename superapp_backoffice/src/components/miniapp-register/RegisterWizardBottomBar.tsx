@@ -38,9 +38,17 @@ export function RegisterWizardBottomBar({
             Back
           </button>
 
+          {/*
+            Distinct keys force React to mount a fresh <button> per step.
+            Without them React reuses the same DOM node and flips its type to
+            "submit" while the step-5 Continue click is still being handled,
+            so the browser submits the form and the review step is skipped.
+          */}
           {last ? (
             <button
+              key="submit"
               type="submit"
+              data-submit-intent="review"
               disabled={blocked || isSubmitting}
               className="flex-1 sm:flex-none h-10 px-5 rounded-xl text-sm font-semibold bg-brand-600 hover:bg-brand-700 text-white disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
             >
@@ -48,6 +56,7 @@ export function RegisterWizardBottomBar({
             </button>
           ) : (
             <button
+              key="next"
               type="button"
               onClick={onNextStep}
               disabled={blocked || isSubmitting}
