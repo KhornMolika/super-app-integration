@@ -350,7 +350,7 @@ describe('TelegramService & Helper Modules', () => {
       expect(info).toHaveProperty('hasDefaultChat');
     });
 
-    it('never fetches or attaches test APKs when miniAppSet is release', async () => {
+    it('attaches the release APK (never a test APK) when miniAppSet is release', async () => {
       const sendMessageSpy = jest
         .spyOn(service, 'sendMessage')
         .mockResolvedValue(true as any);
@@ -369,7 +369,41 @@ describe('TelegramService & Helper Modules', () => {
       );
 
       expect(sendMessageSpy).toHaveBeenCalled();
-      expect(sendApkSpy).not.toHaveBeenCalled();
+      // Found on prod: release builds sent only the text card. The file must be
+      // the release build, fetched as a release.
+      expect(sendApkSpy).toHaveBeenCalledWith(
+        '-100999',
+        expect.stringContaining('type=release'),
+        'v1.0.0',
+        'superapp',
+        'release',
+      );
+      expect(sendApkSpy.mock.calls[0][1]).not.toMatch(/superapp-test-/);
+    });
+
+    it('still attaches the test APK for a test build card', async () => {
+      jest.spyOn(service, 'sendMessage').mockResolvedValue(true as any);
+      const sendApkSpy = jest
+        .spyOn(service, 'sendApkDocument')
+        .mockResolvedValue(true);
+      (service as any).defaultChatId = '-100998';
+
+      await service.notifyNotificationCreated(
+        'SuperApp Test Build Ready (v1.0.7)',
+        'Test build ready',
+        'TEST_BUILD_READY',
+        'superapp',
+        [],
+        { version: 'v1.0.7', releaseVersion: 'v1.0.7', miniAppSet: 'test' },
+      );
+
+      expect(sendApkSpy).toHaveBeenCalledWith(
+        '-100998',
+        expect.stringContaining('superapp-test-v1.0.7'),
+        'v1.0.7',
+        'superapp',
+        'test',
+      );
     });
   });
 });

@@ -320,7 +320,7 @@ describe('AccessControlService - User Organization Updates & Creation', () => {
         await expect(
           service.createUser(
             { accountType: 'CONSUMER', name: 'Dara', email: 'dara@example.io' } as any,
-            { sub: 'admin', roles: ['ADMIN'], organizationId: 'org-1' },
+            { sub: 'admin', roles: ['ORG_ADMIN'], organizationId: 'org-1' },
           ),
         ).rejects.toThrow('Only Super Administrators can create mobile app users');
         expect(consumerRepo.save).not.toHaveBeenCalled();
@@ -340,7 +340,7 @@ describe('AccessControlService - User Organization Updates & Creation', () => {
 
       mockRoleRepo.findOne.mockResolvedValueOnce({
         id: 'role-admin-id',
-        name: 'ADMIN',
+        name: 'ORG_ADMIN',
       });
       await expect(service.deleteRole('role-admin-id')).rejects.toThrow(
         /core system role and cannot be deleted/,

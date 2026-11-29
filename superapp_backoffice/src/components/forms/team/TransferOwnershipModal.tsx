@@ -23,7 +23,7 @@ export interface TransferOwnershipModalProps {
   onTransferred: (updated: any, selected?: any) => void;
 }
 
-const ELIGIBLE_ROLES = ['MA_DEVELOPER', 'ADMIN'];
+const ELIGIBLE_ROLES = ['MA_DEVELOPER', 'ORG_ADMIN'];
 
 function roleNameOf(u: User): string {
   const r = u.role?.name || u.roles?.[0]?.name || '';
@@ -217,7 +217,7 @@ export function TransferOwnershipModal({
                         {display}
                       </div>
                       <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                        {u.email} · {roleNameOf(u) === 'ADMIN' ? 'Organization admin' : 'Developer'}
+                        {u.email} · {roleNameOf(u) === 'ORG_ADMIN' ? 'Organization admin' : 'Developer'}
                       </div>
                     </div>
                     {isSelected && <CheckIcon className="w-4 h-4 text-brand-600 dark:text-brand-400 shrink-0" />}

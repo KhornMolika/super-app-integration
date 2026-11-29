@@ -522,9 +522,11 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
       }
     }
 
-    // When a test build is ready, deliver the APK binary directly into the Telegram chats
-    // Never fetch or attach test APKs for official release build notifications.
-    if (type === 'TEST_BUILD_READY' && metadata?.miniAppSet !== 'release') {
+    // When a build is ready, deliver the APK binary directly into the Telegram chats.
+    // A release card carries the release APK (from apk-releases), never a test APK.
+    // Found on prod: release builds sent only the text card, no file.
+    const isReleaseCard = metadata?.miniAppSet === 'release';
+    if (type === 'TEST_BUILD_READY') {
       const rawVer = String(
         metadata?.version || metadata?.releaseVersion || 'v0.2.4',
       );
@@ -532,11 +534,13 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
       const backofficeBase = this.backofficeBaseUrl.replace(/\/+$/, '');
       const rawApkUrl =
         String(metadata?.apkUrl || '') ||
-        `${backofficeBase}/api/download-apk/superapp-test-${version}.apk`;
+        (isReleaseCard
+          ? `${backofficeBase}/api/download-apk?type=release&version=${encodeURIComponent(version)}&appName=superapp`
+          : `${backofficeBase}/api/download-apk/superapp-test-${version}.apk`);
       const resolvedName = miniAppName || 'SuperApp';
       for (const chatId of dispatchedChats) {
         // Enforce single APK document upload per chat per version (10 minute debounce)
-        const apkKey = `${chatId}:${version}`;
+        const apkKey = `${chatId}:${isReleaseCard ? 'release' : 'test'}:${version}`;
         const lastSent = TelegramService.dispatchedBuildApkCache.get(apkKey);
         if (lastSent && Date.now() - lastSent < 600_000) {
           this.logger.log(
@@ -551,6 +555,7 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
           rawApkUrl,
           version,
           resolvedName,
+          isReleaseCard ? 'release' : 'test',
         )
           .then((sent) => {
             if (!sent) {
@@ -573,6 +578,7 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
     apkUrlOrPath: string,
     version: string,
     appName: string,
+    kind: 'test' | 'release' = 'test',
   ): Promise<boolean> {
     if (!this.isEnabled || !this.botToken || !chatId) return false;
     return TelegramApiHelper.sendApkDocument(
@@ -582,6 +588,7 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
       version,
       appName,
       this.logger,
+      kind,
     );
   }
 }

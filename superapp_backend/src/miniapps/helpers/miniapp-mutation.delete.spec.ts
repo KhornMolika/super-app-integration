@@ -2,7 +2,7 @@ import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { MiniappMutationHelper, nexusTargetsFor } from './miniapp-mutation.helper';
 
 const superAdmin = { sub: 'sa-1', roles: ['SUPER_ADMIN'] };
-const admin = { sub: 'ad-1', roles: ['ADMIN'] };
+const admin = { sub: 'ad-1', roles: ['ORG_ADMIN'] };
 const owner = { sub: 'dev-1', roles: ['MA_DEVELOPER'] };
 
 function setup(app: any, others: any[] = []) {
@@ -175,6 +175,22 @@ describe('MiniappMutationHelper.remove: MinIO cleanup', () => {
     const prefixes = storage.deleteByPrefix.mock.calls.map((c: any[]) => c[1]);
     expect(prefixes.some((p: string) => p.includes('..'))).toBe(false);
     expect(prefixes).toContain('quarantine/packages/id-1/');
+  });
+
+  it('empties the logo folder of a dotted App ID (com.fsa.x), found left behind on prod', async () => {
+    const app = hrDraft({ appId: 'com.fsa.qa_cambodia_e_tax', id: 'id-dl', integrationMethod: 'DEEP_LINK', integrationConfig: {} });
+    const { helper, storage } = withFolders(app);
+    await helper.remove('id-dl', 'dev-1', owner);
+    const prefixes = storage.deleteByPrefix.mock.calls.map((c: any[]) => `${c[0]}:${c[1]}`);
+    expect(prefixes).toContain('assets:miniapps/com.fsa.qa_cambodia_e_tax/');
+  });
+
+  it.each(['..', '.hidden', 'a/b', 'com..fsa'])('still refuses the unsafe id %s', async (bad) => {
+    const app = hrDraft({ appId: bad, id: 'id-1' });
+    const { helper, storage } = withFolders(app);
+    await helper.remove('id-1', 'dev-1', owner);
+    const prefixes = storage.deleteByPrefix.mock.calls.map((c: any[]) => c[1]);
+    expect(prefixes.some((p: string) => p.includes(bad))).toBe(false);
   });
 
   it('reports a folder it could not empty, and still deletes the app', async () => {

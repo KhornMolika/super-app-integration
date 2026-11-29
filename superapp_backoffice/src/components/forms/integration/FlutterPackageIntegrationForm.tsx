@@ -40,7 +40,7 @@ export default function FlutterPackageIntegrationForm({
   const { can, hasRole } = useAuth();
   const isSuperAdminOrAdmin =
     hasRole("SUPER_ADMIN") ||
-    hasRole("ADMIN") ||
+    hasRole("ORG_ADMIN") ||
     can("super_app:manage") ||
     can("miniapp:approve");
 

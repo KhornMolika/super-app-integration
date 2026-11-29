@@ -85,23 +85,15 @@ export class ArtifactDistributionHelper {
           ? effectiveGitRef
           : null);
 
-      const candidateSeed =
-        commitSha ||
-        v.integrationConfig?.gitRef ||
-        v.integrationConfig?.gitTag ||
-        v.integrationConfig?.gitBranch ||
-        effectiveGitRef ||
-        v.version;
-
       const rawChecksum =
         v.integrationConfig?.archiveChecksum ||
         v.integrationConfig?.checksum ||
         v.integrationConfig?.androidChecksum ||
         v.integrationConfig?.iosChecksum;
 
-      const checksum =
-        rawChecksum ||
-        `sha256:${crypto.createHash('sha256').update(`${packageName}:${v.version}:${candidateSeed}`).digest('hex')}`;
+      // Only a real artifact checksum; never synthesize one (it would look like
+      // a verified digest when nothing was hashed).
+      const checksum = rawChecksum || null;
 
       const resolvedDeveloper =
         v.releasedBy ||
@@ -154,7 +146,9 @@ export class ArtifactDistributionHelper {
           ? 'Git Repository'
           : app.integrationMethod === 'WEBVIEW'
             ? 'Web Sandbox'
-            : 'Artifact Package',
+            : app.integrationMethod === 'DEEP_LINK'
+              ? 'Deep Link (URL scheme)'
+              : 'Artifact Package',
       currentReleaseVersion: currentRelease,
       activeTestVersion: activeTest,
       draftVersion: draftVer,

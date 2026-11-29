@@ -180,7 +180,7 @@ export function TelegramTeamCard({
               </span>
             </div>
             <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-              {role === 'SUPER_ADMIN' || role === 'ADMIN'
+              {role === 'SUPER_ADMIN' || role === 'ORG_ADMIN'
                 ? 'Default broadcast Telegram group for SuperApp Operations, review alerts, and system issues.'
                 : 'Manage team Telegram notification channels associated with your user profile and registered MiniApps.'}
             </p>

@@ -91,7 +91,10 @@ function RegisterMiniAppContent() {
           className="space-y-4"
           onSubmit={(e) => {
             e.preventDefault();
-            if (step === TOTAL_STEPS) handleSubmit(e);
+            // Only the explicit "Submit for review" button may submit; this blocks
+            // stray submits (e.g. a re-used Continue button) from skipping review.
+            const submitter = (e.nativeEvent as SubmitEvent).submitter as HTMLElement | null;
+            if (step === TOTAL_STEPS && submitter?.dataset.submitIntent === 'review') handleSubmit(e);
           }}
         >
           <RegisterWizardStepContent

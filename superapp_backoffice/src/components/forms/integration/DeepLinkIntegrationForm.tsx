@@ -231,7 +231,7 @@ export default function DeepLinkIntegrationForm({
                 {packageBackendError ? (
                   <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">{packageBackendError}</p>
                 ) : (
-                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Used on Android to check if the app is installed.</p>
+                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Used on Android to check if the app is installed. For a new registration it also becomes the App ID.</p>
                 )}
               </div>
 

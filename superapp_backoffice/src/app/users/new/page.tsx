@@ -19,7 +19,6 @@ import { toast } from '@/components/ui/Toast';
 type RoleKey =
   | 'MA_DEVELOPER'
   | 'ORG_ADMIN'
-  | 'ADMIN'
   | 'APP_REVIEWER'
   | 'PLATFORM_ADMIN'
   | 'SUPER_ADMIN'
@@ -33,10 +32,6 @@ const ROLE_INFO: Record<RoleKey, { label: string; text: string }> = {
   ORG_ADMIN: {
     label: 'Organization Admin',
     text: 'Manages team users, promotional banners, and mini apps for their organization.',
-  },
-  ADMIN: {
-    label: 'Org Admin (Legacy)',
-    text: 'Manages the users and mini apps of their organization.',
   },
   APP_REVIEWER: {
     label: 'App Reviewer & Auditor',
@@ -277,13 +272,12 @@ export default function NewUserPage() {
       ROLE_ORDER.filter(
         (r) =>
           roleNames.length === 0 ||
-          roleNames.includes(r) ||
-          (r === 'ORG_ADMIN' && roleNames.includes('ADMIN')),
+          roleNames.includes(r),
       )
         .filter(
           (r) =>
             isSuper ||
-            (['ORG_ADMIN', 'ADMIN', 'MA_DEVELOPER', 'STAFF'] as RoleKey[]).includes(r),
+            (['ORG_ADMIN', 'MA_DEVELOPER', 'STAFF'] as RoleKey[]).includes(r),
         )
         .filter((r) => r !== 'SUPER_ADMIN' || superAdminAllowed),
     [roleNames, superAdminAllowed, isSuper],

@@ -1,7 +1,7 @@
 import { MiniAppRunsService } from '../../miniapps/miniapp-runs.service';
 import { testApkBuildMode } from '../../common/utils/build-mode.util';
 import { isPgUuid } from '../../common/utils/uuid.util';
-import { Injectable, Logger, Optional } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as crypto from 'crypto';
 import * as fs from 'fs';
@@ -35,6 +35,7 @@ import {
 } from './dto/release-assembly-verification.dto';
 import { applyLifecycle } from '../../miniapps/versions/miniapp-versions.service';
 import { SuperAppWebService } from '../../superapp-web/superapp-web.service';
+import { SuperAppService } from '../../super-app/super-app.service';
 
 interface VerifiedAppRecord {
   id: string;
@@ -75,6 +76,8 @@ export class ReleaseAssemblyVerificationService {
     private readonly buildMiniApps?: BuildMiniAppsService,
     @Optional()
     private readonly nativeSdkCodegen?: NativeSdkCodegenService,
+    @Optional()
+    private readonly superAppService?: SuperAppService,
   ) {}
 
   private releaseManifestPath(): string {
@@ -119,6 +122,13 @@ export class ReleaseAssemblyVerificationService {
     this.logger.log(
       `Executing Release Assembly Verification for SuperApp release ${dto.releaseVersion}...`,
     );
+
+    // Found on prod: any version could be typed in, even one already released
+    // or used by a test build, so two different APKs could share a number.
+    const versionProblem = await this.superAppService?.releaseVersionProblem(dto.releaseVersion);
+    if (versionProblem) {
+      throw new BadRequestException(versionProblem);
+    }
 
     const timestamp = new Date().toISOString();
     const verifiedApps: VerifiedAppRecord[] = [];
@@ -609,6 +619,9 @@ export class ReleaseAssemblyVerificationService {
         } catch (_) {}
       }
 
+      // Hold the number for this release, so a test build does not take it
+      await this.superAppService?.reserveReleaseVersion(dto.releaseVersion);
+
       // Trigger Jenkins SuperApp Official Release build pipeline
       const jenkinsBuildRes = await this.jenkinsService.triggerSuperAppBuild({
         appName: 'superapp',
@@ -831,6 +844,44 @@ export class ReleaseAssemblyVerificationService {
   /**
    * Handles build callback from Jenkins pipeline
    */
+  /**
+   * Official release published: email each owner of a mini app in it, once,
+   * listing their apps. Found on prod: release builds sent no email at all
+   * (only test builds did).
+   */
+  private async emailReleaseOwners(
+    releaseVersion: string | undefined,
+    apps: MiniApp[],
+  ) {
+    const version = String(releaseVersion || '').trim();
+    if (!version || !this.mailService) return;
+    const normVersion = version.startsWith('v') ? version : `v${version}`;
+    const backofficeBase = resolveBackofficeBaseUrl(
+      this.configService.get<string>('BACKOFFICE_BASE_URL') ||
+        this.configService.get<string>('WEBAPP_URL'),
+    );
+    const apkUrl = `${backofficeBase}/api/download-apk?type=release&version=${encodeURIComponent(normVersion)}&appName=superapp`;
+
+    // The same app can come twice (promoted candidate and building app), with
+    // the owner email on only one copy: key by email, names as a set.
+    const byEmail = new Map<string, Set<string>>();
+    for (const app of apps) {
+      if (!app) continue;
+      const email = (app.supportEmail || app.owner?.email || (app as any).ownerEmail || '').trim().toLowerCase();
+      if (!email) continue;
+      const names = byEmail.get(email) || new Set<string>();
+      names.add(app.name || app.appId);
+      byEmail.set(email, names);
+    }
+    for (const [email, names] of byEmail) {
+      try {
+        await this.mailService.sendReleaseReadyEmail(email, normVersion, apkUrl, [...names], `${backofficeBase}/releases`);
+      } catch (err: any) {
+        this.logger.warn(`Failed to send release email to ${email}: ${err?.message || err}`);
+      }
+    }
+  }
+
   async handleBuildCallback(body: any) {
     this.logger.log(
       `Received build callback from Jenkins for release ${body.releaseVersion}: ${body.status}`,
@@ -858,6 +909,11 @@ export class ReleaseAssemblyVerificationService {
         body.miniAppSet !== 'test' &&
         body.repoName !== 'apk-test-builds' &&
         (body.miniAppSet === 'release' || body.repoName === 'apk-releases');
+      const releasedApps: MiniApp[] = [];
+      if (isReleaseBuild && body.releaseVersion) {
+        // The release history and the live version come from here (the JSON file below is kept for older readers)
+        await this.superAppService?.markOfficialRelease(body.releaseVersion);
+      }
       if (isReleaseBuild) {
         if (body.releaseVersion) {
           const clean = String(body.releaseVersion).trim().replace(/^v/, '');
@@ -881,7 +937,7 @@ export class ReleaseAssemblyVerificationService {
             appStatus: In([AppStatus.DRAFT, AppStatus.LIVE]),
             integrationMethod: In(['FLUTTER_PACKAGE', 'NATIVE_SDK']),
           },
-          relations: { versions: true },
+          relations: { versions: true, owner: true },
         });
         for (const candidate of candidates) {
           const hasActiveVersion =
@@ -897,9 +953,13 @@ export class ReleaseAssemblyVerificationService {
             superAppReleaseVersion: body.releaseVersion,
           };
           await this.miniappRepository.save(candidate);
+          releasedApps.push(candidate);
         }
       }
       const buildingApps = await this.resolveBuildingApps(body);
+      if (isReleaseBuild) {
+        await this.emailReleaseOwners(body.releaseVersion, [...releasedApps, ...buildingApps]);
+      }
 
       const inProgress = (await this.runs?.appIdsWithBuildInProgress()) ?? [];
       if (!isReleaseBuild) {

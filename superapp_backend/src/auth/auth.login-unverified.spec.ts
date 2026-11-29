@@ -95,7 +95,7 @@ describe('AuthService.verifyOtp EMAIL_VERIFICATION nextStatus', () => {
     const { svc } = verifyService({
       id: 'u2',
       status: 'PENDING_EMAIL_VERIFICATION',
-      role: { name: 'ADMIN' },
+      role: { name: 'ORG_ADMIN' },
     });
     const r = await svc.verifyOtp({
       email: EMAIL,

@@ -20,7 +20,7 @@ export class SuperAppController {
   @Get('next-version')
   async getNextVersion() {
     const nextVersion = await this.superAppService.getNextSuggestedVersion();
-    const nextReleaseVersion = this.superAppService.getNextOfficialReleaseVersion();
+    const nextReleaseVersion = await this.superAppService.getNextOfficialReleaseVersion();
     return { nextVersion, nextReleaseVersion };
   }
 

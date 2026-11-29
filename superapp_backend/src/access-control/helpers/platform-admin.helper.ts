@@ -52,14 +52,9 @@ export function isPlatformAdmin(requester: unknown): boolean {
   return roles.includes('SUPER_ADMIN') || roles.includes('PLATFORM_ADMIN');
 }
 
-/** True for ORG_ADMIN or ADMIN (organization admin). Scope it with `requesterOrgId`. */
+/** True for ORG_ADMIN (organization admin). Scope it with `requesterOrgId`. */
 export function isOrgAdmin(requester: unknown): boolean {
-  const roles = roleNamesOf(requester);
-  return (
-    roles.includes('ORG_ADMIN') ||
-    roles.includes('ADMIN') ||
-    roles.includes('ORGANIZATION_ADMIN')
-  );
+  return roleNamesOf(requester).includes('ORG_ADMIN');
 }
 
 /** The organization a requester belongs to, from the JWT payload. */

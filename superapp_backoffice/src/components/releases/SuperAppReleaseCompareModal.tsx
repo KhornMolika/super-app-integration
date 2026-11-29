@@ -28,8 +28,8 @@ export function SuperAppReleaseCompareModal({
   defaultTargetVersion,
 }: SuperAppReleaseCompareModalProps) {
   const [history, setHistory] = useState<any[]>([]);
-  const [baseVersion, setBaseVersion] = useState<string>(defaultBaseVersion || 'v0.0.2');
-  const [targetVersion, setTargetVersion] = useState<string>(defaultTargetVersion || 'v0.0.3');
+  const [baseVersion, setBaseVersion] = useState<string>(defaultBaseVersion || '');
+  const [targetVersion, setTargetVersion] = useState<string>(defaultTargetVersion || '');
   const [diffData, setDiffData] = useState<any>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [activeTab, setActiveTab] = useState<'MINI_APPS' | 'CAPABILITIES' | 'ARTIFACTS'>('MINI_APPS');
@@ -46,11 +46,13 @@ export function SuperAppReleaseCompareModal({
         const initialBase =
           defaultBaseVersion ||
           historyData.find((r: any) => r.type === 'LIVE_OFFICIAL')?.version ||
-          'v0.0.2';
+          historyData[historyData.length - 1]?.version ||
+          '';
         const initialTarget =
           defaultTargetVersion ||
           historyData.find((r: any) => r.type === 'CANDIDATE_ASSEMBLY')?.version ||
-          'v0.0.3';
+          historyData[0]?.version ||
+          '';
 
         setBaseVersion(initialBase);
         setTargetVersion(initialTarget);
@@ -99,10 +101,18 @@ export function SuperAppReleaseCompareModal({
         </span>
       );
     }
+    if (type === 'TEST_BUILD') {
+      return (
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border border-slate-300 dark:border-slate-700">
+          <DotBadge color="slate" />
+          <span>TEST BUILD (DEBUG)</span>
+        </span>
+      );
+    }
     return (
       <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border border-slate-300 dark:border-slate-700">
         <DotBadge color="slate" />
-        <span>PREVIOUS VERSION</span>
+        <span>PREVIOUS RELEASE</span>
       </span>
     );
   };
@@ -170,8 +180,8 @@ export function SuperAppReleaseCompareModal({
                 >
                   {history.map((r) => (
                     <option key={`base-${r.version}`} value={r.version}>
-                      {r.isLive ? '[Live] ' : r.type === 'CANDIDATE_ASSEMBLY' ? '[Candidate] ' : '[Prev] '}
-                      {r.version} ({r.isLive ? 'Live Official' : r.type === 'CANDIDATE_ASSEMBLY' ? 'Candidate Build' : 'Previous Version'})
+                      {r.isLive ? '[Live] ' : r.type === 'CANDIDATE_ASSEMBLY' ? '[Candidate] ' : r.type === 'TEST_BUILD' ? '[Test] ' : '[Prev] '}
+                      {r.version} ({r.isLive ? 'Live Official' : r.type === 'CANDIDATE_ASSEMBLY' ? 'Candidate Build' : r.type === 'TEST_BUILD' ? 'Test Build' : 'Previous Release'})
                     </option>
                   ))}
                 </Select>
@@ -199,8 +209,8 @@ export function SuperAppReleaseCompareModal({
                 >
                   {history.map((r) => (
                     <option key={`target-${r.version}`} value={r.version}>
-                      {r.isLive ? '[Live] ' : r.type === 'CANDIDATE_ASSEMBLY' ? '[Candidate] ' : '[Prev] '}
-                      {r.version} ({r.isLive ? 'Live Official' : r.type === 'CANDIDATE_ASSEMBLY' ? 'Candidate Build' : 'Previous Version'})
+                      {r.isLive ? '[Live] ' : r.type === 'CANDIDATE_ASSEMBLY' ? '[Candidate] ' : r.type === 'TEST_BUILD' ? '[Test] ' : '[Prev] '}
+                      {r.version} ({r.isLive ? 'Live Official' : r.type === 'CANDIDATE_ASSEMBLY' ? 'Candidate Build' : r.type === 'TEST_BUILD' ? 'Test Build' : 'Previous Release'})
                     </option>
                   ))}
                 </Select>
@@ -264,7 +274,7 @@ export function SuperAppReleaseCompareModal({
                       {diffData?.baseRelease?.version}
                     </h4>
                     <p className="text-xs text-slate-500 mt-1">
-                      Mode: <strong className="text-slate-700 dark:text-slate-300 uppercase">{diffData?.baseRelease?.buildMode || 'release'}</strong> • Size: <strong>{diffData?.baseRelease?.apkSize || '~25 MB'}</strong>
+                      Mode: <strong className="text-slate-700 dark:text-slate-300 uppercase">{diffData?.baseRelease?.buildMode || 'release'}</strong> • Size: <strong>{diffData?.baseRelease?.apkSize || 'N/A'}</strong>
                     </p>
                   </div>
                 </div>
@@ -282,7 +292,7 @@ export function SuperAppReleaseCompareModal({
                       {diffData?.targetRelease?.version}
                     </h4>
                     <p className="text-xs text-slate-500 mt-1">
-                      Mode: <strong className="text-accent-700 dark:text-accent-300 uppercase">{diffData?.targetRelease?.buildMode || 'debug'}</strong> • Size: <strong>{diffData?.targetRelease?.apkSize || '~28 MB'}</strong>
+                      Mode: <strong className="text-accent-700 dark:text-accent-300 uppercase">{diffData?.targetRelease?.buildMode || 'debug'}</strong> • Size: <strong>{diffData?.targetRelease?.apkSize || 'N/A'}</strong>
                     </p>
                   </div>
                 </div>

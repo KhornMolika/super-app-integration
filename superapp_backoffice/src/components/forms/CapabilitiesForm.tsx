@@ -28,6 +28,36 @@ export function normalizeCapabilityKey(
   return lower;
 }
 
+/**
+ * Plain-language name of a capability for the user-facing consent sentence.
+ * Found on prod: users were shown internal ids ("access to your scan_qr_code").
+ */
+const CAPABILITY_NOUNS: Record<string, string> = {
+  camera: 'camera',
+  scan_qr_code: 'camera',
+  take_photo: 'camera',
+  open_camera: 'camera',
+  location: 'location',
+  get_location: 'location',
+  biometric_auth: 'biometrics',
+  biometrics: 'biometrics',
+  nfc: 'NFC reader',
+  microphone: 'microphone',
+  contacts: 'contacts',
+  bluetooth: 'Bluetooth',
+  secure_storage: 'secure storage',
+  storage: 'storage',
+  get_device_info: 'device information',
+  webview_runtime: 'web content runtime',
+};
+
+export function capabilityNoun(canonKey: string): string {
+  const key = (canonKey || '').toLowerCase();
+  return CAPABILITY_NOUNS[key] || key.replace(/^(get|open|request)_/, '').replace(/_/g, ' ');
+}
+
+const escapeRegex = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 export function formatCompliantPurpose(
   type: string,
   rawPurpose: string,
@@ -38,15 +68,16 @@ export function formatCompliantPurpose(
   const appLabel = appName?.trim() || '$(PRODUCT_NAME)';
   const trimmed = (rawPurpose || '').trim();
   const canonKey = normalizeCapabilityKey(type, aliasLookup);
+  const noun = capabilityNoun(canonKey);
   const meta = storeMetaMap?.[canonKey] || storeMetaMap?.[type.toLowerCase()];
-  const fallbackAction = meta?.defaultAction || `access ${type.toLowerCase()} features`;
+  const fallbackAction = meta?.defaultAction || `use ${noun} features`;
 
   if (!trimmed) {
-    return `${appLabel} requires access to your ${canonKey} to ${fallbackAction}.`;
+    return `${appLabel} requires access to your ${noun} to ${fallbackAction}.`;
   }
 
-  // If already properly formatted for this app & key, don't re-wrap it
-  const expectedPrefix = `${appLabel} requires access to your ${canonKey} to `.toLowerCase();
+  // Already properly formatted for this app & capability: don't re-wrap it
+  const expectedPrefix = `${appLabel} requires access to your ${noun} to `.toLowerCase();
   if (trimmed.toLowerCase().startsWith(expectedPrefix)) {
     return trimmed.endsWith('.') ? trimmed : `${trimmed}.`;
   }
@@ -54,9 +85,11 @@ export function formatCompliantPurpose(
   // Extract the underlying action/reason from any existing "requires" sentence
   let reason = trimmed;
 
-  // Strip out redundant "requires access to your <key> to" or similar prefixes
+  // Strip a "requires access to your <id or name> to" prefix; older purposes
+  // were saved with the internal id, newer ones with the plain name.
+  const names = [canonKey, type, noun].filter(Boolean).map(escapeRegex).join('|');
   const prefixRegex = new RegExp(
-    `^(?:.*requires\\s+)?(?:access\\s+(?:to|for)\\s+)?(?:your\\s+)?(?:${canonKey}|${type}|device|features)?\\s*(?:to|for)\\s+`,
+    `^(?:.*requires\\s+)?(?:access\\s+(?:to|for)\\s+)?(?:your\\s+)?(?:${names}|device|features)?\\s*(?:to|for)\\s+`,
     'i'
   );
   if (prefixRegex.test(reason)) {
@@ -65,8 +98,8 @@ export function formatCompliantPurpose(
     reason = reason.replace(/^.*?requires\s+/i, '').trim();
   }
 
-  // Also clean if reason still starts with "your <canonKey> to"
-  const redundantKeyRegex = new RegExp(`^(?:your\\s+)?(?:${canonKey}|${type})\\s+(?:to|for)\\s+`, 'i');
+  // Also clean if reason still starts with "your <id or name> to"
+  const redundantKeyRegex = new RegExp(`^(?:your\\s+)?(?:${names})\\s+(?:to|for)\\s+`, 'i');
   reason = reason.replace(redundantKeyRegex, '').trim();
 
   // Clean leading "to " or "for "
@@ -82,7 +115,7 @@ export function formatCompliantPurpose(
   // Lowercase the first letter of the reason
   reason = reason.charAt(0).toLowerCase() + reason.slice(1);
 
-  return `${appLabel} requires access to your ${canonKey} to ${reason}.`;
+  return `${appLabel} requires access to your ${noun} to ${reason}.`;
 }
 
 export function isStoreCompliant(purpose: string, appName?: string): boolean {
@@ -193,14 +226,22 @@ export default function CapabilitiesForm({
   const [customRequired, setCustomRequired] = useState(true);
   const [customPurpose, setCustomPurpose] = useState('');
 
+  // A custom capability is reviewed by a Super Admin, so the reason is required
+  // (the field is marked *). Found on prod: an empty reason got a generic filler.
+  const customReasonOk = customPurpose.trim().length >= 10;
+
   const handleAddCustomCapability = () => {
-    if (!customKey.trim()) return;
+    if (!customKey.trim() || !customReasonOk) return;
     setIsManuallyModified(true);
     const cleanType = customKey.trim();
     const canon = normalizeCapabilityKey(cleanType, aliasLookup);
-    const purpose =
-      customPurpose.trim() ||
-      formatCompliantPurpose(cleanType, '', formData.name, storeMetaMap, aliasLookup);
+    const purpose = formatCompliantPurpose(
+      cleanType,
+      customPurpose.trim(),
+      formData.name,
+      storeMetaMap,
+      aliasLookup,
+    );
 
     const exists = (formData.permissions || []).some(
       (p: any) => normalizeCapabilityKey(p.type, aliasLookup) === canon,
@@ -751,7 +792,8 @@ export default function CapabilitiesForm({
 
               <Button
                 type="button"
-                disabled={!customKey.trim()}
+                disabled={!customKey.trim() || !customReasonOk}
+                title={customKey.trim() && !customReasonOk ? 'Say why your app needs it (at least 10 characters)' : undefined}
                 onClick={handleAddCustomCapability}
                 size="sm"
                 className="h-8 px-3 bg-brand-600 hover:bg-brand-700 text-white text-xs shrink-0 inline-flex items-center gap-1 font-semibold cursor-pointer"

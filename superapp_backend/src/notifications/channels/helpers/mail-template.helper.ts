@@ -640,6 +640,60 @@ export class MailTemplateHelper {
     };
   }
 
+  public static renderReleaseReadyEmail(
+    version: string,
+    apkUrl: string,
+    appNames: string[],
+    consoleUrl: string,
+  ): { subject: string; html: string } {
+    const rawVersion = version || '1.0.0';
+    const displayVersion = rawVersion.startsWith('v')
+      ? rawVersion
+      : `v${rawVersion}`;
+    const escDisplayVersion = this.escapeHtml(displayVersion);
+    const escApkUrl = this.escapeHtml(apkUrl);
+    const escConsoleUrl = this.escapeHtml(consoleUrl);
+    const appList = appNames.length
+      ? `<ul style="margin: 8px 0 0 0; padding-left: 18px; font-size: 13px; color: #334155;">${appNames
+          .map((n) => `<li>${this.escapeHtml(n)}</li>`)
+          .join('')}</ul>`
+      : '';
+
+    const contentHtml = `
+      <p style="font-size: 14px; line-height: 1.6; margin-top: 0;">Hello,</p>
+      <p style="font-size: 14px; line-height: 1.6;">
+        SuperApp official release <code>${escDisplayVersion}</code> is published and live for users.
+      </p>
+
+      <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 20px; margin: 24px 0;">
+        <div style="font-size: 12px; font-weight: 700; text-transform: uppercase; color: #64748b; letter-spacing: 0.5px; margin-bottom: 4px;">
+          Your mini apps in this release
+        </div>
+        ${appList}
+        <div style="margin-top: 16px;">
+          <a href="${escApkUrl}" style="display: inline-block; background: #0f172a; color: #ffffff; text-decoration: none; padding: 10px 18px; border-radius: 6px; font-weight: 600; font-size: 13px; margin-right: 8px; margin-bottom: 8px;">
+            Download Release APK
+          </a>
+          <a href="${escConsoleUrl}" style="display: inline-block; background: #166534; color: #ffffff; text-decoration: none; padding: 10px 18px; border-radius: 6px; font-weight: 600; font-size: 13px; margin-bottom: 8px;">
+            Open Back Office
+          </a>
+        </div>
+      </div>
+    `;
+
+    return {
+      subject: `SuperApp Release ${displayVersion} is live`,
+      html: this.renderEmailLayout({
+        category: 'Production Release',
+        categoryColor: '#22c55e',
+        title: 'SuperApp Release Published',
+        borderAccentColor: '#16a34a',
+        contentHtml,
+        signatureTeam: 'SuperApp Release Operations',
+      }),
+    };
+  }
+
   public static renderTestBuildFailedEmail(
     appName: string,
     version: string,

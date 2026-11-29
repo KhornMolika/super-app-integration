@@ -1,5 +1,9 @@
 import 'reflect-metadata';
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
 import { MiniappsController } from '../miniapps.controller';
 import { MiniAppAccessService } from './miniapp-access.service';
 
@@ -69,7 +73,7 @@ const collaborators = [
 
 const USERS = {
   superAdmin: { sub: 'sa', roles: ['SUPER_ADMIN'], organizationId: ORG_B },
-  adminA: { sub: 'admin-a', roles: ['ADMIN'], organizationId: ORG_A },
+  adminA: { sub: 'admin-a', roles: ['ORG_ADMIN'], organizationId: ORG_A },
   devA: { sub: 'dev-a', roles: ['MA_DEVELOPER'], organizationId: ORG_A },
 };
 
@@ -397,5 +401,69 @@ describe('register and create organization scoping', () => {
     };
 
     await expect(controller.create(dto, devReq)).rejects.toThrow(ForbiddenException);
+  });
+});
+
+describe('register / save draft with an App ID that already exists', () => {
+  const draftOf = (app: any) => ({ ...app, lifecycleStatus: 'DRAFT' });
+
+  it("rejects another user's App ID with 409 instead of overwriting it", async () => {
+    const { controller, service } = build();
+    // App of another organization, still a DRAFT
+    service.findByAppId.mockResolvedValue(draftOf(apps[APP_OTHER_ORG]));
+    const dto: any = { appId: 'com.taken', name: 'Hijack' };
+
+    await expect(controller.create(dto, { user: USERS.devA })).rejects.toThrow(
+      ConflictException,
+    );
+    await expect(
+      controller.createDraft({ ...dto }, { user: USERS.devA }),
+    ).rejects.toThrow(ConflictException);
+    expect(service.update).not.toHaveBeenCalled();
+    expect(service.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects a same-organization app the caller does not own', async () => {
+    const { controller, service } = build();
+    service.findByAppId.mockResolvedValue(draftOf(apps[APP_SAME_ORG]));
+
+    await expect(
+      controller.createDraft(
+        { appId: 'com.same', name: 'Same org' },
+        { user: USERS.adminA },
+      ),
+    ).rejects.toThrow(ConflictException);
+    expect(service.update).not.toHaveBeenCalled();
+  });
+
+  it('lets the owner re-save their own unfinished app, with ownership locked', async () => {
+    const { controller, service } = build();
+    service.findByAppId.mockResolvedValue(draftOf(apps[APP_OWNED]));
+
+    await controller.createDraft(
+      { appId: 'com.mine', name: 'Mine' },
+      { user: USERS.devA },
+    );
+    expect(service.update).toHaveBeenCalledWith(
+      APP_OWNED,
+      expect.any(Object),
+      'dev-a',
+      { lockOwnership: true },
+    );
+  });
+
+  it('rejects re-registering an App ID that is already live', async () => {
+    const { controller, service } = build();
+    service.findByAppId.mockResolvedValue({
+      ...apps[APP_OWNED],
+      lifecycleStatus: 'ACTIVE',
+    });
+
+    await expect(
+      controller.create(
+        { appId: 'com.live', name: 'Live' } as any,
+        { user: USERS.devA },
+      ),
+    ).rejects.toThrow(ConflictException);
   });
 });

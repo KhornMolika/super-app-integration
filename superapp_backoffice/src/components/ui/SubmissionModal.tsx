@@ -365,7 +365,7 @@ export default function SubmissionModal({
 
             {/* Bottom Footer */}
             <div className="px-6 py-3.5 bg-slate-50/80 dark:bg-slate-900/60 border-t border-slate-200/80 dark:border-slate-700/80 flex items-center justify-end shrink-0">
-              <Button
+              <Button type="button"
                 variant="outline"
                 onClick={onRunInBackground}
                 className="h-9 px-4 text-xs sm:text-sm font-semibold inline-flex items-center gap-2 shadow-2xs"
@@ -395,7 +395,7 @@ export default function SubmissionModal({
                 <span>Redirecting to management console...</span>
               </p>
             ) : (
-              <Button
+              <Button type="button"
                 onClick={onSuccessContinue || onClose}
                 className="h-10 px-6 text-sm font-semibold inline-flex items-center gap-2"
               >
@@ -440,7 +440,7 @@ export default function SubmissionModal({
                 </div>
 
                 <div className="flex space-x-3 w-full">
-                  <Button
+                  <Button type="button"
                     variant="outline"
                     className="flex-1 h-10 text-sm font-semibold inline-flex items-center justify-center gap-2"
                     onClick={onClose}
@@ -487,7 +487,7 @@ export default function SubmissionModal({
               )}
 
               <div className="flex space-x-3 w-full">
-                <Button
+                <Button type="button"
                   variant="outline"
                   className="flex-1 h-10 text-sm font-semibold inline-flex items-center justify-center gap-2"
                   onClick={onClose}
@@ -496,7 +496,7 @@ export default function SubmissionModal({
                   <span>{hasErrorEntries ? 'Review Fields' : 'Close'}</span>
                 </Button>
                 {state.createdId && (
-                  <Button
+                  <Button type="button"
                     className="flex-1 h-10 text-sm font-semibold inline-flex items-center justify-center gap-2"
                     onClick={() => router.push(`/miniapps/${state.createdId}/security`)}
                   >

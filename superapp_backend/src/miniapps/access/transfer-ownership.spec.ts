@@ -34,7 +34,7 @@ function setup(over: { identities?: any[]; collaborators?: any[] } = {}) {
   const identities: any[] = over.identities ?? [
     identity('old', 'org-a', 'MA_DEVELOPER'),
     identity('new', 'org-a', 'MA_DEVELOPER'),
-    identity('admin-a', 'org-a', 'ADMIN'),
+    identity('admin-a', 'org-a', 'ORG_ADMIN'),
     identity('outsider', 'org-b', 'MA_DEVELOPER'),
     identity('staff', 'org-a', 'STAFF'),
     identity('pending', 'org-a', 'MA_DEVELOPER', 'PENDING_APPROVAL'),

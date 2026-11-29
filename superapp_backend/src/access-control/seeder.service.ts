@@ -181,30 +181,6 @@ export class SeederService implements OnApplicationBootstrap {
         ],
       },
       {
-        name: 'ADMIN',
-        description:
-          'Organization Administrator (Legacy Alias)',
-        perms: [
-          'miniapp:create',
-          'miniapp:read',
-          'miniapp:update',
-          'miniapp:delete',
-          'miniapp:suspend',
-          'miniapp:submit',
-          'miniapp_permission:approve',
-          'issue:resolve',
-          'permission_proposal:read',
-          'super_app:read',
-          'user:read',
-          'user:manage',
-          'role:read',
-          'permission:read',
-          'organization:read',
-          'organization:manage',
-          'audit_log:read',
-        ],
-      },
-      {
         name: 'MA_DEVELOPER',
         description:
           'MiniApp Developer for building, testing, verifying, and submitting MiniApps',
@@ -253,7 +229,7 @@ export class SeederService implements OnApplicationBootstrap {
     }
 
     const superAdminRole = rolesMap.get('SUPER_ADMIN')!;
-    const adminRole = rolesMap.get('ORG_ADMIN') || rolesMap.get('ADMIN')!;
+    const adminRole = rolesMap.get('ORG_ADMIN')!;
 
     // 3. Seed Root Authority: Non-Bank Financial Services Authority (FSA) with null parent
     const rootFsaData = {

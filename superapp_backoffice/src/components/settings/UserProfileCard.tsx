@@ -82,7 +82,7 @@ export function UserProfileCard({
   const roleBadgeStyle =
     role === 'SUPER_ADMIN'
       ? 'bg-purple-500/10 text-purple-400 border-purple-500/25 ring-1 ring-purple-500/20'
-      : role === 'ADMIN'
+      : role === 'ORG_ADMIN'
       ? 'bg-brand-500/10 text-brand-400 border-brand-500/25 ring-1 ring-brand-500/20'
       : 'bg-sky-500/10 text-sky-400 border-sky-500/25 ring-1 ring-sky-500/20';
 
@@ -101,7 +101,7 @@ export function UserProfileCard({
   const accessScopeLabel =
     role === 'SUPER_ADMIN'
       ? 'Runs the platform across every organization'
-      : role === 'ADMIN'
+      : role === 'ORG_ADMIN'
       ? 'Manages the users and mini apps of their organization'
       : 'MiniApp Development, Sandbox Testing & Submissions';
 

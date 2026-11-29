@@ -62,7 +62,7 @@ export function UserPermissionsTab({ user, roles = [] }: UserPermissionsTabProps
 
     // 3. Fallback baseline if role permissions array is empty in seed
     if (set.size === 0) {
-      if (primaryRole === 'ADMIN') {
+      if (primaryRole === 'ORG_ADMIN') {
         [
           'miniapp:read',
           'miniapp:create',

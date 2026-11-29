@@ -59,7 +59,7 @@ export function CreateProposalModal({
   initialDescription = '',
 }: CreateProposalModalProps) {
   const { user, hasRole } = useAuth();
-  const isSuper = hasRole('SUPER_ADMIN') || hasRole('ADMIN');
+  const isSuper = hasRole('SUPER_ADMIN') || hasRole('ORG_ADMIN');
 
   const [scopeType, setScopeType] = useState<ScopeType>('platform');
   const [permissionKey, setPermissionKey] = useState(initialCapabilityKey);

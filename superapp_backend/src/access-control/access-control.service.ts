@@ -53,7 +53,7 @@ export const OFFICIAL_SEEDS: Record<
     name: 'Hutmonineat Sea',
     roleName: 'SUPER_ADMIN',
   },
-  'lymoly1122@gmail.com': { name: 'Ly Moly', roleName: 'ADMIN' },
+  'lymoly1122@gmail.com': { name: 'Ly Moly', roleName: 'ORG_ADMIN' },
 };
 
 @Injectable()
@@ -1093,8 +1093,7 @@ export class AccessControlService {
     const isPrivileged =
       roleName === 'SUPER_ADMIN' ||
       roleName === 'PLATFORM_ADMIN' ||
-      roleName === 'ORG_ADMIN' ||
-      roleName === 'ADMIN';
+      roleName === 'ORG_ADMIN';
     const nextStatus = isPrivileged ? 'ACTIVE' : 'PENDING_APPROVAL';
     identity.status = nextStatus;
     identity.emailVerifiedAt = new Date();
@@ -1298,7 +1297,6 @@ export class AccessControlService {
       'PLATFORM_ADMIN',
       'APP_REVIEWER',
       'ORG_ADMIN',
-      'ADMIN',
       'MA_DEVELOPER',
       'STAFF',
     ];
@@ -1335,7 +1333,6 @@ export class AccessControlService {
       'PLATFORM_ADMIN',
       'APP_REVIEWER',
       'ORG_ADMIN',
-      'ADMIN',
       'MA_DEVELOPER',
       'STAFF',
     ];

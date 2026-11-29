@@ -43,7 +43,7 @@ function setup(opts: {
 }
 
 const superAdmin = { sub: 'sa', roles: ['SUPER_ADMIN'], organizationId: 'ftc' };
-const adminA = { sub: 'a', roles: ['ADMIN'], organizationId: 'org-a' };
+const adminA = { sub: 'a', roles: ['ORG_ADMIN'], organizationId: 'org-a' };
 
 describe('user availability', () => {
   it('reports a taken email, ignoring case and spaces', async () => {

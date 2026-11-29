@@ -16,7 +16,7 @@ export function TelegramGuidelineCard({
   activeGuideTab,
   setActiveGuideTab,
 }: TelegramGuidelineCardProps) {
-  const isSuperAdminOrAdmin = role === 'SUPER_ADMIN' || role === 'ADMIN';
+  const isSuperAdminOrAdmin = role === 'SUPER_ADMIN' || role === 'ORG_ADMIN';
 
   return (
     <Card className="p-6 sm:p-7 border-slate-200/80 dark:border-slate-800/80 shadow-xs rounded-2xl">

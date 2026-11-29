@@ -86,7 +86,8 @@ describe('ReleaseAssemblyVerificationService', () => {
     mailService = {
       sendTestBuildReadyEmail: jest.fn().mockResolvedValue(true),
       sendTestBuildFailedEmail: jest.fn().mockResolvedValue(true),
-    };
+      sendReleaseReadyEmail: jest.fn().mockResolvedValue(true),
+    } as any;
 
     mockMiniappRepo = {
       findOne: jest.fn().mockResolvedValue({
@@ -388,6 +389,17 @@ describe('ReleaseAssemblyVerificationService', () => {
         expect.objectContaining({ miniAppSet: 'release', buildType: 'release' }),
       );
       expect(mailService.sendTestBuildReadyEmail).not.toHaveBeenCalled();
+      // Found on prod: a release sent no email. Each owner gets one release email.
+      expect((mailService as any).sendReleaseReadyEmail).toHaveBeenCalledWith(
+        'o@x.com',
+        'v1.0.0',
+        expect.stringContaining('type=release&version=v1.0.0'),
+        expect.arrayContaining(['Flutter Artifact']),
+        expect.stringContaining('/releases'),
+      );
+      expect(
+        ((mailService as any).sendReleaseReadyEmail as jest.Mock).mock.calls.filter((c: any[]) => c[0] === 'o@x.com'),
+      ).toHaveLength(1);
       expect(fs.existsSync(tempManifestPath)).toBe(true);
       expect(res).toEqual({ success: true });
     });
@@ -815,6 +827,56 @@ describe('ReleaseAssemblyVerificationService', () => {
       expect(nativeExports).toContain(BuildMiniAppsService);
       expect(nativeImports.some((m) => m?.forwardRef?.() === IntegrationsModule)).toBe(true);
       expect(intImports.some((m) => m?.forwardRef?.() === NativeSdkCodegenModule)).toBe(true);
+    });
+  });
+  describe('official release versions (SuperAppService)', () => {
+    const app = { id: 'app-1', name: 'Banking MiniApp', packageName: 'ma_flutter_banking', version: '1.0.0' };
+    let superApp: any;
+    beforeEach(() => {
+      superApp = {
+        releaseVersionProblem: jest.fn().mockResolvedValue(null),
+        reserveReleaseVersion: jest.fn().mockResolvedValue(undefined),
+        markOfficialRelease: jest.fn().mockResolvedValue(undefined),
+      };
+      (service as any).superAppService = superApp;
+    });
+
+    it('refuses a version that is already released or used, before any build', async () => {
+      superApp.releaseVersionProblem.mockResolvedValue('v1.5.3 is already an official release. Use v1.5.4.');
+      await expect(
+        service.verifyAndAssembleRelease({ releaseVersion: 'v1.5.3', miniApps: [app] }),
+      ).rejects.toThrow(/already an official release/);
+      expect(jenkinsService.triggerSuperAppBuild).not.toHaveBeenCalled();
+      expect(superApp.reserveReleaseVersion).not.toHaveBeenCalled();
+    });
+
+    it('holds the version before Jenkins starts the release build', async () => {
+      await service.verifyAndAssembleRelease({ releaseVersion: '1.0.0', miniApps: [app] });
+      expect(superApp.reserveReleaseVersion).toHaveBeenCalledWith('1.0.0');
+      expect(superApp.reserveReleaseVersion.mock.invocationCallOrder[0]).toBeLessThan(
+        (jenkinsService.triggerSuperAppBuild as jest.Mock).mock.invocationCallOrder[0],
+      );
+    });
+
+    it('records the release when the release build succeeds, not for a test build', async () => {
+      await service.handleBuildCallback({
+        appName: 'superapp', releaseVersion: 'v1.5.4', status: 'COMPLETED',
+        buildType: 'release', miniAppSet: 'release', repoName: 'apk-releases',
+      } as any);
+      expect(superApp.markOfficialRelease).toHaveBeenCalledWith('v1.5.4');
+
+      superApp.markOfficialRelease.mockClear();
+      await service.handleBuildCallback({
+        appName: 'superapp', releaseVersion: 'v1.5.5', status: 'COMPLETED',
+        buildType: 'debug', miniAppSet: 'test', repoName: 'apk-test-builds',
+      } as any);
+      expect(superApp.markOfficialRelease).not.toHaveBeenCalled();
+
+      await service.handleBuildCallback({
+        appName: 'superapp', releaseVersion: 'v1.5.6', status: 'FAILED',
+        buildType: 'release', miniAppSet: 'release', repoName: 'apk-releases',
+      } as any);
+      expect(superApp.markOfficialRelease).not.toHaveBeenCalled();
     });
   });
 });

@@ -320,5 +320,26 @@ describe('MiniappLifecycleHelper - Revision & Approval Lifecycle', () => {
         expect.objectContaining({ releaseVersion: 'v1.1.1' }),
       );
     });
+
+    it('uses the newest built Super App version instead of registering a new one (no APK would exist)', async () => {
+      const superApp = (helper as any).superAppService;
+      superApp.getLatestPublishedVersion = jest.fn().mockResolvedValue('v1.5.0');
+      superApp.getAndRegisterNextVersion.mockClear();
+      const app: MiniApp = {
+        id: 'app-webview-2',
+        appId: 'com.test.webview2',
+        name: 'Web MiniApp 2',
+        lifecycleStatus: 'IN_REVIEW',
+        status: 'IN_REVIEW',
+        integrationMethod: 'WEBVIEW',
+        validationStatus: 'PASSED',
+        ownerId: 'user-1',
+      } as any;
+
+      const result = await helper.startTesting(app, 'admin-1', mockLogActivityFn);
+
+      expect(result.activeTestVersion).toBe('v1.5.0');
+      expect(superApp.getAndRegisterNextVersion).not.toHaveBeenCalled();
+    });
   });
 });

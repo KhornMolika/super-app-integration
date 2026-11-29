@@ -38,6 +38,8 @@ export class NotificationsService {
     miniAppId?: string,
     metadata?: any,
     skipTelegram = false,
+    /** Which admin levels also get this on Telegram (Super Admins and the app's org admins by default). */
+    telegramAdminRoles: string[] = ['SUPER_ADMIN', 'ORG_ADMIN'],
   ) {
     let saved: Notification | null = null;
     try {
@@ -147,7 +149,7 @@ export class NotificationsService {
         });
         // Super Admins always; organization admins only for their own org's apps
         const adminUsers = allUsers.filter((u) =>
-          adminReaches(u, ['SUPER_ADMIN', 'ADMIN'], appEntity?.organizationId),
+          adminReaches(u, telegramAdminRoles, appEntity?.organizationId),
         );
 
         for (const admin of adminUsers) {
@@ -192,10 +194,17 @@ export class NotificationsService {
     type: string,
     miniAppId?: string,
     metadata?: any,
-    options?: { roles?: string[] },
+    options?: {
+      roles?: string[];
+      /** In-app only: Telegram was already sent for this event (e.g. via the owner's notification). */
+      skipTelegram?: boolean;
+      /** Users already told about this event (e.g. the owner). */
+      excludeUserIds?: Array<string | null | undefined>;
+    },
   ) {
     try {
-      const roleNames = options?.roles ?? ['SUPER_ADMIN', 'ADMIN'];
+      const roleNames = options?.roles ?? ['SUPER_ADMIN', 'ORG_ADMIN'];
+      const excluded = new Set((options?.excludeUserIds || []).filter(Boolean) as string[]);
       const allUsers = await this.userRepository.find({
         relations: { staffProfile: { role: true } },
       });
@@ -207,7 +216,9 @@ export class NotificationsService {
             })
           )?.organizationId
         : undefined;
-      const admins = allUsers.filter((u) => adminReaches(u, roleNames, appOrgId));
+      const admins = allUsers.filter(
+        (u) => !excluded.has(u.id) && adminReaches(u, roleNames, appOrgId),
+      );
 
       // An explicit role filter reaches only those roles; nobody else is
       // told instead.
@@ -226,7 +237,9 @@ export class NotificationsService {
           type,
           miniAppId,
           metadata,
-          i > 0,
+          // One Telegram fan-out for the whole broadcast, limited to these roles
+          Boolean(options?.skipTelegram) || i > 0,
+          roleNames,
         );
       }
     } catch (err: any) {
@@ -396,7 +409,7 @@ export class NotificationsService {
 
 /**
  * Whether an admin notification for an app of `appOrgId` reaches user `u`:
- * SUPER_ADMIN always; ADMIN (organization admin) only when the app belongs to
+ * platform admins (SUPER_ADMIN, PLATFORM_ADMIN) always; ORG_ADMIN only when the app belongs to
  * their organization, never for alerts without an app.
  */
 function adminReaches(
@@ -406,12 +419,22 @@ function adminReaches(
 ): boolean {
   const rList: any[] =
     (u as any).roles || (u.staffProfile?.role ? [u.staffProfile.role] : []);
-  const names = rList.map((r: any) => r?.name).filter(Boolean);
-  if (names.includes('SUPER_ADMIN') && roleNames.includes('SUPER_ADMIN')) {
+  const names = rList
+    .map((r: any) => (typeof r === 'string' ? r : r?.name))
+    .filter(Boolean)
+    .map((n: string) => n.toUpperCase());
+  // Role levels. Organization admins are ORG_ADMIN only.
+  const PLATFORM = ['SUPER_ADMIN', 'PLATFORM_ADMIN'];
+  const ORG = ['ORG_ADMIN'];
+  const wantsPlatform = roleNames.some((r) => PLATFORM.includes(r));
+  const wantsOrg = roleNames.some((r) => ORG.includes(r));
+  if (wantsPlatform && names.some((n) => PLATFORM.includes(n))) {
     return true;
   }
-  if (names.includes('ADMIN') && roleNames.includes('ADMIN')) {
+  if (wantsOrg && names.some((n) => ORG.includes(n))) {
     return Boolean(appOrgId && u.staffProfile?.organizationId === appOrgId);
   }
-  return names.some((n) => n !== 'ADMIN' && roleNames.includes(n));
+  return names.some(
+    (n) => !ORG.includes(n) && !PLATFORM.includes(n) && roleNames.includes(n),
+  );
 }

@@ -27,6 +27,7 @@ function build(app: any) {
   const lifecycleHelper = {
     approve: jest.fn().mockImplementation(async (a: any) => a),
     publishRevision: jest.fn().mockImplementation(async (a: any) => a),
+    startTesting: jest.fn().mockImplementation(async (a: any) => a),
   };
   const codegen = { regenerate: jest.fn() };
   const sdkUpload = {
@@ -279,6 +280,8 @@ describe('MiniappsService four-eyes approval', () => {
   it.each([
     ['approve', 'lifecycleHelper.approve'],
     ['publishRevision', 'lifecycleHelper.publishRevision'],
+    // Approve for Test is an approval too (found on prod: the owner could do it)
+    ['startTesting', 'lifecycleHelper.startTesting'],
   ])('%s refuses the owner', async (action) => {
     const { service, lifecycleHelper } = build({ ...webview });
     await expect((service as any)[action]('1', 'owner')).rejects.toThrow(
@@ -286,6 +289,13 @@ describe('MiniappsService four-eyes approval', () => {
     );
     expect(lifecycleHelper.approve).not.toHaveBeenCalled();
     expect(lifecycleHelper.publishRevision).not.toHaveBeenCalled();
+    expect(lifecycleHelper.startTesting).not.toHaveBeenCalled();
+  });
+
+  it('lets another admin approve for testing', async () => {
+    const { service, lifecycleHelper } = build({ ...webview });
+    await expect(service.startTesting('1', 'reviewer')).resolves.toBeDefined();
+    expect(lifecycleHelper.startTesting).toHaveBeenCalled();
   });
 
   it('refuses the person who submitted it', async () => {

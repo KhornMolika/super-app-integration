@@ -124,6 +124,18 @@ export function ReviewOverviewTab({
   const legalHttpsValid = termsValid && privacyValid;
   const isHighRisk = addedPerms.length > 0 || modifiedPerms.length > 0 || scanFailed;
   const allGatesPassing = !scanFailed && securityScore >= 80 && !isHighRisk;
+  // A first submission has no live version to fall back to or compare against.
+  const isFirstSubmission =
+    String(miniApp?.status || '').toUpperCase() !== 'ACTIVE' && !miniApp?.pendingRevision;
+  const lifecycle = String(miniApp?.lifecycleStatus || miniApp?.status || '').toUpperCase();
+  const changesRequested =
+    lifecycle === 'CHANGES_REQUESTED' ||
+    String(miniApp?.pendingRevision?.revisionStatus || '').toUpperCase() === 'CHANGES_REQUESTED';
+  const gateSummary = changesRequested
+    ? 'Changes were requested. Approval opens again once the developer resubmits.'
+    : isFirstSubmission
+    ? `Security scan passed for v${targetVersion}. Approve for Test to build it into the sandbox; it goes Live after testing passes and it is activated.`
+    : `Security scan passed for v${targetVersion}. Approving promotes it to Live while v${baseVersion} stays available for rollback.`;
 
   // Build Unified Change Matrix List
   const matrixItems = [
@@ -297,7 +309,9 @@ export function ReviewOverviewTab({
             <div>
               <div className="flex items-center gap-2 flex-wrap">
                 <h3 className="text-sm font-extrabold text-slate-900 dark:text-slate-100">
-                  {allGatesPassing
+                  {changesRequested
+                    ? 'Waiting on Developer Changes'
+                    : allGatesPassing
                     ? 'Ready for Review & Approval'
                     : 'Review Attention Required'}
                 </h3>
@@ -312,8 +326,8 @@ export function ReviewOverviewTab({
                 </span>
               </div>
               <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-                {allGatesPassing
-                  ? `Security scan passed for v${targetVersion}. Approving promotes it to Live while v${baseVersion} stays available for rollback.`
+                {allGatesPassing || changesRequested
+                  ? gateSummary
                   : scanFailed
                   ? 'Security validation failed. Request changes before approving.'
                   : 'New or modified capabilities were detected. Review the Capabilities tab before approving.'}
@@ -345,10 +359,19 @@ export function ReviewOverviewTab({
               <span className="text-xs text-slate-400 font-bold block uppercase">
                 SHA-256
               </span>
-              <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
-                <CheckCircle2 className="w-3 h-3" />
-                Matched
-              </span>
+              {checksum ? (
+                <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+                  <CheckCircle2 className="w-3 h-3" />
+                  Recorded
+                </span>
+              ) : (
+                <span
+                  className="text-xs font-bold text-slate-500 dark:text-slate-400 flex items-center gap-1"
+                  title="No package archive for this integration, so there is no checksum to verify"
+                >
+                  Not applicable
+                </span>
+              )}
             </div>
 
             {/* Gate 3: HTTPS Policy */}

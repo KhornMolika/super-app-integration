@@ -4,13 +4,14 @@ import {
   Logger,
   BadRequestException,
   BadGatewayException,
+  ConflictException,
   ForbiddenException,
   NotFoundException,
   OnApplicationBootstrap,
   Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { MiniApp } from './entities/miniapp.entity';
 import { MiniAppIssue } from './entities/miniapp-issue.entity';
 import {
@@ -328,7 +329,42 @@ export class MiniappsService implements OnApplicationBootstrap {
     if (reason) throw new ForbiddenException(reason);
   }
 
+  /**
+   * Rejects a name, App ID or slug already used by another mini app. The name
+   * has no DB constraint (case-insensitive match here); App ID and slug do,
+   * but checking first turns a raw unique-violation 500 into a clear 409.
+   */
+  async assertUnique(
+    data: { appId?: string; name?: string; slug?: string },
+    excludeId?: string,
+  ) {
+    const { appIdExists, nameExists } = await this.checkExists(
+      data.appId?.trim() || undefined,
+      data.name?.trim() || undefined,
+      excludeId,
+    );
+    let slugExists = false;
+    if (data.slug?.trim()) {
+      const qb = this.miniappRepository
+        .createQueryBuilder('app')
+        .where('app.slug = :slug', { slug: data.slug.trim() });
+      if (excludeId) qb.andWhere('app.id != :excludeId', { excludeId });
+      slugExists = (await qb.getCount()) > 0;
+    }
+    const taken = [
+      nameExists && `name "${data.name?.trim()}"`,
+      appIdExists && `App ID "${data.appId?.trim()}"`,
+      slugExists && `slug "${data.slug?.trim()}"`,
+    ].filter(Boolean);
+    if (taken.length) {
+      throw new ConflictException(
+        `A mini app with this ${taken.join(' and ')} already exists.`,
+      );
+    }
+  }
+
   async create(data: Partial<MiniApp>, actorId?: string) {
+    await this.assertUnique(data);
     return this.miniappMutationHelper.create(
       data,
       actorId,
@@ -345,6 +381,19 @@ export class MiniappsService implements OnApplicationBootstrap {
   ) {
     const existing = await this.findOne(id);
     if (!existing) throw new BadRequestException('App not found');
+    const renamed = {
+      name:
+        data.name &&
+        data.name.trim().toLowerCase() !== existing.name?.trim().toLowerCase()
+          ? data.name
+          : undefined,
+      appId:
+        data.appId && data.appId !== existing.appId ? data.appId : undefined,
+      slug: data.slug && data.slug !== existing.slug ? data.slug : undefined,
+    };
+    if (renamed.name || renamed.appId || renamed.slug) {
+      await this.assertUnique(renamed, id);
+    }
     return this.miniappMutationHelper.update(
       existing,
       data,
@@ -573,7 +622,7 @@ export class MiniappsService implements OnApplicationBootstrap {
       );
     }
     const role = profile.role?.name;
-    if (role !== 'MA_DEVELOPER' && role !== 'ADMIN') {
+    if (role !== 'MA_DEVELOPER' && role !== 'ORG_ADMIN') {
       throw new BadRequestException(
         'The new owner must be a mini app developer or an organization admin.',
       );
@@ -1161,6 +1210,9 @@ export class MiniappsService implements OnApplicationBootstrap {
   async startTesting(id: string, actorId: string) {
     const app = await this.findOne(id);
     if (!app) throw new BadRequestException('App not found');
+    // Approving for testing is an approval too (four-eyes.ts): the owner or
+    // submitter may not do it themselves. Found on prod: it was only on approve.
+    await this.assertFourEyes(app, actorId);
     return this.lifecycleHelper.startTesting(
       app,
       actorId,
@@ -1329,6 +1381,40 @@ export class MiniappsService implements OnApplicationBootstrap {
     );
   }
 
+  /**
+   * Versions store who released them as a user id; show that person's name
+   * (falls back to the stored value when the id is unknown or not an id).
+   */
+  private async resolveReleasedByNames(versions: any[]) {
+    const uuid =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const ids = [
+      ...new Set(
+        versions
+          .map((v) => v?.releasedBy)
+          .filter((v): v is string => typeof v === 'string' && uuid.test(v)),
+      ),
+    ];
+    if (!ids.length) return;
+    try {
+      const rows: Array<{ id: string; name?: string; email?: string }> =
+        await this.miniappRepository.manager.getRepository(Identity).find({
+          where: { id: In(ids) },
+          select: { id: true, name: true, email: true },
+        });
+      const names = new Map(
+        rows.map((r) => [r.id, r.name || r.email?.split('@')[0] || r.id]),
+      );
+      for (const v of versions) {
+        if (names.has(v?.releasedBy)) v.releasedBy = names.get(v.releasedBy);
+      }
+    } catch (err) {
+      this.logger.warn(
+        `Could not resolve version authors: ${(err as Error).message}`,
+      );
+    }
+  }
+
   async getVersionHistory(
     id: string,
     user?: any,
@@ -1339,6 +1425,7 @@ export class MiniappsService implements OnApplicationBootstrap {
     const result = this.artifactDistributionHelper.getVersionHistory(app);
 
     const allVersions: any[] = result.versions || [];
+    await this.resolveReleasedByNames(allVersions);
     const page = Math.max(1, query.page || 1);
     const limit = Math.max(1, query.limit || 20);
     const skip = (page - 1) * limit;

@@ -1415,7 +1415,7 @@ export class MiniappLifecycleHelper {
       newVal?: any,
     ) => Promise<void>,
   ) {
-    const reason = typeof decision === 'string' ? decision : (decision?.reason || 'Administrative review decision.');
+    const reason = typeof decision === 'string' ? decision : (decision?.reason || decision?.notes || 'Administrative review decision.');
     const category = typeof decision === 'object' ? (decision?.category || 'GENERAL') : 'GENERAL';
     const checklist = typeof decision === 'object' && Array.isArray(decision?.checklist) ? decision.checklist : [];
     const targetFiles = typeof decision === 'object' && Array.isArray(decision?.targetFiles) ? decision.targetFiles : [];
@@ -1509,7 +1509,7 @@ export class MiniappLifecycleHelper {
       newVal?: any,
     ) => Promise<void>,
   ) {
-    const reason = typeof decision === 'string' ? decision : (decision?.reason || 'Please update the configuration and resubmit.');
+    const reason = typeof decision === 'string' ? decision : (decision?.reason || decision?.notes || 'Please update the configuration and resubmit.');
     const category = typeof decision === 'object' ? (decision?.category || 'GENERAL') : 'GENERAL';
     const checklist = typeof decision === 'object' && Array.isArray(decision?.checklist) ? decision.checklist : [];
     const targetFiles = typeof decision === 'object' && Array.isArray(decision?.targetFiles) ? decision.targetFiles : [];
@@ -1627,6 +1627,22 @@ export class MiniappLifecycleHelper {
     return app;
   }
 
+  /**
+   * Super App test version for a mini app entering testing. WebView / Deep
+   * link apps are not compiled in, so they use the newest version that was
+   * actually built; registering a new one would leave a test-APK link with no
+   * APK behind it (found on prod: v1.5.1 / v1.5.2 had no build).
+   */
+  private async testVersionFor(isDynamic: boolean): Promise<string> {
+    if (isDynamic) {
+      const built = await this.superAppService
+        .getLatestPublishedVersion?.()
+        .catch(() => null);
+      if (built) return built;
+    }
+    return this.superAppService.getAndRegisterNextVersion();
+  }
+
   async startTesting(
     app: MiniApp,
     actorId: string,
@@ -1705,8 +1721,7 @@ export class MiniappLifecycleHelper {
         app.availabilityStatus === MiniAppAvailabilityStatus.PRODUCTION) &&
       app.pendingRevision
     ) {
-      const releaseVersion =
-        await this.superAppService.getAndRegisterNextVersion();
+      const releaseVersion = await this.testVersionFor(isDynamic);
       app.activeTestVersion = releaseVersion;
       app.pendingRevision = {
         ...app.pendingRevision,
@@ -1840,8 +1855,7 @@ export class MiniappLifecycleHelper {
         },
       };
 
-      const releaseVersion =
-        await this.superAppService.getAndRegisterNextVersion();
+      const releaseVersion = await this.testVersionFor(true);
       app.activeTestVersion = releaseVersion;
       app.integrationConfig = {
         ...(app.integrationConfig || {}),

@@ -289,7 +289,7 @@ function MiniAppsContent() {
   // Admins choose between every app in their reach and their own; everyone
   // else always sees the apps they own or collaborate on.
   const isPlatformAdmin = hasRole('SUPER_ADMIN');
-  const isAdmin = isPlatformAdmin || hasRole('ADMIN');
+  const isAdmin = isPlatformAdmin || hasRole('ORG_ADMIN');
   const defaultScope: Scope = isAdmin ? 'all' : 'mine';
 
   const [state, setState] = useState<ListState>(() => readState(searchParams, defaultScope));

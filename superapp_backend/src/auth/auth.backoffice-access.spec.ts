@@ -20,12 +20,12 @@ async function service(user: Record<string, unknown> | null) {
   return { svc, jwt };
 }
 
-describe('Backoffice access: SUPER_ADMIN, ADMIN and MA_DEVELOPER only', () => {
+describe('Backoffice access: SUPER_ADMIN, ORG_ADMIN and MA_DEVELOPER only', () => {
   afterEach(() => jest.restoreAllMocks());
 
   it('knows which roles may use the Backoffice', () => {
     expect(hasBackofficeAccess(['SUPER_ADMIN'])).toBe(true);
-    expect(hasBackofficeAccess(['ADMIN'])).toBe(true);
+    expect(hasBackofficeAccess(['ORG_ADMIN'])).toBe(true);
     expect(hasBackofficeAccess(['MA_DEVELOPER'])).toBe(true);
     expect(hasBackofficeAccess(platformRoles({ roles: ['MINI_APP_DEVELOPER'] }))).toBe(true); // legacy alias
     expect(hasBackofficeAccess(['STAFF'])).toBe(false);
@@ -33,7 +33,7 @@ describe('Backoffice access: SUPER_ADMIN, ADMIN and MA_DEVELOPER only', () => {
     expect(hasBackofficeAccess(undefined)).toBe(false);
   });
 
-  it.each(['SUPER_ADMIN', 'ADMIN', 'MA_DEVELOPER'])('%s signs in to the Backoffice', async (role) => {
+  it.each(['SUPER_ADMIN', 'ORG_ADMIN', 'MA_DEVELOPER'])('%s signs in to the Backoffice', async (role) => {
     // Super Admin belongs to the platform owner organization (FTC)
     const { svc } = await service({ roles: [{ name: role, permissions: [] }], organization: { code: 'FTC' } });
     const r = await svc.login({ email: EMAIL, password: PASSWORD } as any);

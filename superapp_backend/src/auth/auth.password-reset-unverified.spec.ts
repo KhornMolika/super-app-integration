@@ -76,7 +76,7 @@ describe('Password reset for an unverified email', () => {
   });
 
   it('an unverified admin becomes ACTIVE', async () => {
-    const { svc, accessControl } = build({ id: 'u2', status: 'PENDING_EMAIL_VERIFICATION', role: { name: 'ADMIN' } });
+    const { svc, accessControl } = build({ id: 'u2', status: 'PENDING_EMAIL_VERIFICATION', role: { name: 'ORG_ADMIN' } });
     await svc.verifyOtp({ email: EMAIL, code: '123456', purpose: 'PASSWORD_RESET' } as any);
     expect(accessControl.updateUserStatus).toHaveBeenCalledWith('u2', 'ACTIVE');
   });

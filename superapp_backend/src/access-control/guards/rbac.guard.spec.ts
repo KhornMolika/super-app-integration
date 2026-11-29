@@ -61,16 +61,16 @@ describe('RbacGuard', () => {
     (permission) => {
       expect(() =>
         guardRequiring(permission).canActivate(
-          contextFor({ email: 'a@org.kh', roles: ['ADMIN'], permissions: [] }),
+          contextFor({ email: 'a@org.kh', roles: ['ORG_ADMIN'], permissions: [] }),
         ),
       ).toThrow(ForbiddenException);
     },
   );
 
-  it('gives an ADMIN role the admin permission set', () => {
+  it('gives an ORG_ADMIN role the admin permission set', () => {
     const guard = guardRequiring('audit_log:read');
     expect(
-      guard.canActivate(contextFor({ email: 'ops@fsa.gov.kh', roles: ['ADMIN'] })),
+      guard.canActivate(contextFor({ email: 'ops@fsa.gov.kh', roles: ['ORG_ADMIN'] })),
     ).toBe(true);
   });
 
@@ -105,9 +105,9 @@ describe('isPlatformAdmin', () => {
     expect(isPlatformAdmin(undefined)).toBe(false);
   });
 
-  it('is SUPER_ADMIN only: ADMIN is an organization admin', () => {
-    expect(isPlatformAdmin({ roles: [{ name: 'ADMIN' }] })).toBe(false);
-    expect(isOrgAdmin({ roles: [{ name: 'ADMIN' }] })).toBe(true);
+  it('is SUPER_ADMIN only: ORG_ADMIN is an organization admin', () => {
+    expect(isPlatformAdmin({ roles: [{ name: 'ORG_ADMIN' }] })).toBe(false);
+    expect(isOrgAdmin({ roles: [{ name: 'ORG_ADMIN' }] })).toBe(true);
     expect(isOrgAdmin({ roles: ['SUPER_ADMIN'] })).toBe(false);
   });
 });
@@ -115,14 +115,14 @@ describe('isPlatformAdmin', () => {
 describe('canActInOrg', () => {
   it('lets SUPER_ADMIN act anywhere and everyone else only in their own org', () => {
     expect(canActInOrg({ roles: ['SUPER_ADMIN'] }, 'org-b')).toBe(true);
-    const adminA = { roles: ['ADMIN'], organizationId: 'org-a' };
+    const adminA = { roles: ['ORG_ADMIN'], organizationId: 'org-a' };
     expect(canActInOrg(adminA, 'org-a')).toBe(true);
     expect(canActInOrg(adminA, 'org-b')).toBe(false);
   });
 
   it('denies when either side has no organization', () => {
-    expect(canActInOrg({ roles: ['ADMIN'] }, 'org-a')).toBe(false);
-    expect(canActInOrg({ roles: ['ADMIN'], organizationId: 'org-a' }, null)).toBe(
+    expect(canActInOrg({ roles: ['ORG_ADMIN'] }, 'org-a')).toBe(false);
+    expect(canActInOrg({ roles: ['ORG_ADMIN'], organizationId: 'org-a' }, null)).toBe(
       false,
     );
   });
@@ -132,7 +132,7 @@ describe('review decisions are SUPER_ADMIN only', () => {
   const { effectivePermissions } = jest.requireActual('./rbac.guard');
 
   it('an organization admin gets no approve or reject from the role fallback', () => {
-    const perms: Set<string> = effectivePermissions({ roles: ['ADMIN'] });
+    const perms: Set<string> = effectivePermissions({ roles: ['ORG_ADMIN'] });
     expect(perms.has('miniapp:approve')).toBe(false);
     expect(perms.has('miniapp:reject')).toBe(false);
     expect(perms.has('miniapp:suspend')).toBe(true);

@@ -179,6 +179,20 @@ export async function validateMiniAppStep(
         errors['integrationConfigDeepLink.urlScheme'] =
           'URL Scheme is required (e.g. trustregulator:// or myapp://open)';
         isValid = false;
+      } else {
+        // Same rule as the scheme audit at submit: catch it here instead of
+        // letting the app be created with a failing scan (found on prod).
+        const scheme = conf.urlScheme.trim().split(':')[0].toLowerCase();
+        const RESERVED = ['http', 'https', 'file', 'ftp', 'data', 'javascript', 'content', 'intent', 'about', 'blob'];
+        if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(conf.urlScheme.trim())) {
+          errors['integrationConfigDeepLink.urlScheme'] =
+            'URL Scheme must look like myapp://open (letters first, then "://").';
+          isValid = false;
+        } else if (RESERVED.includes(scheme)) {
+          errors['integrationConfigDeepLink.urlScheme'] =
+            `"${scheme}" is a reserved system scheme. Use your app's own scheme (e.g. myapp://open).`;
+          isValid = false;
+        }
       }
       const webFallback = conf?.webFallbackUrl || (conf as any)?.fallbackUrl;
       if (webFallback && webFallback.trim() !== '') {

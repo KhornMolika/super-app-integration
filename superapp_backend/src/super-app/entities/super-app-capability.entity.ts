@@ -27,6 +27,14 @@ export class SuperAppCapability {
   @Column({ type: 'timestamptz', nullable: true })
   publishedAt?: Date | null;
 
+  /** The version was taken by an official release build (not a test build). */
+  @Column({ type: 'boolean', default: false })
+  isRelease!: boolean;
+
+  /** When the official release build of this version succeeded. The newest one is Live. */
+  @Column({ type: 'timestamptz', nullable: true })
+  releasedAt?: Date | null;
+
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt!: Date;
 
