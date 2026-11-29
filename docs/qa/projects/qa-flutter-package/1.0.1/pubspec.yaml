@@ -1,0 +1,15 @@
+name: qa_prod_flutter_20261130
+description: "Throwaway QA fixture for production E2E testing (1.0.1). Safe to delete."
+version: 1.0.1
+publish_to: "none"
+
+environment:
+  sdk: '>=3.6.0 <4.0.0'
+  flutter: ">=3.27.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  image_picker: ^1.1.2
+
+flutter:

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="superapp-site-verification" content="REPLACE_WITH_VERIFICATION_TOKEN">
+  <title>QA WebView mini app, version 2</title>
+  <link rel="stylesheet" href="../app.css">
+  <style>:root { --accent: #047857; }</style>
+</head>
+<body data-version="2">
+  <main>
+    <p class="badge">Version 2</p>
+    <h1>QA WebView mini app</h1>
+    <p>Second version (green badge). If this page loads after an update, the new version is live.</p>
+    <p id="bridge" class="muted">Looking for the Super App bridge...</p>
+    <div class="grid">
+      <button data-call="profile">User profile</button>
+      <button data-call="token">Sign-in token</button>
+      <button data-call="location">Location</button>
+      <button data-call="qr">Scan QR code</button>
+      <button data-call="photo">Take photo</button>
+      <button data-call="biometric">Biometrics</button>
+      <button data-call="storage">Secure storage</button>
+      <button data-call="close">Close</button>
+    </div>
+    <h2>Results</h2>
+    <ol id="log"></ol>
+  </main>
+  <script src="../app.js"></script>
+</body>
+</html>

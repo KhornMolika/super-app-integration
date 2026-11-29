@@ -2,7 +2,7 @@
 
 As of 29 Nov 2026 · Production
 
-This guide lets a tester check every Back Office and Super App feature on production, with ready test data for all four integration methods. Test files are in [`test-files/`](./test-files/).
+This guide lets a tester check every Back Office and Super App feature on production, with a QA mini app project for each integration method (two or more versions each, for update and rollback tests). Projects are in [`projects/`](./projects/), ready-made files in [`test-files/`](./test-files/).
 
 - [1. Before you start](#1-before-you-start)
 - [2. What is on production now](#2-what-is-on-production-now)
@@ -42,7 +42,8 @@ Passwords are not stored in this repository; get them from the QA lead. A Super 
 
 - An Android phone (any 64-bit phone) to install test APKs.
 - Two browser windows signed in as different roles (one normal, one incognito) to compare permissions and to check live updates.
-- The files in [`test-files/`](./test-files/) (see its README).
+- The QA projects in [`projects/`](./projects/) and the files in [`test-files/`](./test-files/) (each has a README).
+- Telegram installed on the test phone (the Deep Link target), and a Vercel or GitHub account to host your WebView test site.
 
 ---
 
@@ -59,7 +60,7 @@ Reference apps in Ly Moly's organization. Use them to compare against what you r
 
 | App | Method | State | Settings | App row ID |
 | --- | --- | --- | --- | --- |
-| Nova Insurance FSA | WebView | Live, v1.0.0 | `https://mawebviewinsurance.vercel.app`; capabilities Scan QR, Location, Biometric | `47b4bcab-e672-456c-bbc3-df97bced4291` |
+| Nova Insurance FSA | WebView | Live, v1.0.0 | App ID `com.fsa.nova_insurance_fsa`, `https://mawebviewinsurance.vercel.app`, token `tok_live_c1515393d82a6285e975fc8922041191`; capabilities Scan QR, Location, Biometric | `47b4bcab-e672-456c-bbc3-df97bced4291` |
 | Flutter Artifact | Flutter Package (archive) | Live, v1.1.2 | Package `ma_flutter_trust_regulator`, entry point `TrustRegulatorAppEntry` | `e9b9e45e-3b12-49b7-8a2a-eda02d3d9dc6` |
 | Public Repo Mini App | Flutter Package (Git) | Live, v1.0.0 | `https://github.com/KhornMolika/sc-public-miniapp.git`, package `sc_public_miniapp`, entry point `PublicMiniAppEntry` | `a06aaa43-66e4-4537-ac7e-f2fc9e1255e0` |
 | HR Mini App Artifact | Flutter Package (archive) | Testing, v2.0.0 | Package `fsa_hr_miniapp` | `6632e71c-21d4-4d93-a30e-42cb46e4dc49` |
@@ -72,38 +73,52 @@ Leftover test apps from earlier runs (safe to delete when a Super Admin is ready
 
 ## 3. Test data for each integration method
 
-Use these values in Register mini app, step Integration. Flutter Package and Native SDK are compiled into the Super App, so they also get a test build (APK). WebView and Deep Link do not.
+Every method has a QA mini app project in [`projects/`](./projects/) with at least two versions, so you can test register, update and rollback. Prebuilt files are in [`test-files/`](./test-files/). Flutter Package and Native SDK are compiled into the Super App, so they also get a test build (APK); WebView and Deep Link do not.
 
-### WebView
+| Method | QA project | Version 1 | Version 2 (update) | Extra |
+| --- | --- | --- | --- | --- |
+| WebView | [`projects/qa-webview`](./projects/qa-webview/) | `https://<your-site>/v1/` | `https://<your-site>/v2/` | Buttons for every bridge capability |
+| Flutter Package, archive | [`projects/qa-flutter-package`](./projects/qa-flutter-package/) | `qa_prod_flutter_20261130-1.0.0.zip` | `-1.0.1.zip` | `-1.0.2.zip` adds Location |
+| Flutter Package, public Git | `sc-public-miniapp` on GitHub | Branch `main` (tag `v1.0.0`) | Branch `staging` | Branch `develop` as a third version |
+| Flutter Package, private Git | `sc-private-miniapp` on GitHub | Ask the repository owner | Another branch or tag | Tests the deploy key |
+| Native SDK | [`projects/qa-native-sdk`](./projects/qa-native-sdk/) | `qa-native-sdk-1.0.0.aar` | `qa-native-sdk-1.0.1.aar` | Screen shows the version |
+| Deep Link | none needed (uses Telegram) | `tg://resolve?domain=telegram` | `tg://resolve?domain=durov` | Fallback when Telegram is missing |
 
-The Production URL must be a site you can edit, because the domain has to be verified with a token the wizard shows, and the verification is tied to the app's own App ID (another app cannot reuse Nova's domain). Deploy the sample `ma_webview_banking` (from the `superapp-miniapps` repo) to Vercel, or use any GitHub Pages site.
+### 3.1 WebView
+
+Deploy your own copy of [`projects/qa-webview`](./projects/qa-webview/) (Vercel or GitHub Pages; its README has the steps). Domain verification is tied to one App ID and one token, so every WebView app needs its own site: Nova's domain and token only work for Nova.
 
 | Field | Value |
 | --- | --- |
-| Production URL | Your site, for example `https://qa-banking-<yourname>.vercel.app` (HTTPS only) |
-| Staging URL | Same URL, or a preview deployment |
-| Allowed domains | Your site's domain, plus any API domain it calls |
-| Domain verification | One of: meta tag `<meta name="superapp-site-verification" content="<token>">` on the home page; DNS TXT `_superapp-challenge.<domain>` = `superapp-site-verification=<token>`; or `/.well-known/superapp-miniapp-association.json` with your App ID and token |
-| Capabilities | Scan QR code, Get location, Biometric auth (any mix) |
+| Production URL | `https://<your-site>/v1/` (HTTPS only) |
+| Staging URL | Same URL |
+| Allowed domains | Your site's domain |
+| Domain verification | Put the token the wizard shows in the site (meta tag in the three `index.html` files, or `.well-known/superapp-miniapp-association.json` with your App ID), deploy again, press Verify |
+| Capabilities | Scan QR code, Get location, Take photo (add Biometric auth in the update to test a capability change) |
+
+On the phone, the page shows "Version 1" in a blue badge and "Running inside the Super App". Each button calls one bridge feature and lists the answer; a capability the app did not request answers with an error.
+
+Reference app already live (do not change it): **Nova Insurance FSA**, App ID `com.fsa.nova_insurance_fsa`, `https://mawebviewinsurance.vercel.app`, verified with token `tok_live_c1515393d82a6285e975fc8922041191` through its association file ([view it](https://mawebviewinsurance.vercel.app/.well-known/superapp-miniapp-association.json)). Use it to see a working WebView and a correct association file.
 
 Negative checks:
 
 - `http://` URL: refused (HTTPS only).
 - A URL whose domain is not verified: cannot continue.
+- Nova's URL on a new app: verification fails with "appId mismatch".
 - A domain that resolves to a private address (for example `10.0.0.1`): refused.
 
-### Flutter Package, uploaded archive
+### 3.2 Flutter Package, uploaded archive
 
 | Field | Value |
 | --- | --- |
 | Source | Upload archive |
-| Archive, first version | `test-files/qa_prod_flutter_20261130-1.0.0.zip` |
-| Archive, update | `test-files/qa_prod_flutter_20261130-1.0.1.zip` |
+| Archive | `qa_prod_flutter_20261130-1.0.0.zip`; update with `-1.0.1.zip`, then `-1.0.2.zip` |
 | Package name | `qa_prod_flutter_20261130` (read from the archive) |
-| Version | `1.0.0`, then `1.0.1` |
 | Entry point | `QaProdEntry` |
 
-Negative checks, with files from the same folder:
+On the phone the screen says "QA prod fixture 1.0.0" (then 1.0.1, 1.0.2). Version 1.0.2 adds `geolocator`: the scan detects Location, the new version needs review for it, and the screen has a Read my location button.
+
+Negative checks, with files from `test-files/`:
 
 | File | Expected result |
 | --- | --- |
@@ -111,43 +126,68 @@ Negative checks, with files from the same folder:
 | `qa_prod_flutter_20261130_sec2-1.0.0.zip` | Scan fails: private key block found |
 | `qa-nopubspec.zip` | Continue stays blocked: no `pubspec.yaml` |
 
-### Flutter Package, Git repository
+### 3.3 Flutter Package, public Git repository
 
 | Field | Value |
 | --- | --- |
 | Source | Git repository |
-| Repository URL | Fork of `https://github.com/KhornMolika/sc-public-miniapp.git` |
-| Branch | `main` |
-| Package name | Rename `name:` in the fork's `pubspec.yaml` first, for example `qa_git_<yourname>` |
+| Repository URL | `https://github.com/KhornMolika/sc-public-miniapp.git` |
+| Access | Public |
+| Branch | `main` (tag `v1.0.0`, commit `124d536`) |
+| Package name | `sc_public_miniapp` (read from `pubspec.yaml`) |
 | Entry point | `PublicMiniAppEntry` |
 
-Do not register the original repository unchanged: its package `sc_public_miniapp` is already in the Super App (Public Repo Mini App), and two apps with one package name break the test build. The form does not block this yet, so a duplicate package name is worth reporting if a build fails.
+For a new version, Update environment and switch Branch to `staging` (commit `8114195`), then `develop` (commit `720fa21`). All three branches declare version 1.0.0 in `pubspec.yaml`; the platform numbers the new versions itself.
 
-### Native SDK (Android)
+This repository is already used by **Public Repo Mini App** (live). Registering it again gives two apps with one package name, which can break the next Super App build. Test on Public Repo Mini App itself only with the Super Admin's agreement, or fork the repository and rename `name:` in its `pubspec.yaml` (for example `qa_git_<yourname>`) first.
+
+### 3.4 Flutter Package, private Git repository
 
 | Field | Value |
 | --- | --- |
-| Android library (AAR) | `test-files/spa-booking-sdk-release.aar` |
-| Maven group | `com.fintech.vendor` |
-| Maven artifact | `spa-booking-sdk` |
-| Maven version | `1.0.<n>`, a number not used before |
-| Android package | `com.fintech.vendor.spa` |
-| Bridge class | `SpaBookingSdk` |
+| Source | Git repository |
+| Repository URL | `git@github.com:KhornMolika/sc-private-miniapp.git` |
+| Access | Private |
+| Repository access | Deploy key (recommended) or access token |
+| Branch, package name, entry point | Ask the repository owner (KhornMolika) |
+
+Deploy key steps:
+
+1. In the Integration step choose Private, then Deploy key, then Make a key for this app.
+2. Copy the public key. The repository owner adds it on GitHub: Settings, Deploy keys, Add deploy key, read access only.
+3. Back in the wizard, continue. The form cannot read `pubspec.yaml` of a private repository; the build checks it when it clones the repository.
+
+Checks: without the deploy key on GitHub, the scan or build fails with an access error; after adding it, the same app passes. With Access token, a GitHub token with read access to that repository works the same way; the token is stored masked.
+
+### 3.5 Native SDK (Android)
+
+| Field | Value |
+| --- | --- |
+| Android library (AAR) | `qa-native-sdk-1.0.0.aar` |
+| Maven group | `com.fsa.qa` |
+| Maven artifact | `qa-native-sdk` |
+| Maven version | `1.0.0` |
+| Android package | `com.fsa.qa.nativesdk` |
+| Bridge class | `QaNativeSdk` |
 | iOS fields | Leave empty (the iOS framework needs a Mac to build) |
 
-On approval the platform publishes the AAR to Nexus and adds it to the Super App; the Spa tile then opens the booking screen with the signed-in user's id.
+On the phone the tile opens a screen with "Version 1.0.0", the signed-in user's id and "Sign-in token received". For a new version use `qa-native-sdk-1.0.1.aar` with Maven version `1.0.1`. Do not reuse the Lotus Spa sample (`com.fintech.vendor.spa`, `SpaBookingSdk`): the live **Native SDK** app already uses that class.
 
-### Deep Link
+### 3.6 Deep Link
+
+The target is Telegram, which most phones already have.
 
 | Field | Value |
 | --- | --- |
-| URL scheme | `qa<yourname>://open` (unique per app) |
-| Android package | `kh.gov.tax.etax` |
-| Google Play URL | `https://play.google.com/store/apps/details?id=kh.gov.tax.etax` |
-| App Store URL | `https://apps.apple.com/app/cambodia-tax/id123456` |
-| Web fallback URL | `https://tax.gov.kh/download` |
+| URL scheme | `tg://resolve?domain=telegram` |
+| Android package | `org.telegram.messenger` |
+| Google Play URL | `https://play.google.com/store/apps/details?id=org.telegram.messenger` |
+| App Store URL | `https://apps.apple.com/app/telegram-messenger/id686449807` |
+| Web fallback URL | `https://telegram.org` |
 
-On a phone without the target app, opening the tile goes to the store or the web fallback.
+On a phone with Telegram, the tile opens the Telegram channel. Without Telegram it opens Google Play. For a new version, change the URL scheme to `tg://resolve?domain=durov`: after publishing, the tile opens that channel instead; after a rollback, the first one again.
+
+Reference app (do not change it): **Deep Link**, `cambodia-tax://open`, package `kh.gov.tax.etax`. Cambodia E-Tax is usually not installed, so it shows the store fallback.
 
 Negative checks:
 
@@ -155,6 +195,18 @@ Negative checks:
 - `http://` as the URL scheme: the form accepts it, but the scan fails it after submit (reserved scheme).
 - `http://` web fallback URL: refused, HTTPS only.
 - iOS bundle ID with spaces or symbols: refused.
+
+### 3.7 New version and rollback, what to look for
+
+| Method | How to make the new version | Proof on the phone after publish | After rollback |
+| --- | --- | --- | --- |
+| WebView | Production URL `/v1/` to `/v2/` | Green "Version 2" badge | Blue "Version 1" badge |
+| Flutter archive | Upload `-1.0.1.zip` | Text "QA prod fixture 1.0.1" (needs the next test build APK) | Text "1.0.0" again, after the next build |
+| Flutter Git | Branch `main` to `staging` | Content of the `staging` branch (needs the next test build APK) | `main` content again, after the next build |
+| Native SDK | Upload `qa-native-sdk-1.0.1.aar`, Maven version `1.0.1` | "Version 1.0.1" (needs the next test build APK) | "Version 1.0.0" again, after the next build |
+| Deep Link | Scheme `...domain=telegram` to `...domain=durov` | Opens the other Telegram channel | First channel again |
+
+WebView and Deep Link changes reach phones as soon as the version is published. Flutter and Native SDK changes are compiled in, so phones see them only in the test build made for that version (and in the next official release).
 
 ---
 
@@ -197,7 +249,7 @@ Work through the areas in order: each one uses an app made in the one before. Wr
 
 ### 5.2 Register a mini app
 
-Repeat for each method in [Test data](#3-test-data-for-each-integration-method).
+Repeat for each method in [Test data](#3-test-data-for-each-integration-method), with version 1 of its QA project.
 
 | ID | Check | Expected | Result |
 | --- | --- | --- | --- |
@@ -261,9 +313,13 @@ Repeat for each method in [Test data](#3-test-data-for-each-integration-method).
 
 ### 5.8 Versions and rollback
 
+Repeat for each method with version 2 of its QA project; [3.7](#37-new-version-and-rollback-what-to-look-for) says what the phone should show.
+
 | ID | Check | Expected | Result |
 | --- | --- | --- | --- |
 | B-01 | Approve and publish the new version | Version list shows new as Active, old as Previous | |
+| B-05 | Flutter archive `-1.0.2.zip` (adds Location) | Scan lists Location as new; the version needs review | |
+| B-06 | Private Git app without the deploy key on GitHub, then with it | Fails with an access error, then passes | |
 | B-02 | Roll back to the previous version | Old values are live again on phones | |
 | B-03 | Roll forward to the newer version | Newer values are live | |
 | B-04 | Discard a version still in review | Live version unchanged | |

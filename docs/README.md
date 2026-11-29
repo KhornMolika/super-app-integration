@@ -26,7 +26,8 @@ docs/
 │
 ├── qa/                             # Manual testing on production
 │   ├── TESTER_GUIDE.md
-│   └── test-files/                 # Flutter archives and Native SDK AAR used by the guide
+│   ├── projects/                   # QA mini apps: WebView site, Flutter package, Native SDK (2+ versions each)
+│   └── test-files/                 # Ready-made archives and AARs used by the guide
 │
 └── postman/                        # Postman collections and API test environments
     ├── superapp-api.postman_collection.json
@@ -91,5 +92,7 @@ docs/
 
 - [**TESTER_GUIDE.md**](./qa/TESTER_GUIDE.md)  
   *Step-by-step guide for testers on production.* Test accounts by role, test data for WebView, Flutter Package, Native SDK and Deep Link, the mini app lifecycle, checklists for every feature, the role matrix, known issues and how to report a bug.
+- [**projects/**](./qa/projects/)  
+  *QA mini app projects* for WebView, Flutter Package and Native SDK, each with two or more versions for update and rollback tests.
 - [**test-files/**](./qa/test-files/)  
   *Fixtures used by the guide*, with a README of what each file is for.
