@@ -444,7 +444,8 @@ function SidebarNavContent() {
   // Only the platform admin browses every organization; everyone else
   // (organization admins included) gets "My Organization"
   const isSuperOrAdmin = role === 'SUPER_ADMIN' || role === 'PLATFORM_ADMIN';
-  const { isCollapsed, isWizardStepAllowed, completedWizardSteps } = useSidebar();
+  const { isCollapsed: desktopCollapsed, isMobileOpen, closeMobileSidebar, isWizardStepAllowed, completedWizardSteps } = useSidebar();
+  const isCollapsed = desktopCollapsed && !isMobileOpen;
 
 
   const isSettingsMode = pathname.startsWith('/settings');
@@ -665,6 +666,7 @@ function SidebarNavContent() {
                   <Link 
                     key={item.href} 
                     href={targetHref} 
+                    onClick={closeMobileSidebar}
                     title={isCollapsed ? (isMiniAppRegisterMode ? `Step ${item.stepNumber}: ${displayName}` : displayName) : undefined}
                     className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold transition-all duration-200 group relative ${
                       isActive 

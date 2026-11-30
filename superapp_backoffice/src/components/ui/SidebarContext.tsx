@@ -6,6 +6,10 @@ interface SidebarContextType {
   isCollapsed: boolean;
   setIsCollapsed: (collapsed: boolean) => void;
   toggleSidebar: () => void;
+  isMobileOpen: boolean;
+  setIsMobileOpen: (open: boolean) => void;
+  toggleMobileSidebar: () => void;
+  closeMobileSidebar: () => void;
   completedWizardSteps: Record<number, boolean>;
   setCompletedWizardSteps: (steps: Record<number, boolean>) => void;
   isWizardStepAllowed: (step: number) => boolean;
@@ -15,6 +19,7 @@ const SidebarContext = createContext<SidebarContextType | undefined>(undefined);
 
 export function SidebarProvider({ children }: { children: ReactNode }) {
   const [isCollapsed, setIsCollapsedState] = useState(false);
+  const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [completedWizardSteps, setCompletedWizardSteps] = useState<Record<number, boolean>>({});
 
@@ -43,6 +48,14 @@ export function SidebarProvider({ children }: { children: ReactNode }) {
     setIsCollapsed(!isCollapsed);
   };
 
+  const toggleMobileSidebar = useCallback(() => {
+    setIsMobileOpen((prev) => !prev);
+  }, []);
+
+  const closeMobileSidebar = useCallback(() => {
+    setIsMobileOpen(false);
+  }, []);
+
   const isWizardStepAllowed = useCallback(
     (stepNumber: number) => {
       // Step 1 is always accessible
@@ -59,6 +72,10 @@ export function SidebarProvider({ children }: { children: ReactNode }) {
         isCollapsed: mounted ? isCollapsed : false,
         setIsCollapsed,
         toggleSidebar,
+        isMobileOpen,
+        setIsMobileOpen,
+        toggleMobileSidebar,
+        closeMobileSidebar,
         completedWizardSteps,
         setCompletedWizardSteps,
         isWizardStepAllowed,
