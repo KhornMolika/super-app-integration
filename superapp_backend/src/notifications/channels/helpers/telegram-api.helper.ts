@@ -447,7 +447,7 @@ export class TelegramApiHelper {
         : '';
       form.append(
         'caption',
-        `📲 <b>${TelegramApiHelper.escapeHtml(appName || 'Super App')}</b> ${isRelease ? 'official release' : 'test build'} <code>${normVer}</code> (${(apk.length / 1048576).toFixed(1)} MB)\n${/arm64-v8a/.test(filename) ? 'Optimized 64-bit ARM APK. ' : ''}Tap the file to install on Android.${downloadLink}`,
+        `📲 <b>${isRelease ? 'FSA SuperApp' : TelegramApiHelper.escapeHtml(appName || 'Super App')}</b> ${isRelease ? 'official release' : 'test build'} <code>${normVer}</code> (${(apk.length / 1048576).toFixed(1)} MB)\n${/arm64-v8a/.test(filename) ? 'Optimized 64-bit ARM APK. ' : ''}Tap the file to install on Android.${downloadLink}`,
       );
       form.append('parse_mode', 'HTML');
       form.append('document', new Blob([apk], { type: 'application/vnd.android.package-archive' }), filename);

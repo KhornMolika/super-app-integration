@@ -34,6 +34,7 @@ import { AuthModule } from '../auth/auth.module';
     PipelinePacerService,
   ],
   exports: [
+    NotificationGateway,
     NotificationsService,
     TelegramService,
     MailService,

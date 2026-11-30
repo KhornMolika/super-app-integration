@@ -6,6 +6,7 @@ import { useConfirm } from '@/components/ui/ConfirmationProvider';
 import { miniappsApi } from '@/api';
 import { toast } from '@/components/ui/Toast';
 import { BuildProgressModalState } from '@/components/ui/BuildProgressModal';
+import { ARCHIVE_QUICK_REASONS } from '@/components/ui/ReasonPromptModal';
 import { LifecycleActionType, LifecycleReasonModalState, MiniAppDetailFormData } from '../types';
 import type { MiniAppTabType } from '../MiniAppDetailTabs';
 
@@ -78,11 +79,7 @@ export function useMiniAppLifecycle({
         confirmText: 'Send Request',
         confirmVariant: 'warning',
         placeholder: 'Why should this mini app be stopped for good?',
-        quickSuggestions: [
-          'Partner has ended the service',
-          'Serious security issue that cannot be fixed',
-          'Replaced by a newer mini app',
-        ],
+        quickSuggestions: ARCHIVE_QUICK_REASONS,
         audienceNote: 'Sent to Super Admins and kept in the activity log',
       });
       return;
@@ -108,12 +105,7 @@ export function useMiniAppLifecycle({
         confirmText: 'Archive',
         confirmVariant: 'danger',
         placeholder: 'Why is this mini app being archived?',
-        quickSuggestions: [
-          'Partner has ended the service',
-          'Serious security issue that cannot be fixed',
-          'Replaced by a newer mini app',
-          'Test registration, no longer needed',
-        ],
+        quickSuggestions: ARCHIVE_QUICK_REASONS,
         audienceNote: 'The reason is shown to the developer and in the activity log',
       });
       return;
@@ -310,7 +302,10 @@ export function useMiniAppLifecycle({
         setActiveTab('versions');
       }
     } catch (err: any) {
-      toast.error(err?.message || `Failed to execute ${action}.`, 'Action Failed');
+      const unsupported = Array.isArray(err?.unsupportedCapabilities) && err.unsupportedCapabilities.length > 0
+        ? ` (${err.unsupportedCapabilities.join(', ')})`
+        : '';
+      toast.error(`${err?.message || `Failed to execute ${action}.`}${unsupported}`, 'Action Failed');
       if (action === 'start-testing') {
         setBuildModalState((prev) => ({
           ...prev,
@@ -352,12 +347,13 @@ export function useMiniAppLifecycle({
         isOpen: true,
         action: 'delete-permanently',
         title: 'Delete Permanently',
-        description: `This removes "${formData.name || appId}" with its versions, builds and files, and its published packages in Nexus. It cannot be undone. Type the App ID ${appId} to confirm.`,
+        description: `Permanently delete "${formData.name || appId}". This cannot be undone.`,
         confirmText: 'Delete Permanently',
         confirmVariant: 'danger',
         placeholder: appId,
         quickSuggestions: [],
-        audienceNote: 'The App ID becomes free to register again',
+        matchValue: appId,
+        inputLabel: 'Type App ID to confirm',
       });
       return;
     }

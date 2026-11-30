@@ -2,6 +2,7 @@ import {
   Injectable,
   Logger,
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Optional,
 } from '@nestjs/common';
@@ -69,6 +70,7 @@ import {
   sameHomeWidget,
 } from '../home-widget';
 import { persistAppVersions } from '../versions/miniapp-versions.service';
+import { nonInfoKeys } from '../miniapp-field-registry';
 
 /**
  * Fields that are not mini_apps columns (they live on the version rows, or
@@ -87,6 +89,68 @@ const VERSION_FIELDS = [
 ] as const;
 function copyVersionFields(target: any, data: any): void {
   for (const k of VERSION_FIELDS) if (data?.[k] !== undefined) target[k] = data[k];
+}
+
+/** Lifecycles where a mini app is still a draft (saving does not scan). */
+const DRAFT_LIFECYCLES = ['DRAFT', 'CHANGES_REQUESTED', 'REJECTED'];
+
+/** Live, or live and suspended: changes go through a new version. */
+function isLiveOrSuspended(app: MiniApp): boolean {
+  return (
+    isMiniAppLive(app) ||
+    (app as any).status === 'ACTIVE' ||
+    app.availabilityStatus === MiniAppAvailabilityStatus.SUSPENDED
+  );
+}
+
+/** A test or release build is running right now for this app. */
+function buildIsRunning(app: MiniApp): boolean {
+  const build = String((app as any).buildStatus || '').toUpperCase();
+  return (
+    String(app.lifecycleStatus) === 'BUILDING' ||
+    ['BUILDING', 'QUEUED', 'RUNNING'].includes(build)
+  );
+}
+
+/** Listing fields as [stored key, request aliases]; legal ones live on app.legal. */
+const LISTING_FIELDS: Array<[string, string[]]> = [
+  ['name', ['name']],
+  ['tagline', ['tagline', 'shortDescription']],
+  ['description', ['description', 'fullDescription']],
+  ['logo', ['logo', 'iconUrl']],
+  ['supportEmail', ['supportEmail']],
+  ['termsUrl', ['termsUrl']],
+  ['termsDescription', ['termsDescription']],
+  ['privacyPolicyUrl', ['privacyPolicyUrl']],
+  ['privacyPolicyDescription', ['privacyPolicyDescription']],
+];
+
+/**
+ * True when the request changes a listing field users see, compared with the
+ * version in review (if any) or the live app. The alerts chat is not one.
+ */
+export function listingInfoChanged(app: MiniApp, data: any): boolean {
+  const rev = app.pendingRevision || {};
+  const legal: any = (app as any).legal || {};
+  const norm = (v: unknown) => (v === undefined || v === null ? '' : String(v).trim());
+  return LISTING_FIELDS.some(([key, aliases]) => {
+    const incoming = aliases.map((a) => data?.[a]).find((v) => v !== undefined);
+    if (incoming === undefined) return false;
+    const current =
+      rev[key] ??
+      (key === 'tagline' ? rev.shortDescription : undefined) ??
+      (key === 'description' ? rev.fullDescription : undefined) ??
+      (app as any)[key] ??
+      legal[key];
+    return norm(incoming) !== norm(current);
+  });
+}
+
+/** 1.4.2 -> 1.4.3 (no version yet: 1.0.1). */
+export function nextPatchVersion(current?: string | null): string {
+  const m = /^(\d+)\.(\d+)\.(\d+)/.exec(String(current || '').trim());
+  if (!m) return '1.0.1';
+  return `${m[1]}.${m[2]}.${Number(m[3]) + 1}`;
 }
 
 @Injectable()
@@ -555,6 +619,476 @@ export class MiniappMutationHelper {
     return savedApp;
   }
 
+  /**
+   * Applies listing info (miniapp-field-registry INFO_FIELDS) to the app
+   * directly: no new version, no scan, no review. Used by PATCH /:id/info and
+   * by the fast-track of PATCH /:id when nothing else changed.
+   */
+  private async applyInfoFields(
+    existing: MiniApp,
+    d: any,
+    actorId?: string,
+    logActivityFn?: (
+      miniAppId: string,
+      actorId: string,
+      actionType: string,
+      title: string,
+      description: string,
+      auditAction: string,
+      oldVal?: any,
+      newVal?: any,
+    ) => Promise<void>,
+  ): Promise<MiniApp> {
+    if (d.name !== undefined) existing.name = d.name;
+    if (d.tagline !== undefined || d.shortDescription !== undefined) {
+      existing.tagline = d.tagline ?? d.shortDescription;
+    }
+    if (d.description !== undefined || d.fullDescription !== undefined) {
+      existing.description = d.description ?? d.fullDescription;
+    }
+    if (d.logo !== undefined) existing.logo = d.logo;
+    if (
+      d.alertTelegramChatId !== undefined ||
+      d.teamTelegramChatId !== undefined
+    ) {
+      existing.alertTelegramChatId =
+        d.alertTelegramChatId ?? d.teamTelegramChatId;
+    }
+    if (d.supportEmail !== undefined) existing.supportEmail = d.supportEmail;
+    if (d.homeWidget !== undefined) {
+      existing.homeWidget = d.homeWidget;
+    }
+
+    if (
+      d.termsUrl !== undefined ||
+      d.termsDescription !== undefined ||
+      d.privacyPolicyUrl !== undefined ||
+      d.privacyPolicyDescription !== undefined
+    ) {
+      const legalRepo =
+        this.miniappRepository.manager.getRepository(MiniAppLegal);
+      let legal =
+        existing.legal ||
+        (await legalRepo.findOne({ where: { miniAppId: existing.id } }));
+      if (!legal) {
+        legal = legalRepo.create({ miniAppId: existing.id });
+      }
+      if (d.termsUrl !== undefined) legal.termsUrl = d.termsUrl;
+      if (d.termsDescription !== undefined)
+        legal.termsDescription = d.termsDescription;
+      if (d.privacyPolicyUrl !== undefined)
+        legal.privacyPolicyUrl = d.privacyPolicyUrl;
+      if (d.privacyPolicyDescription !== undefined)
+        legal.privacyPolicyDescription = d.privacyPolicyDescription;
+      existing.legal = await legalRepo.save(legal);
+    }
+
+    // Keep pendingRevision branding in sync if one already exists
+    if (existing.pendingRevision) {
+      existing.pendingRevision = {
+        ...existing.pendingRevision,
+        name: existing.name,
+        tagline: existing.tagline,
+        shortDescription: existing.tagline,
+        description: existing.description,
+        fullDescription: existing.description,
+        logo: existing.logo,
+        termsUrl: existing.legal?.termsUrl || d.termsUrl,
+        termsDescription:
+          existing.legal?.termsDescription || d.termsDescription,
+        privacyPolicyUrl:
+          existing.legal?.privacyPolicyUrl || d.privacyPolicyUrl,
+        privacyPolicyDescription:
+          existing.legal?.privacyPolicyDescription ||
+          d.privacyPolicyDescription,
+        supportEmail: existing.supportEmail,
+        alertTelegramChatId: existing.alertTelegramChatId,
+        teamTelegramChatId: existing.alertTelegramChatId,
+        ...(d.homeWidget !== undefined ? { homeWidget: d.homeWidget } : {}),
+      };
+    }
+
+    await this.miniappRepository.save(existing);
+    await persistAppVersions(this.miniappRepository, existing);
+    const updated = await this.miniappRepository.findOne({
+      where: { id: existing.id },
+      relations: { issues: true, collaborators: true, legal: true },
+    });
+    if (logActivityFn) {
+      await logActivityFn(
+        existing.id,
+        actorId || 'system',
+        'UPDATE',
+        `General Information Updated for ${existing.name}`,
+        'Metadata updated directly (fast-tracked without SA review or security scan)',
+        'UPDATE_MINI_APP_METADATA',
+        existing,
+        updated,
+      );
+    }
+    const result: any = updated || existing;
+    // The Back Office shows "updated live" for this (it never got the flag)
+    result.isFastTrack = true;
+    return result;
+  }
+
+  /**
+   * PATCH /:id/info: listing info only. Any other key is refused, so a change
+   * that needs review can never go live through here.
+   */
+  async updateInfo(
+    existing: MiniApp,
+    body: Record<string, any>,
+    actorId?: string,
+    logActivityFn?: (
+      miniAppId: string,
+      actorId: string,
+      actionType: string,
+      title: string,
+      description: string,
+      auditAction: string,
+      oldVal?: any,
+      newVal?: any,
+    ) => Promise<void>,
+  ): Promise<MiniApp> {
+    const extra = nonInfoKeys(body);
+    if (extra.length) {
+      throw new BadRequestException(
+        `These fields can't be changed here: ${extra.join(', ')}. Use Update environment, which starts a new version.`,
+      );
+    }
+    const appStatus = String((existing as any).appStatus || '').toUpperCase();
+    if (existing.lifecycleStatus === 'ARCHIVED' || appStatus === 'ARCHIVED') {
+      throw new BadRequestException(
+        'This mini app is archived. A Super Admin must restore it before it can be edited.',
+      );
+    }
+    const d: any = { ...body };
+    if (d.shortDescription !== undefined && d.tagline === undefined)
+      d.tagline = d.shortDescription;
+    if (d.fullDescription !== undefined && d.description === undefined)
+      d.description = d.fullDescription;
+    if (d.iconUrl !== undefined && d.logo === undefined) d.logo = d.iconUrl;
+    if (typeof d.name === 'string') {
+      d.name = d.name.trim();
+      if (!d.name) throw new BadRequestException("The name can't be empty.");
+    }
+    await this.storeInlineLogo(existing, d);
+    // Live or suspended: what users see changes only with a reviewed version
+    if (isLiveOrSuspended(existing)) {
+      return this.stageRevision(existing, d, { infoOnly: true }, actorId, logActivityFn);
+    }
+    return this.applyInfoFields(existing, d, actorId, logActivityFn);
+  }
+
+  /**
+   * Live or suspended app: the change becomes a new version (pendingRevision)
+   * that a Super Admin publishes. With `infoOnly` (listing info: name, logo,
+   * contacts, legal) there is no security scan or test build; any change to
+   * what runs on phones is scanned again. A version already in review is
+   * updated, not replaced.
+   */
+  private async stageRevision(
+    existing: MiniApp,
+    data: any,
+    { infoOnly }: { infoOnly: boolean },
+    actorId?: string,
+    logActivityFn?: (
+      miniAppId: string,
+      actorId: string,
+      actionType: string,
+      title: string,
+      description: string,
+      auditAction: string,
+      oldVal?: any,
+      newVal?: any,
+    ) => Promise<void>,
+  ): Promise<MiniApp> {
+    const d = data;
+    if (
+      infoOnly &&
+      !existing.pendingRevision &&
+      !listingInfoChanged(existing, data)
+    ) {
+      // Nothing users see changed: no new version. The alerts chat is
+      // internal routing, so a new chat id applies straight away.
+      const chat = d.alertTelegramChatId ?? d.teamTelegramChatId;
+      if (chat !== undefined && chat !== existing.alertTelegramChatId) {
+        existing.alertTelegramChatId = chat;
+        await this.miniappRepository.save(existing);
+      }
+      const current = await this.miniappRepository.findOne({
+        where: { id: existing.id },
+        relations: { issues: true, collaborators: true, legal: true },
+      });
+      return current || existing;
+    }
+    if (
+      d.alertTelegramChatId !== undefined ||
+      d.teamTelegramChatId !== undefined
+    ) {
+      existing.alertTelegramChatId =
+        d.alertTelegramChatId ?? d.teamTelegramChatId;
+    }
+    const existingRev = existing.pendingRevision || {};
+    // A version already in review keeps its scan unless the setup changes now
+    const revInfoOnly =
+      infoOnly && (!existing.pendingRevision || existingRev.infoOnly === true);
+    const rescan = !infoOnly;
+    const resolvedRevConfig =
+      data.integrationMethod === 'FLUTTER_PACKAGE' ||
+      existing.integrationMethod === 'FLUTTER_PACKAGE'
+        ? secureFlutterIntegrationConfig(
+            data.integrationConfig,
+            existingRev.integrationConfig ?? existing.integrationConfig,
+          )
+        : (data.integrationConfig ??
+          existingRev.integrationConfig ??
+          existing.integrationConfig);
+    // A listing-only version keeps the live package; its number is the next patch
+    const resolvedRevVersion = infoOnly
+      ? existingRev.version || nextPatchVersion(existing.currentReleaseVersion)
+      : (data as any).version ||
+      resolvedRevConfig?.packageVersion ||
+      (typeof resolvedRevConfig?.versionConstraint === 'string'
+        ? resolvedRevConfig.versionConstraint.replace(/^[\^~>=<]+/, '').trim()
+        : undefined) ||
+      existingRev.version ||
+      existingRev.packageVersion ||
+      undefined;
+    const revisionData = {
+      ...existingRev,
+      ...(resolvedRevVersion ? { version: resolvedRevVersion } : {}),
+      name: d.name ?? existingRev.name ?? existing.name,
+      tagline:
+        d.tagline ??
+        d.shortDescription ??
+        existingRev.tagline ??
+        existingRev.shortDescription ??
+        existing.tagline,
+      shortDescription:
+        d.shortDescription ??
+        d.tagline ??
+        existingRev.shortDescription ??
+        existingRev.tagline ??
+        existing.tagline,
+      description:
+        d.description ??
+        d.fullDescription ??
+        existingRev.description ??
+        existingRev.fullDescription ??
+        existing.description,
+      fullDescription:
+        d.fullDescription ??
+        d.description ??
+        existingRev.fullDescription ??
+        existingRev.description ??
+        existing.description,
+      logo: d.logo ?? existingRev.logo ?? existing.logo,
+      targetAudience:
+        d.targetAudience ??
+        existingRev.targetAudience ??
+        existing.targetAudience,
+      termsUrl:
+        d.termsUrl ?? existingRev.termsUrl ?? existing.legal?.termsUrl,
+      termsDescription:
+        d.termsDescription ??
+        existingRev.termsDescription ??
+        existing.legal?.termsDescription,
+      privacyPolicyUrl:
+        d.privacyPolicyUrl ??
+        existingRev.privacyPolicyUrl ??
+        existing.legal?.privacyPolicyUrl,
+      privacyPolicyDescription:
+        d.privacyPolicyDescription ??
+        existingRev.privacyPolicyDescription ??
+        existing.legal?.privacyPolicyDescription,
+      ownerName:
+        data.ownerName ??
+        existingRev.ownerName ??
+        (existing as any).ownerName,
+      ownerEmail:
+        data.ownerEmail ??
+        existingRev.ownerEmail ??
+        (existing as any).ownerEmail,
+      supportEmail:
+        data.supportEmail ??
+        existingRev.supportEmail ??
+        existing.supportEmail,
+      teamName:
+        data.teamName ?? existingRev.teamName ?? (existing as any).teamName,
+      teamTelegramChatId:
+        data.teamTelegramChatId ??
+        data.alertTelegramChatId ??
+        existingRev.teamTelegramChatId ??
+        existing.alertTelegramChatId,
+      alertTelegramChatId:
+        data.alertTelegramChatId ??
+        data.teamTelegramChatId ??
+        existingRev.alertTelegramChatId ??
+        existing.alertTelegramChatId,
+      integrationMethod:
+        data.integrationMethod ??
+        existingRev.integrationMethod ??
+        existing.integrationMethod,
+      integrationConfig: resolvedRevConfig,
+      permissions:
+        data.permissions ??
+        data.capabilities ??
+        existingRev.permissions ??
+        (existing as any).permissions,
+      capabilities:
+        data.capabilities ??
+        data.permissions ??
+        existingRev.capabilities ??
+        existing.capabilities,
+      securityChecks:
+        data.securityChecks ??
+        existingRev.securityChecks ??
+        existing.securityChecks,
+      isDomainVerified:
+        data.isDomainVerified ??
+        existingRev.isDomainVerified ??
+        existing.isDomainVerified,
+      domainVerifiedAt:
+        data.domainVerifiedAt ??
+        existingRev.domainVerifiedAt ??
+        existing.domainVerifiedAt,
+      verificationToken:
+        data.verificationToken ??
+        existingRev.verificationToken ??
+        existing.verificationToken,
+      homeWidget:
+        data.homeWidget !== undefined
+          ? data.homeWidget
+          : existingRev.homeWidget !== undefined
+            ? existingRev.homeWidget
+            : (existing.homeWidget ?? null),
+      changelog:
+        data.changelog ||
+        existingRev.changelog ||
+        'Feature updates and improvements',
+      justification:
+        data.justification ||
+        existingRev.justification ||
+        'Platform capability request',
+      // infoOnly: nothing that runs on phones changed, so no scan or test
+      // build; a Super Admin still reviews it before it is published
+      infoOnly: revInfoOnly,
+      revisionStatus: 'IN_REVIEW',
+      validationStatus: rescan
+        ? 'RUNNING'
+        : existingRev.validationStatus || 'PASSED',
+      submittedAt: existingRev.submittedAt || new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+
+    existing.pendingRevision = revisionData;
+    await this.miniappRepository.save(existing);
+    await persistAppVersions(this.miniappRepository, existing);
+
+    // Kick off async validation on the staged revision (setup changes only)
+    if (rescan) {
+      this.validationHelper
+        .validateMiniAppAsync(existing, logActivityFn)
+        .catch((err) => {
+          this.logger.error(
+            `Error in async validation for app revision ${existing.id}:`,
+            err,
+          );
+        });
+    }
+
+    const updated = await this.miniappRepository.findOne({
+      where: { id: existing.id },
+      relations: { issues: true, collaborators: true },
+    });
+
+    if (logActivityFn) {
+      await logActivityFn(
+        existing.id,
+        actorId || 'system',
+        'UPDATE_REVISION',
+        `Revision Staged for ${existing.name}`,
+        revInfoOnly
+          ? `Listing changes staged as version ${revisionData.version ?? ''} for Super Admin review (no security scan)`
+          : 'Draft revision updated with security/build changes and submitted for Super Admin review',
+        'UPDATE_MINI_APP_REVISION',
+        existing,
+        updated,
+      );
+    }
+
+    await this.notificationsService.createNotification(
+      existing.ownerId || '',
+      'Revision Submitted for Review',
+      revInfoOnly
+        ? `Listing changes for "${existing.name}" were submitted as a new version for Super Admin review.`
+        : `Staged revision for "${existing.name}" has been submitted for automated security scanning and Super Admin approval.`,
+      'REVISION_SUBMITTED',
+      existing.id,
+      {
+        id: existing.id,
+        name: existing.name,
+        appId: existing.appId,
+        changelog: revisionData.changelog,
+        justification: revisionData.justification,
+      },
+    );
+
+    return updated || existing;
+  }
+
+  /** A logo sent as image data is stored in MinIO; the app keeps its URL. */
+  private async storeInlineLogo(existing: MiniApp, data: any): Promise<void> {
+    const isBase64Logo =
+      data.logo &&
+      (data.logo.startsWith('data:') ||
+        (data.logo.length > 500 && !data.logo.startsWith('http')));
+    if (!isBase64Logo) return;
+    try {
+      const rawTargetId = String(data.appId || existing.appId || existing.id);
+      const targetId = rawTargetId
+        .replace(/:\/\/.*/, '')
+        .replace(/[^a-zA-Z0-9_.-]/g, '_');
+      data.logo = await this.storageService.uploadBase64(
+        data.logo,
+        `miniapps/${targetId}/logos/logo.png`,
+      );
+    } catch (err: any) {
+      this.logger.error(`Failed to store logo in MinIO: ${err.message}`);
+    }
+  }
+
+  /**
+   * App ID and slug are generated from the name at registration, then fixed:
+   * phones, stored builds and links point to them. Renaming the app keeps
+   * them. A draft that was never released may still adjust them.
+   */
+  private assertIdentityUnchanged(existing: MiniApp, data: any): void {
+    const unreleasedDraft =
+      String(existing.lifecycleStatus) === 'DRAFT' &&
+      !isMiniAppLive(existing) &&
+      !(existing as any).liveVersionId;
+    for (const [key, label] of [
+      ['appId', 'App ID'],
+      ['slug', 'URL slug'],
+    ] as const) {
+      const raw = data[key];
+      const next = typeof raw === 'string' ? raw.trim() : raw;
+      if (next === undefined || next === null || next === '') {
+        delete data[key];
+        continue;
+      }
+      const current = (existing as any)[key];
+      if (!current || next === current) continue;
+      if (unreleasedDraft) continue;
+      throw new BadRequestException(
+        `The ${label} can't be changed after registration (it stays ${current}). Renaming the app keeps it.`,
+      );
+    }
+  }
+
   async update(
     existing: MiniApp,
     data: any,
@@ -583,6 +1117,15 @@ export class MiniappMutationHelper {
       ]) {
         delete data[key];
       }
+    }
+    this.assertIdentityUnchanged(existing, data);
+    // Save as draft: keep working on a draft without starting the scan
+    const saveAsDraft = data.saveAsDraft === true;
+    delete data.saveAsDraft;
+    if (saveAsDraft && !DRAFT_LIFECYCLES.includes(String(existing.lifecycleStatus))) {
+      throw new BadRequestException(
+        'Only a draft can be saved as a draft. Saving here sends the change to the security scan.',
+      );
     }
     const effectiveMethod = data.integrationMethod ?? existing.integrationMethod;
     const effectiveConfig =
@@ -622,7 +1165,13 @@ export class MiniappMutationHelper {
       data.logo = data.iconUrl;
       existing.logo = data.iconUrl;
     }
-    if (data.targetAudience !== undefined) {
+    // Audience decides who can open the app: on a live app it changes with
+    // the next version (staged in pendingRevision below), not on save.
+    const liveForAudience =
+      isMiniAppLive(existing) ||
+      (existing as any).status === 'ACTIVE' ||
+      existing.availabilityStatus === MiniAppAvailabilityStatus.SUSPENDED;
+    if (data.targetAudience !== undefined && !liveForAudience) {
       existing.targetAudience = data.targetAudience;
     }
     if (
@@ -658,12 +1207,20 @@ export class MiniappMutationHelper {
       );
     }
 
-    // Live or suspended (only live apps can be suspended): edits become a staged revision.
-    // Unreleased apps in TESTING / TEST_PASSED update the draft directly to IN_REVIEW.
-    const isLive =
-      isMiniAppLive(existing) ||
-      (existing as any).status === 'ACTIVE' ||
-      existing.availabilityStatus === MiniAppAvailabilityStatus.SUSPENDED;
+    // A running test build would come back for a setup that no longer
+    // exists: configuration waits for it (listing info does not).
+    if (
+      buildIsRunning(existing) &&
+      VersionDiffHelper.hasSecurityChanges(existing, data)
+    ) {
+      throw new ConflictException(
+        'A test build is running for this mini app. Change the configuration when it finishes; Edit info works now.',
+      );
+    }
+
+    // Live or suspended (only live apps can be suspended): edits become a new
+    // version. Unreleased apps go back to the scan (a draft only when submitted).
+    const isLive = isLiveOrSuspended(existing);
 
     // Unchanged input keeps its backend-set verification: the client never
     // sends `verifiedClass`, so the stored row (or open revision) wins.
@@ -676,331 +1233,15 @@ export class MiniappMutationHelper {
     }
 
     // Automatically upload base64 image data to MinIO object storage on submission
-    const isBase64Logo =
-      data.logo &&
-      (data.logo.startsWith('data:') ||
-        (data.logo.length > 500 && !data.logo.startsWith('http')));
-    if (isBase64Logo) {
-      try {
-        const rawTargetId = String(data.appId || existing.appId || existing.id);
-        const targetId = rawTargetId.replace(/:\/\/.*/, '').replace(/[^a-zA-Z0-9_.-]/g, '_');
-        data.logo = await this.storageService.uploadBase64(
-          data.logo,
-          `miniapps/${targetId}/logos/logo.png`,
-        );
-      } catch (err: any) {
-        this.logger.error(`Failed to store logo in MinIO: ${err.message}`);
-      }
-    }
+    await this.storeInlineLogo(existing, data);
 
     if (isLive) {
-      const hasSecurityImpact = VersionDiffHelper.hasSecurityChanges(
-        existing,
-        data,
-      );
-
-      if (!hasSecurityImpact) {
-        // SMART FAST-TRACK: Only General Metadata / Contact / Legal info modified
-        const d = data;
-        if (d.name !== undefined) existing.name = d.name;
-        if (d.slug !== undefined) existing.slug = d.slug;
-        if (d.tagline !== undefined || d.shortDescription !== undefined) {
-          existing.tagline = d.tagline ?? d.shortDescription;
-        }
-        if (d.description !== undefined || d.fullDescription !== undefined) {
-          existing.description = d.description ?? d.fullDescription;
-        }
-        if (d.logo !== undefined) existing.logo = d.logo;
-        if (
-          d.alertTelegramChatId !== undefined ||
-          d.teamTelegramChatId !== undefined
-        ) {
-          existing.alertTelegramChatId =
-            d.alertTelegramChatId ?? d.teamTelegramChatId;
-        }
-        if (d.supportEmail !== undefined)
-          existing.supportEmail = d.supportEmail;
-        if (d.homeWidget !== undefined) {
-          existing.homeWidget = d.homeWidget;
-        }
-        if (d.targetAudience !== undefined) {
-          existing.targetAudience = d.targetAudience;
-        }
-
-        if (
-          d.termsUrl !== undefined ||
-          d.termsDescription !== undefined ||
-          d.privacyPolicyUrl !== undefined ||
-          d.privacyPolicyDescription !== undefined
-        ) {
-          const legalRepo =
-            this.miniappRepository.manager.getRepository(MiniAppLegal);
-          let legal =
-            existing.legal ||
-            (await legalRepo.findOne({ where: { miniAppId: existing.id } }));
-          if (!legal) {
-            legal = legalRepo.create({ miniAppId: existing.id });
-          }
-          if (d.termsUrl !== undefined) legal.termsUrl = d.termsUrl;
-          if (d.termsDescription !== undefined)
-            legal.termsDescription = d.termsDescription;
-          if (d.privacyPolicyUrl !== undefined)
-            legal.privacyPolicyUrl = d.privacyPolicyUrl;
-          if (d.privacyPolicyDescription !== undefined)
-            legal.privacyPolicyDescription = d.privacyPolicyDescription;
-          existing.legal = await legalRepo.save(legal);
-        }
-
-        // Keep pendingRevision branding in sync if one already exists
-        if (existing.pendingRevision) {
-          existing.pendingRevision = {
-            ...existing.pendingRevision,
-            name: existing.name,
-            tagline: existing.tagline,
-            shortDescription: existing.tagline,
-            description: existing.description,
-            fullDescription: existing.description,
-            logo: existing.logo,
-            termsUrl: existing.legal?.termsUrl || d.termsUrl,
-            termsDescription:
-              existing.legal?.termsDescription || d.termsDescription,
-            privacyPolicyUrl:
-              existing.legal?.privacyPolicyUrl || d.privacyPolicyUrl,
-            privacyPolicyDescription:
-              existing.legal?.privacyPolicyDescription ||
-              d.privacyPolicyDescription,
-            supportEmail: existing.supportEmail,
-            alertTelegramChatId: existing.alertTelegramChatId,
-            teamTelegramChatId: existing.alertTelegramChatId,
-            ...(data.homeWidget !== undefined
-              ? { homeWidget: data.homeWidget }
-              : {}),
-          };
-        }
-
-        await this.miniappRepository.save(existing);
-        await persistAppVersions(this.miniappRepository, existing);
-        const updated = await this.miniappRepository.findOne({
-          where: { id: existing.id },
-          relations: { issues: true, collaborators: true, legal: true },
-        });
-        if (logActivityFn) {
-          await logActivityFn(
-            existing.id,
-            actorId || 'system',
-            'UPDATE',
-            `General Information Updated for ${existing.name}`,
-            'Metadata updated directly (fast-tracked without SA review or security scan)',
-            'UPDATE_MINI_APP_METADATA',
-            existing,
-            updated,
-          );
-        }
-        return updated || existing;
-      }
-
-      // SECURITY GATEWAY: Changes include Permissions, URLs, Allowed Domains, or Packages
-      const d = data;
-      if (
-        d.alertTelegramChatId !== undefined ||
-        d.teamTelegramChatId !== undefined
-      ) {
-        existing.alertTelegramChatId =
-          d.alertTelegramChatId ?? d.teamTelegramChatId;
-      }
-      const existingRev = existing.pendingRevision || {};
-      const resolvedRevConfig =
-        data.integrationMethod === 'FLUTTER_PACKAGE' ||
-        existing.integrationMethod === 'FLUTTER_PACKAGE'
-          ? secureFlutterIntegrationConfig(
-              data.integrationConfig,
-              existingRev.integrationConfig ?? existing.integrationConfig,
-            )
-          : (data.integrationConfig ??
-            existingRev.integrationConfig ??
-            existing.integrationConfig);
-      const resolvedRevVersion =
-        (data as any).version ||
-        resolvedRevConfig?.packageVersion ||
-        (typeof resolvedRevConfig?.versionConstraint === 'string'
-          ? resolvedRevConfig.versionConstraint.replace(/^[\^~>=<]+/, '').trim()
-          : undefined) ||
-        existingRev.version ||
-        existingRev.packageVersion ||
-        undefined;
-      const revisionData = {
-        ...existingRev,
-        ...(resolvedRevVersion ? { version: resolvedRevVersion } : {}),
-        name: d.name ?? existingRev.name ?? existing.name,
-        tagline:
-          d.tagline ??
-          d.shortDescription ??
-          existingRev.tagline ??
-          existingRev.shortDescription ??
-          existing.tagline,
-        shortDescription:
-          d.shortDescription ??
-          d.tagline ??
-          existingRev.shortDescription ??
-          existingRev.tagline ??
-          existing.tagline,
-        description:
-          d.description ??
-          d.fullDescription ??
-          existingRev.description ??
-          existingRev.fullDescription ??
-          existing.description,
-        fullDescription:
-          d.fullDescription ??
-          d.description ??
-          existingRev.fullDescription ??
-          existingRev.description ??
-          existing.description,
-        logo: d.logo ?? existingRev.logo ?? existing.logo,
-        targetAudience:
-          d.targetAudience ??
-          existingRev.targetAudience ??
-          existing.targetAudience,
-        termsUrl:
-          d.termsUrl ?? existingRev.termsUrl ?? existing.legal?.termsUrl,
-        termsDescription:
-          d.termsDescription ??
-          existingRev.termsDescription ??
-          existing.legal?.termsDescription,
-        privacyPolicyUrl:
-          d.privacyPolicyUrl ??
-          existingRev.privacyPolicyUrl ??
-          existing.legal?.privacyPolicyUrl,
-        privacyPolicyDescription:
-          d.privacyPolicyDescription ??
-          existingRev.privacyPolicyDescription ??
-          existing.legal?.privacyPolicyDescription,
-        ownerName:
-          data.ownerName ??
-          existingRev.ownerName ??
-          (existing as any).ownerName,
-        ownerEmail:
-          data.ownerEmail ??
-          existingRev.ownerEmail ??
-          (existing as any).ownerEmail,
-        supportEmail:
-          data.supportEmail ??
-          existingRev.supportEmail ??
-          existing.supportEmail,
-        teamName:
-          data.teamName ?? existingRev.teamName ?? (existing as any).teamName,
-        teamTelegramChatId:
-          data.teamTelegramChatId ??
-          data.alertTelegramChatId ??
-          existingRev.teamTelegramChatId ??
-          existing.alertTelegramChatId,
-        alertTelegramChatId:
-          data.alertTelegramChatId ??
-          data.teamTelegramChatId ??
-          existingRev.alertTelegramChatId ??
-          existing.alertTelegramChatId,
-        integrationMethod:
-          data.integrationMethod ??
-          existingRev.integrationMethod ??
-          existing.integrationMethod,
-        integrationConfig: resolvedRevConfig,
-        permissions:
-          data.permissions ??
-          data.capabilities ??
-          existingRev.permissions ??
-          (existing as any).permissions,
-        capabilities:
-          data.capabilities ??
-          data.permissions ??
-          existingRev.capabilities ??
-          existing.capabilities,
-        securityChecks:
-          data.securityChecks ??
-          existingRev.securityChecks ??
-          existing.securityChecks,
-        isDomainVerified:
-          data.isDomainVerified ??
-          existingRev.isDomainVerified ??
-          existing.isDomainVerified,
-        domainVerifiedAt:
-          data.domainVerifiedAt ??
-          existingRev.domainVerifiedAt ??
-          existing.domainVerifiedAt,
-        verificationToken:
-          data.verificationToken ??
-          existingRev.verificationToken ??
-          existing.verificationToken,
-        homeWidget:
-          data.homeWidget !== undefined
-            ? data.homeWidget
-            : existingRev.homeWidget !== undefined
-              ? existingRev.homeWidget
-              : (existing.homeWidget ?? null),
-        changelog:
-          data.changelog ||
-          existingRev.changelog ||
-          'Feature updates and improvements',
-        justification:
-          data.justification ||
-          existingRev.justification ||
-          'Platform capability request',
-        revisionStatus: 'IN_REVIEW',
-        validationStatus: 'RUNNING',
-        submittedAt: existingRev.submittedAt || new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      };
-
-      existing.pendingRevision = revisionData;
-      await this.miniappRepository.save(existing);
-      await persistAppVersions(this.miniappRepository, existing);
-
-      // Kick off async validation on the staged revision
-      this.validationHelper
-        .validateMiniAppAsync(existing, logActivityFn)
-        .catch((err) => {
-          this.logger.error(
-            `Error in async validation for app revision ${existing.id}:`,
-            err,
-          );
-        });
-
-      const updated = await this.miniappRepository.findOne({
-        where: { id: existing.id },
-        relations: { issues: true, collaborators: true },
-      });
-
-      if (logActivityFn) {
-        await logActivityFn(
-          existing.id,
-          actorId || 'system',
-          'UPDATE_REVISION',
-          `Revision Staged for ${existing.name}`,
-          'Draft revision updated with security/build changes and submitted for Super Admin review',
-          'UPDATE_MINI_APP_REVISION',
-          existing,
-          updated,
-        );
-      }
-
-      await this.notificationsService.createNotification(
-        existing.ownerId || '',
-        'Revision Submitted for Review',
-        `Staged revision for "${existing.name}" has been submitted for automated security scanning and Super Admin approval.`,
-        'REVISION_SUBMITTED',
-        existing.id,
-        {
-          id: existing.id,
-          name: existing.name,
-          appId: existing.appId,
-          changelog: revisionData.changelog,
-          justification: revisionData.justification,
-        },
-      );
-
-      return updated || existing;
+      const infoOnly = !VersionDiffHelper.hasSecurityChanges(existing, data);
+      return this.stageRevision(existing, data, { infoOnly }, actorId, logActivityFn);
     }
 
-    data.lifecycleStatus = 'SUBMITTED';
+    // Submit (or re-submit): back to the security scan. Save as draft: saved only.
+    if (!saveAsDraft) data.lifecycleStatus = 'SUBMITTED';
     data.pendingRevision = null;
 
     const merged = this.miniappRepository.merge(existing, data);
@@ -1114,9 +1355,8 @@ export class MiniappMutationHelper {
     await this.miniappRepository.save(merged);
     await persistAppVersions(this.miniappRepository, merged);
 
-    // Kick off async validation only when NOT in draft mode
-    const isDraft =
-      merged.lifecycleStatus === 'DRAFT' || (merged as any).status === 'DRAFT';
+    // Every save but Save as draft goes to the security scan
+    const isDraft = saveAsDraft;
 
     if (!isDraft) {
       this.validationHelper

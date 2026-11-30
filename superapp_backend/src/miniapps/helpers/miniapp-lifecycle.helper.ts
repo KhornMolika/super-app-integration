@@ -1301,6 +1301,9 @@ export class MiniappLifecycleHelper {
           app.legal.privacyPolicyDescription = rev.privacyPolicyDescription;
       }
       app.supportEmail = rev.supportEmail ?? app.supportEmail;
+      // Audience changes with the version (miniapp-field-registry)
+      if (rev.targetAudience !== undefined)
+        app.targetAudience = rev.targetAudience;
       if (
         rev.alertTelegramChatId !== undefined ||
         rev.teamTelegramChatId !== undefined
@@ -2211,6 +2214,9 @@ export class MiniappLifecycleHelper {
         app.legal.privacyPolicyDescription = rev.privacyPolicyDescription;
     }
     app.supportEmail = rev.supportEmail ?? app.supportEmail;
+    // Audience changes with the version (miniapp-field-registry)
+    if (rev.targetAudience !== undefined)
+      app.targetAudience = rev.targetAudience;
     if (
       rev.alertTelegramChatId !== undefined ||
       rev.teamTelegramChatId !== undefined

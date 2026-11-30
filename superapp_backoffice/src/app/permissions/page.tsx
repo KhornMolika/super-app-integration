@@ -23,6 +23,7 @@ import {
   TOTAL_PERMISSIONS_COUNT,
   ALL_FLAT_PERMISSIONS,
 } from '@/components/users/types';
+import { useLiveRefresh } from '@/lib/realtime';
 
 function PermissionsPageContent() {
   const router = useRouter();
@@ -35,7 +36,7 @@ function PermissionsPageContent() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
-  const fetchRoles = useCallback(async () => {
+  const fetchRoles = useCallback(async (quiet?: boolean) => {
     try {
       const data = await rolesApi.getAll();
       setRoles(Array.isArray(data) ? data : []);
@@ -49,6 +50,7 @@ function PermissionsPageContent() {
       setRefreshing(false);
     }
   }, [toast]);
+  useLiveRefresh(['role'], () => fetchRoles(true));
 
   useEffect(() => {
     fetchRoles();

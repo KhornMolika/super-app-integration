@@ -571,7 +571,7 @@ export default function WebViewIntegrationForm({
       <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-5">
         <div>
           <Label htmlFor="wv-prod-url">
-            App URL <span className="text-rose-500">*</span>
+            App URL {isEditable && <span className="text-rose-500">*</span>}
           </Label>
           <div className="relative">
             <Input
@@ -645,9 +645,9 @@ export default function WebViewIntegrationForm({
 
         {/* Prominent Verification Token Card */}
         <div className="p-4 bg-slate-50/80 dark:bg-slate-900/60 border-b border-slate-200/70 dark:border-slate-800">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 bg-white dark:bg-slate-800/80 rounded-xl border border-slate-200/80 dark:border-slate-700 shadow-2xs">
+          <div className="flex flex-wrap items-center justify-between gap-3 p-3 bg-white dark:bg-slate-800/80 rounded-xl border border-slate-200/80 dark:border-slate-700 shadow-2xs">
             {isEditingCustomToken ? (
-              <div className="min-w-0 flex-1">
+              <div className="min-w-[240px] flex-1">
                 <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block mb-1">
                   Custom Challenge Token (from Settings or pre-deployed project)
                 </span>
@@ -674,7 +674,7 @@ export default function WebViewIntegrationForm({
                 </div>
               </div>
             ) : (
-              <div className="min-w-0 flex-1">
+              <div className="min-w-[240px] flex-1">
                 <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block mb-0.5">
                   Verification Challenge Token
                 </span>
@@ -684,7 +684,7 @@ export default function WebViewIntegrationForm({
               </div>
             )}
             {!isEditingCustomToken && (
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-2">
                 {isEditable && (
                   <>
                     {typeof window !== 'undefined' && localStorage.getItem('superapp_preverification_token') && (

@@ -18,6 +18,7 @@ import {
   TargetIcon,
   ShieldCheckIcon,
 } from '@/components/ui/Icons';
+import { useLiveRefresh } from '@/lib/realtime';
 
 const COMMON_AUDIT_ACTIONS = [
   'ALL',
@@ -156,10 +157,10 @@ function AuditLogsContent() {
   }, []);
 
   // Fetch audit logs via Server-Driven Query API
-  const fetchLogs = useCallback(async () => {
+  const fetchLogs = useCallback(async (quiet?: boolean) => {
     if (!can('audit_log:read')) return;
     try {
-      setLoading(true);
+      if (quiet !== true) setLoading(true);
       const queryParams: Record<string, any> = {
         page: currentPage,
         limit: pageSize,
@@ -202,6 +203,7 @@ function AuditLogsContent() {
       setLoading(false);
     }
   }, [can, currentPage, pageSize, debouncedSearch, actionFilter, roleFilter, resourceFilter]);
+  useLiveRefresh(['audit'], () => fetchLogs(true));
 
   useEffect(() => {
     if (hasAuditRead) {

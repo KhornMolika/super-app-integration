@@ -15,7 +15,9 @@ interface NotificationStoreState {
   addNotification: (raw: any) => void;
   markAsRead: (id: string) => Promise<void>;
   markAllAsRead: () => Promise<void>;
+  markBulkAsRead: (ids: string[]) => Promise<void>;
   deleteNotification: (id: string) => Promise<void>;
+  deleteBulk: (ids: string[]) => Promise<void>;
 }
 
 function computeCounts(items: NotificationItem[]) {
@@ -52,7 +54,8 @@ export const useNotificationStore = create<NotificationStoreState>()(
       },
 
       fetchNotifications: async () => {
-        set({ isLoading: true });
+        // Live refreshes keep the list on screen; only the first load shows a loader
+        if (!get().isInitialized) set({ isLoading: true });
         try {
           const res = await notificationsApi.getAll();
           const rawList = Array.isArray(res) ? res : (res as any)?.data || [];
@@ -149,6 +152,44 @@ export const useNotificationStore = create<NotificationStoreState>()(
           await notificationsApi.delete(id);
         } catch (err) {
           console.error('[NotificationStore] Failed to delete notification on server:', err);
+        }
+      },
+
+      markBulkAsRead: async (ids: string[]) => {
+        if (!ids.length) return;
+        const idSet = new Set(ids);
+        const updated = get().notifications.map((n) =>
+          idSet.has(n.id) ? { ...n, isRead: true } : n,
+        );
+        const counts = computeCounts(updated);
+        set({
+          notifications: updated,
+          unreadCount: counts.unreadCount,
+          readCount: counts.readCount,
+        });
+
+        try {
+          await notificationsApi.markBulkAsRead(ids);
+        } catch (err) {
+          console.error('[NotificationStore] Failed to mark bulk as read on server:', err);
+        }
+      },
+
+      deleteBulk: async (ids: string[]) => {
+        if (!ids.length) return;
+        const idSet = new Set(ids);
+        const updated = get().notifications.filter((n) => !idSet.has(n.id));
+        const counts = computeCounts(updated);
+        set({
+          notifications: updated,
+          unreadCount: counts.unreadCount,
+          readCount: counts.readCount,
+        });
+
+        try {
+          await notificationsApi.deleteBulk(ids);
+        } catch (err) {
+          console.error('[NotificationStore] Failed to delete bulk notifications on server:', err);
         }
       },
     }),

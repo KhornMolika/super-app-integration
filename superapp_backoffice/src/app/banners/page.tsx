@@ -24,6 +24,7 @@ import { BannerPreviewModal } from '@/components/banners/BannerPreviewModal';
 import { Pagination } from '@/components/ui/Pagination';
 import { SearchFilterBar } from '@/components/ui/SearchFilterBar';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { useLiveRefresh } from '@/lib/realtime';
 
 export default function BannersPage() {
   const { toast } = useToast();
@@ -81,7 +82,7 @@ export default function BannersPage() {
     }
   };
 
-  const fetchBanners = useCallback(async () => {
+  const fetchBanners = useCallback(async (quiet?: boolean) => {
     try {
       const data = await bannersApi.getAll({
         search: searchTerm.trim() || undefined,
@@ -106,6 +107,7 @@ export default function BannersPage() {
       setRefreshing(false);
     }
   }, [searchTerm, audienceFilter, statusFilter, toast]);
+  useLiveRefresh(['banner'], () => fetchBanners(true));
 
   useEffect(() => {
     fetchBanners();

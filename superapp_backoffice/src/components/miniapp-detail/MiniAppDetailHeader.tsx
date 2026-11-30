@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useRef, useEffect } from 'react';
+import Link from 'next/link';
 import { AppStatusBadge, VersionStageBadge } from './MiniAppStatusBadges';
 import { IntegrationMethod } from '@/types/miniapp.types';
 import { BuildingIcon } from '@/components/ui/Icons';
@@ -15,8 +16,6 @@ export interface MiniAppDetailHeaderProps {
   role?: string;
   can: (action: string) => boolean;
   latestTestVersion?: string;
-  isEditingUnlocked: boolean;
-  onToggleEditing: () => void;
   onOpenSandbox?: () => void;
   /** What this user can do now (see getAllowedActions). */
   actions: MiniAppAllowedActions;
@@ -31,8 +30,6 @@ export default function MiniAppDetailHeader({
   role,
   can,
   latestTestVersion,
-  isEditingUnlocked,
-  onToggleEditing,
   onOpenSandbox,
   actions,
   onLifecycleAction,
@@ -143,39 +140,40 @@ export default function MiniAppDetailHeader({
           </button>
         )}
 
-        {actions.edit && (
-          <button
-            type="button"
-            onClick={onToggleEditing}
-            disabled={isSubmitting}
-            className={`h-9 px-3.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-all shadow-2xs disabled:opacity-50 ${
-              isEditingUnlocked
-                ? 'border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/50'
-                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700'
-            }`}
-          >
-            <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="2"
-                d={
-                  isEditingUnlocked
-                    ? 'M6 18L18 6M6 6l12 12'
-                    : 'M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z'
-                }
-              />
-            </svg>
-            <span>
-              {isEditingUnlocked
-                ? 'Cancel Edit'
-                : actions.isLive
+        {/* Two edit paths: listing info (live on save) and environment (new version) */}
+        {actions.edit && formData.id && (
+          <>
+            <Link
+              href={`/miniapps/${formData.id}/edit`}
+              className="h-9 px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 transition-all shadow-2xs"
+              title="Name, description, logo, contacts and legal links. Live on save, no review."
+            >
+              <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+              </svg>
+              <span>Edit info</span>
+            </Link>
+            <Link
+              href={`/miniapps/${formData.id}/environment`}
+              className="h-9 px-3.5 rounded-xl bg-brand-500 hover:bg-brand-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-all shadow-xs"
+              title={
+                actions.isLive
+                  ? 'URLs, package, capabilities and audience. Starts a new version with scan and review.'
+                  : 'Integration, capabilities and audience. Saved changes go through the security scan.'
+              }
+            >
+              <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 2l9 5-9 5-9-5 9-5zM3 12l9 5 9-5M3 17l9 5 9-5" />
+              </svg>
+              <span>
+                {actions.isLive
                   ? formData.pendingRevision
-                    ? 'Edit Pending Version'
-                    : 'Update Version'
-                  : 'Edit Configuration'}
-            </span>
-          </button>
+                    ? 'Edit pending version'
+                    : 'Update environment'
+                  : 'Edit configuration'}
+              </span>
+            </Link>
+          </>
         )}
 
         {/* More Actions Dropdown (...) — Administration actions only */}

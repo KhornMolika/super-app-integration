@@ -259,7 +259,7 @@ const miniAppRegisterNavGroups: NavGroupWithTab[] = [
         icon: null as any,
       },
       {
-        name: 'Permissions',
+        name: 'Capabilities',
         href: '/miniapps/register?step=4',
         tabKey: '4',
         stepNumber: 4,
@@ -319,7 +319,7 @@ const getMiniAppNavGroups = (miniAppId: string): NavGroupWithTab[] => [
         ),
       },
       {
-        name: 'Package & Integration',
+        name: 'Environment',
         href: `/miniapps/${miniAppId}?tab=integration`,
         tabKey: 'integration',
         icon: (

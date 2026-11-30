@@ -19,6 +19,7 @@ import {
   ClipboardList,
   Sparkles,
 } from 'lucide-react';
+import { forMiniApp, useLiveRefresh } from '@/lib/realtime';
 
 function MiniAppRemediationPageContent() {
   const params = useParams();
@@ -30,10 +31,10 @@ function MiniAppRemediationPageContent() {
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const fetchApp = useCallback(async () => {
+  const fetchApp = useCallback(async (quiet?: boolean) => {
     if (!id) return;
     try {
-      setLoading(true);
+      if (quiet !== true) setLoading(true);
       setError(null);
       const data = await miniappsApi.getById(id);
       setMiniApp(data);
@@ -44,6 +45,7 @@ function MiniAppRemediationPageContent() {
       setLoading(false);
     }
   }, [id]);
+  useLiveRefresh(forMiniApp([id]), () => fetchApp(true));
 
   useEffect(() => {
     fetchApp();

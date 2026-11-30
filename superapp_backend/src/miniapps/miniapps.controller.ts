@@ -357,8 +357,9 @@ export class MiniappsController {
     @Query('appId') appId?: string,
     @Query('name') name?: string,
     @Query('excludeId') excludeId?: string,
+    @Query('slug') slug?: string,
   ) {
-    return this.miniappService.checkExists(appId, name, excludeId);
+    return this.miniappService.checkExists(appId, name, excludeId, slug);
   }
 
   @Get('generate-token')
@@ -772,6 +773,24 @@ export class MiniappsController {
           ),
         }
       : masked;
+  }
+
+  // Listing info only (Edit info page): applied directly, no new version.
+  // Anything else is refused, see miniapp-field-registry.
+  @Patch(':id/info')
+  @RequirePermissions('miniapp:update')
+  async updateInfo(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: Record<string, any>,
+    @Req() req: any,
+  ) {
+    await this.require(id, req, MiniAppAccess.EDIT);
+    const updated = await this.miniappService.updateInfo(
+      id,
+      body || {},
+      req.user?.sub || req.user?.id,
+    );
+    return maskMiniAppCredentials(updated);
   }
 
   @Patch(':id')

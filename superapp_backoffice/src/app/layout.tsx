@@ -3,6 +3,7 @@ import { Google_Sans, JetBrains_Mono } from 'next/font/google';
 import './globals.css';
 
 import { AuthProvider } from '@/lib/auth';
+import { RealtimeProvider } from '@/lib/realtime';
 import { ConfirmationProvider } from '@/components/ui/ConfirmationProvider';
 import { ToastProvider } from '@/components/ui/Toast';
 import { NotificationProvider } from '@/context/NotificationContext';
@@ -42,13 +43,15 @@ export default function RootLayout({
         className={`${googleSans.className} font-sans antialiased h-screen overflow-hidden selection:bg-brand-500/30 selection:text-brand-900 dark:selection:text-brand-100`}
       >
         <AuthProvider>
-          <ConfirmationProvider>
-            <ToastProvider>
-              <NotificationProvider>
-                <AppShell>{children}</AppShell>
-              </NotificationProvider>
-            </ToastProvider>
-          </ConfirmationProvider>
+          <RealtimeProvider>
+            <ConfirmationProvider>
+              <ToastProvider>
+                <NotificationProvider>
+                  <AppShell>{children}</AppShell>
+                </NotificationProvider>
+              </ToastProvider>
+            </ConfirmationProvider>
+          </RealtimeProvider>
         </AuthProvider>
       </body>
     </html>

@@ -18,9 +18,7 @@ import {
   MiniAppLifecycleBanners,
   ChangesRequestedBanner,
   MiniAppSectionContent,
-  MiniAppDetailBottomBar,
   MiniAppNotFound,
-  RevisionSubmissionModal,
   useMiniAppDetail,
   useMiniAppLifecycle,
 } from '@/components/miniapp-detail';
@@ -31,7 +29,7 @@ const TAB_TITLES: Record<MiniAppTabType, string> = {
   overview: 'General Information',
   legal: 'Legal & Compliance',
   team: 'Team & Collaborators',
-  integration: 'Technical Integration',
+  integration: 'Environment',
   permissions: 'Capabilities',
   versions: 'Versions & Releases',
   activity: 'Activity & Audit',
@@ -84,6 +82,11 @@ function ManageMiniAppContent() {
       router.replace(`/miniapps/${id}/security`);
       return;
     }
+    // The page is read-only now: old "?edit=true" links open Update environment
+    if (searchParams?.get('edit') === 'true') {
+      router.replace(`/miniapps/${id}/environment`);
+      return;
+    }
     const fromUrl = getValidTab(rawTab);
     if (fromUrl !== activeTab) {
       setActiveTabState(fromUrl);
@@ -119,9 +122,6 @@ function ManageMiniAppContent() {
     fetchError,
     fetchApp,
     allErrors,
-    isEditable,
-    isEditingUnlocked,
-    setIsEditingUnlocked,
     latestTestVersion,
     showPreview,
     setShowPreview,
@@ -132,8 +132,6 @@ function ManageMiniAppContent() {
     setModalState,
     buildModalState,
     setBuildModalState,
-    revisionModalOpen,
-    setRevisionModalOpen,
     isReviewDiffOpen,
     setIsReviewDiffOpen,
     handleChange,
@@ -146,9 +144,6 @@ function ManageMiniAppContent() {
     togglePermission,
     handleDomainVerified,
     handlePermissionFieldChange,
-    handleSave,
-    handleCancelEdit,
-    executeSave,
     openSandboxPreview,
   } = useMiniAppDetail(id, can);
 
@@ -213,16 +208,6 @@ function ManageMiniAppContent() {
           role={role}
           can={can}
           latestTestVersion={latestTestVersion}
-          isEditingUnlocked={isEditingUnlocked}
-          onToggleEditing={() => {
-            if (isEditingUnlocked) {
-              handleCancelEdit();
-            } else {
-              setIsEditingUnlocked(true);
-              const el = document.querySelector('form') || document.querySelector('input');
-              if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            }
-          }}
           onOpenSandbox={openSandboxPreview}
           actions={actions}
           onLifecycleAction={handleLifecycleAction}
@@ -316,15 +301,13 @@ function ManageMiniAppContent() {
           setFormData={setFormData}
           handleChange={handleChange}
           allErrors={allErrors}
-          isEditable={isEditable}
+          // Read-only: editing happens on /edit (listing info) and /environment (new version)
+          isEditable={false}
           canEdit={actions.edit}
           canPublish={can('miniapp:approve')}
-          onStartEdit={() => setIsEditingUnlocked(true)}
+          onStartEdit={() => router.push(`/miniapps/${id}/edit`)}
           canStartNewVersion={Boolean(actions.edit && actions.isLive && !formData.pendingRevision)}
-          onStartNewVersion={() => {
-            setIsEditingUnlocked(true);
-            setActiveTab('integration');
-          }}
+          onStartNewVersion={() => router.push(`/miniapps/${id}/environment`)}
           handleWebViewChange={handleWebViewChange}
           handleFlutterChange={handleFlutterChange}
           onUpdateFlutterConfig={handleUpdateFlutterConfig}
@@ -339,17 +322,6 @@ function ManageMiniAppContent() {
           onRefreshApp={() => fetchApp(false, true)}
         />
         </div>
-
-        {/* Save Changes Floating Bottom Bar */}
-        <MiniAppDetailBottomBar
-          isEditingUnlocked={isEditingUnlocked}
-          canEdit={actions.edit}
-          activeTab={activeTab}
-          isSubmitting={isSubmitting}
-          onCancelEdit={handleCancelEdit}
-          onSaveDraft={(e) => handleSave(e, true)}
-          onSaveAndSubmit={(e) => handleSave(e, false)}
-        />
 
         {/* Sandbox Preview Modal */}
         <PreviewModal
@@ -385,17 +357,6 @@ function ManageMiniAppContent() {
           integrationMethod={formData.integrationMethod}
         />
       </div>
-
-      {/* Revision Submission Modal for Active MiniApps */}
-      <RevisionSubmissionModal
-        isOpen={revisionModalOpen}
-        onClose={() => setRevisionModalOpen(false)}
-        onSubmit={async (changelog, justification) => {
-          setRevisionModalOpen(false);
-          await executeSave(false, changelog, justification);
-        }}
-        isSubmitting={isSubmitting}
-      />
 
       {/* Revision Review Diff Modal */}
       {isReviewDiffOpen && (
@@ -445,6 +406,8 @@ function ManageMiniAppContent() {
           checkboxLabel={lifecycleReasonModal.checkboxLabel}
           checkboxHint={lifecycleReasonModal.checkboxHint}
           audienceNote={lifecycleReasonModal.audienceNote}
+          matchValue={lifecycleReasonModal.matchValue}
+          inputLabel={lifecycleReasonModal.inputLabel}
           isLoading={isSubmitting}
           onClose={() => setLifecycleReasonModal(null)}
           onConfirm={(reason, checked) => {

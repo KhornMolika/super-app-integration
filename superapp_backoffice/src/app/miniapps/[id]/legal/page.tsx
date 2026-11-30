@@ -9,6 +9,7 @@ import MiniAppLegalViewer from '@/components/miniapp-detail/MiniAppLegalViewer';
 import { AppLogoAvatar } from '@/components/ui/AppLogoAvatar';
 import { LoadingScreen } from '@/components/ui/LoadingScreen';
 import { ArrowLeft, ShieldAlert, Sparkles, Scale, Layers } from 'lucide-react';
+import { forMiniApp, useLiveRefresh } from '@/lib/realtime';
 
 function MiniAppLegalPageContent() {
   const params = useParams();
@@ -20,10 +21,10 @@ function MiniAppLegalPageContent() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const fetchApp = useCallback(async () => {
+  const fetchApp = useCallback(async (quiet?: boolean) => {
     if (!id) return;
     try {
-      setLoading(true);
+      if (quiet !== true) setLoading(true);
       setError(null);
       const data = await miniappsApi.getById(id);
       setMiniApp(data);
@@ -34,6 +35,7 @@ function MiniAppLegalPageContent() {
       setLoading(false);
     }
   }, [id]);
+  useLiveRefresh(forMiniApp([id], ['miniapp', 'legal']), () => fetchApp(true));
 
   useEffect(() => {
     fetchApp();

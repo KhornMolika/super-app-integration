@@ -353,6 +353,11 @@ describe('ReleaseAssemblyVerificationService', () => {
           },
         ]);
       mockRuns.appIdsWithBuildInProgress.mockResolvedValue(['app-trust']);
+      mockUserRepo.find.mockResolvedValue([
+        { id: 'u-super', email: 'admin@platform.com', staffProfile: { role: { name: 'SUPER_ADMIN' } } },
+        { id: 'u-plat', email: 'ops@platform.com', staffProfile: { role: { name: 'PLATFORM_ADMIN' } } },
+        { id: 'u-org', email: 'org@x.com', staffProfile: { role: { name: 'ORG_ADMIN' }, organizationId: 'org-1' } },
+      ]);
 
       const res = await service.handleBuildCallback({
         appName: 'superapp',
@@ -389,17 +394,38 @@ describe('ReleaseAssemblyVerificationService', () => {
         expect.objectContaining({ miniAppSet: 'release', buildType: 'release' }),
       );
       expect(mailService.sendTestBuildReadyEmail).not.toHaveBeenCalled();
-      // Found on prod: a release sent no email. Each owner gets one release email.
+      // Release builds email platform-level roles only (SUPER_ADMIN / PLATFORM_ADMIN), not app owners or org admins.
       expect((mailService as any).sendReleaseReadyEmail).toHaveBeenCalledWith(
-        'o@x.com',
+        'admin@platform.com',
         'v1.0.0',
         expect.stringContaining('type=release&version=v1.0.0'),
         expect.arrayContaining(['Flutter Artifact']),
         expect.stringContaining('/releases'),
       );
+      expect((mailService as any).sendReleaseReadyEmail).toHaveBeenCalledWith(
+        'ops@platform.com',
+        'v1.0.0',
+        expect.stringContaining('type=release&version=v1.0.0'),
+        expect.arrayContaining(['Flutter Artifact']),
+        expect.stringContaining('/releases'),
+      );
+      expect((mailService as any).sendReleaseReadyEmail).not.toHaveBeenCalledWith(
+        'o@x.com',
+        expect.anything(),
+        expect.anything(),
+        expect.anything(),
+        expect.anything(),
+      );
+      expect((mailService as any).sendReleaseReadyEmail).not.toHaveBeenCalledWith(
+        'org@x.com',
+        expect.anything(),
+        expect.anything(),
+        expect.anything(),
+        expect.anything(),
+      );
       expect(
-        ((mailService as any).sendReleaseReadyEmail as jest.Mock).mock.calls.filter((c: any[]) => c[0] === 'o@x.com'),
-      ).toHaveLength(1);
+        ((mailService as any).sendReleaseReadyEmail as jest.Mock).mock.calls,
+      ).toHaveLength(2);
       expect(fs.existsSync(tempManifestPath)).toBe(true);
       expect(res).toEqual({ success: true });
     });
@@ -450,6 +476,47 @@ describe('ReleaseAssemblyVerificationService', () => {
       );
       expect(fs.existsSync(tempManifestPath)).toBe(false);
       expect(res).toEqual({ success: true });
+    });
+
+    it('emails app owner and related org/platform roles (deduplicated) on test build success', async () => {
+      const candidate: any = {
+        id: 'app-test-roles',
+        appId: 'ma_test_roles',
+        name: 'Roles Test App',
+        organizationId: 'org-1',
+        appStatus: AppStatus.DRAFT,
+        availabilityStatus: MiniAppAvailabilityStatus.TESTING,
+        versionStage: 'BUILDING',
+        lifecycleStatus: 'BUILDING',
+        ownerId: 'u1',
+        ownerEmail: 'o@x.com',
+        collaborators: [
+          { id: 'c1', userId: 'u-c1', user: { id: 'u-c1', email: 'collab@x.com' } },
+          { id: 'c2', userId: 'u1', user: { id: 'u1', email: 'o@x.com' } },
+        ],
+        integrationConfig: {},
+      };
+      mockMiniappRepo.find.mockResolvedValueOnce([candidate]);
+      mockRuns.appIdsWithBuildInProgress.mockResolvedValue(['app-test-roles']);
+      mockUserRepo.find.mockResolvedValue([
+        { id: 'u-owner-dup', email: 'o@x.com', staffProfile: { role: { name: 'ORG_ADMIN' }, organizationId: 'org-1' } },
+        { id: 'u-org1', email: 'org1-admin@x.com', staffProfile: { role: { name: 'ORG_ADMIN' }, organizationId: 'org-1' } },
+        { id: 'u-org2', email: 'org2-admin@x.com', staffProfile: { role: { name: 'ORG_ADMIN' }, organizationId: 'org-2' } },
+        { id: 'u-super', email: 'super@platform.com', staffProfile: { role: { name: 'SUPER_ADMIN' } } },
+      ]);
+
+      await service.handleBuildCallback({
+        appName: 'superapp',
+        releaseVersion: 'v1.5.9',
+        status: 'COMPLETED',
+        buildType: 'release',
+        miniAppSet: 'test',
+        repoName: 'apk-test-builds',
+        apkUrl: 'http://nexus/superapp-test-v1.5.9-arm64-v8a.apk',
+      });
+
+      const emailedTo = (mailService.sendTestBuildReadyEmail as jest.Mock).mock.calls.map((c: any[]) => c[0]);
+      expect(emailedTo).toEqual(['o@x.com', 'collab@x.com', 'org1-admin@x.com', 'super@platform.com']);
     });
 
     it('transitions BUILDING apps to BUILD_FAILED on a failed build with diagnostics', async () => {

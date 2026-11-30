@@ -344,6 +344,20 @@ export class NotificationsService {
     return { success: true };
   }
 
+  async markBulkAsRead(
+    ids: string[],
+    userId?: string,
+  ): Promise<{ success: boolean; updatedCount: number }> {
+    if (!ids || ids.length === 0) {
+      return { success: true, updatedCount: 0 };
+    }
+    const result = await this.notificationRepository.update(
+      userId ? { id: In(ids), userId } : { id: In(ids) },
+      { isRead: true },
+    );
+    return { success: true, updatedCount: result.affected || 0 };
+  }
+
   async deleteBulk(
     ids: string[],
     userId?: string,

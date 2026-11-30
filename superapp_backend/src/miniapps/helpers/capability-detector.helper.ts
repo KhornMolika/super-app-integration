@@ -45,8 +45,10 @@ export class CapabilityDetectorHelper {
     success: boolean;
     detected: DetectedPermissionResult[];
     count: number;
+    warnings?: string[];
   }> {
     const detected: DetectedPermissionResult[] = [];
+    const warnings: string[] = [];
     const addedKeys = new Set<string>();
     const appLabel = body.name?.trim() || '$(PRODUCT_NAME)';
 
@@ -160,14 +162,27 @@ export class CapabilityDetectorHelper {
 
     // 1. Check association file if productionUrl is provided
     if (body.productionUrl && body.productionUrl.trim()) {
+      let assocUrl = '';
       try {
         const parsed = new URL(body.productionUrl.trim());
-        const assocUrl = `${parsed.origin}/.well-known/superapp-miniapp-association.json`;
+        assocUrl = `${parsed.origin}/.well-known/superapp-miniapp-association.json`;
         const ctrl = new AbortController();
-        const tid = setTimeout(() => ctrl.abort(), 3500);
-        const res = await fetch(assocUrl, { signal: ctrl.signal });
+        const tid = setTimeout(() => ctrl.abort(), 8000);
+        const res = await fetch(assocUrl, {
+          signal: ctrl.signal,
+          redirect: 'manual',
+          cache: 'no-store',
+        });
         clearTimeout(tid);
-        if (res.ok) {
+        if (res.status >= 300 && res.status < 400) {
+          const msg = `Association file at ${assocUrl}: HTTP ${res.status} redirect (possible login/protection)`;
+          this.logger.warn(msg);
+          warnings.push(msg);
+        } else if (!res.ok) {
+          const msg = `Association file at ${assocUrl}: HTTP ${res.status}`;
+          this.logger.warn(msg);
+          warnings.push(msg);
+        } else {
           const json = await res.json();
           const caps =
             json.capabilities ||
@@ -195,8 +210,15 @@ export class CapabilityDetectorHelper {
             }
           }
         }
-      } catch {
-        // Association file might not be reachable or not contain capabilities
+      } catch (err: any) {
+        const reason =
+          err?.cause?.code ||
+          err?.cause?.message ||
+          err?.message ||
+          'fetch failed';
+        const msg = `Association file${assocUrl ? ` at ${assocUrl}` : ''}: ${reason}`;
+        this.logger.warn(msg);
+        warnings.push(msg);
       }
 
       // 2. Scan remote HTML & JS scripts using DB-stored jsBridgeKeywords
@@ -279,6 +301,7 @@ export class CapabilityDetectorHelper {
       success: true,
       detected,
       count: detected.length,
+      ...(warnings.length > 0 ? { warnings } : {}),
     };
   }
 

@@ -15,6 +15,7 @@ import {
   AlertCircle,
   FileSpreadsheet,
 } from 'lucide-react';
+import { forMiniApp, useLiveRefresh } from '@/lib/realtime';
 
 function MiniAppActivityPageContent() {
   const params = useParams();
@@ -24,10 +25,10 @@ function MiniAppActivityPageContent() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const fetchApp = useCallback(async () => {
+  const fetchApp = useCallback(async (quiet?: boolean) => {
     if (!id) return;
     try {
-      setLoading(true);
+      if (quiet !== true) setLoading(true);
       setError(null);
       const data = await miniappsApi.getById(id);
       setMiniApp(data);
@@ -38,6 +39,7 @@ function MiniAppActivityPageContent() {
       setLoading(false);
     }
   }, [id]);
+  useLiveRefresh(forMiniApp([id]), () => fetchApp(true));
 
   useEffect(() => {
     fetchApp();

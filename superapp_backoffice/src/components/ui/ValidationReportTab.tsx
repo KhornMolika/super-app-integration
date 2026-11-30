@@ -1,10 +1,10 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { createPortal } from 'react-dom';
-import { io } from 'socket.io-client';
+import { forMiniApp, useLiveEvent, useLiveRefresh } from '@/lib/realtime';
 import { useAuth } from '@/lib/auth';
 import { Button } from '@/components/ui/inputs';
 import { CleanDropdown } from '@/components/ui/CleanDropdown';
@@ -1179,40 +1179,20 @@ export default function ValidationReportTab({
     }));
   };
 
-  // Real-time WebSocket connection for instantaneous stage updates
-  useEffect(() => {
-    const socketUrl = process.env.NEXT_PUBLIC_SOCKET_URL || (typeof window !== 'undefined' ? `${window.location.protocol}//${window.location.hostname}:3000` : 'http://localhost:3000');
-    const socket = io(socketUrl, {
-      transports: ['websocket', 'polling'],
-      reconnectionAttempts: 5,
-    });
-
-    socket.on('miniapp.stage_updated', (data: any) => {
-      if (data && data.miniAppId === miniApp.id) {
-        if (onRefresh) onRefresh();
-      }
-    });
-
-    socket.on('notification.created', (data: any) => {
-      if (data && (data.miniAppId === miniApp.id || data.data?.miniAppId === miniApp.id)) {
-        if (onRefresh) onRefresh();
-      }
-    });
-
-    return () => {
-      socket.disconnect();
-    };
-  }, [miniApp.id, onRefresh]);
-
-  // Live polling while scan is running
-  useEffect(() => {
-    if (valStatus === 'RUNNING' || isReScanning) {
-      const interval = setInterval(() => {
-        if (onRefresh) onRefresh();
-      }, 2000);
-      return () => clearInterval(interval);
-    }
-  }, [valStatus, isReScanning, onRefresh]);
+  // Live: scan stage pushes and any change to this app's scans, issues or status
+  const refresh = useCallback(() => {
+    if (onRefresh) onRefresh();
+  }, [onRefresh]);
+  const onStage = useCallback(
+    (data: any) => {
+      if (data && data.miniAppId === miniApp.id) refresh();
+    },
+    [miniApp.id, refresh],
+  );
+  useLiveEvent('miniapp.stage_updated', onStage);
+  useLiveRefresh(forMiniApp([miniApp.id], ['miniapp', 'scan', 'issue', 'activity']), refresh, {
+    debounceMs: 250,
+  });
 
   const scoreColor = score === null
     ? 'text-slate-500'

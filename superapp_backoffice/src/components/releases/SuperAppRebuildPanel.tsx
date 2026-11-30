@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { superAppApi } from '@/api';
 import { useConfirm } from '@/components/ui/ConfirmationProvider';
 import { toast } from '@/components/ui/Toast';
+import { useLiveEvent, useLiveRefresh } from '@/lib/realtime';
 
 /**
  * Super Admin: rebuild the Super App on demand, e.g. after testing every case.
@@ -43,6 +44,8 @@ export function SuperAppRebuildPanel() {
   useEffect(() => {
     loadWeb();
   }, [loadWeb]);
+  useLiveEvent('superapp.web_updated', loadWeb);
+  useLiveRefresh(['release'], loadWeb);
 
   const run = async (kind: 'test' | 'web') => {
     const ok = await confirm(

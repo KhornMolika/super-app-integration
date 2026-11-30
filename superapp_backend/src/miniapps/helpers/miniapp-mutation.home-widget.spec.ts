@@ -119,7 +119,7 @@ describe('MiniappMutationHelper and homeWidget', () => {
       expect(existing.pendingRevision).toBeNull();
     });
 
-    it('fast-tracks an unchanged widget without review', async () => {
+    it('an unchanged widget with a rename is a listing-only version: no scan', async () => {
       const { helper, validationHelper } = setup();
       const existing = hr({ homeWidget: { widgetClass: 'HrHomeWidget' } });
 
@@ -132,8 +132,9 @@ describe('MiniappMutationHelper and homeWidget', () => {
         'admin-1',
       );
 
-      expect(existing.name).toBe('HR Attendance');
-      expect(existing.pendingRevision).toBeNull();
+      expect(existing.pendingRevision).toEqual(
+        expect.objectContaining({ name: 'HR Attendance', infoOnly: true }),
+      );
       expect(validationHelper.validateMiniAppAsync).not.toHaveBeenCalled();
     });
 

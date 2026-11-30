@@ -16,6 +16,7 @@ import {
   CheckCircleIcon,
   ArrowLeftIcon,
 } from '@/components/ui/Icons';
+import { useLiveRefresh } from '@/lib/realtime';
 
 function ReleaseCompareContent() {
   const router = useRouter();
@@ -64,6 +65,19 @@ function ReleaseCompareContent() {
 
     fetchHistoryAndDiff();
   }, [urlBase, urlTarget]);
+
+  // A release built or published meanwhile: re-read quietly, same comparison
+  useLiveRefresh(['release'], async () => {
+    try {
+      const historyData = await superAppApi.getReleaseHistory();
+      setHistory(historyData || []);
+      if (baseVersion && targetVersion) {
+        setDiffData(await superAppApi.compareReleases(baseVersion, targetVersion));
+      }
+    } catch {
+      // Keep what is shown
+    }
+  });
 
   const handleCompare = async (newBase: string, newTarget: string) => {
     setLoading(true);

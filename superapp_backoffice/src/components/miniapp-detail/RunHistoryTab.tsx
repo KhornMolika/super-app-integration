@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { miniappsApi } from '@/api';
+import { forMiniApp, useLiveRefresh, type LiveMatch } from '@/lib/realtime';
 
 /**
  * Scan and build history of one mini app (mini_app_scans, mini_app_builds),
@@ -141,7 +142,7 @@ function RunRow({
   );
 }
 
-function usePaged<T>(load: (page: number) => Promise<any>) {
+function usePaged<T extends { id?: string }>(load: (page: number) => Promise<any>, live?: LiveMatch) {
   const [state, setState] = useState<Page<T>>({ rows: [], page: 0, hasNext: false, total: 0 });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -172,6 +173,27 @@ function usePaged<T>(load: (page: number) => Promise<any>) {
   useEffect(() => {
     fetchPage(1);
   }, [fetchPage]);
+
+  // New or updated runs: re-read the first page quietly and keep pages already loaded
+  const refreshFirst = useCallback(async () => {
+    try {
+      const res = await load(1);
+      const rows: T[] = Array.isArray(res?.data) ? res.data : [];
+      const meta = res?.meta || {};
+      setState((prev) => {
+        const ids = new Set(rows.map((r) => r.id));
+        return {
+          rows: [...rows, ...prev.rows.filter((r) => !ids.has(r.id))],
+          page: Math.max(prev.page, 1),
+          hasNext: prev.page > 1 ? prev.hasNext : Boolean(meta.hasNextPage),
+          total: Number(meta.totalItems ?? prev.total),
+        };
+      });
+    } catch {
+      // Keep what is shown
+    }
+  }, [load]);
+  useLiveRefresh(live ?? [], refreshFirst, { enabled: Boolean(live) });
 
   return { ...state, loading, error, more: () => fetchPage(state.page + 1), reload: () => fetchPage(1) };
 }
@@ -257,8 +279,8 @@ export function RunHistoryTab({ miniAppId, versionFilter }: { miniAppId: string;
       }),
     [miniAppId, activeVersionFilter],
   );
-  const scans = usePaged<ScanRun>(loadScans);
-  const builds = usePaged<BuildRun>(loadBuilds);
+  const scans = usePaged<ScanRun>(loadScans, forMiniApp([miniAppId], ['scan', 'miniapp']));
+  const builds = usePaged<BuildRun>(loadBuilds, forMiniApp([miniAppId], ['build']));
 
   return (
     <div className="space-y-3">

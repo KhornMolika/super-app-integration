@@ -45,3 +45,5 @@ start.sh
 cookies.txt
 ~$*
 /diagrams/
+# QA test files for the Tester Guide (small fixtures, kept on purpose)
+!docs/qa/test-files/*.zip

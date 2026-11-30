@@ -584,6 +584,7 @@ export class ReleaseAssemblyVerificationService {
         },
       };
 
+      const releaseAppRecords: MiniApp[] = [];
       for (const appDto of dto.miniApps) {
         try {
           // Record the release build run without resetting the MiniApp's ACTIVE version stage.
@@ -599,6 +600,7 @@ export class ReleaseAssemblyVerificationService {
             where: { id: appDto.id },
             relations: { owner: true },
           });
+          if (appRecord) releaseAppRecords.push(appRecord);
           releaseConfigs.push(appRecord?.integrationConfig);
 
           if (appRecord?.ownerId) {
@@ -614,9 +616,35 @@ export class ReleaseAssemblyVerificationService {
                 buildType: 'release',
                 miniAppSet: 'release',
               },
+              true, // skipTelegram = true: send a single platform Telegram card below instead of one per app
             );
           }
         } catch (_) {}
+      }
+
+      // Send a single platform-level Telegram/admin notification for the whole release batch
+      if (releaseAppRecords.length > 0 || dto.miniApps.length > 0) {
+        const primary = releaseAppRecords[0];
+        const appNames = releaseAppRecords.map((a) => a.name || a.appId).filter(Boolean);
+        const appSummary =
+          appNames.length > 1
+            ? `SuperApp (${appNames.length} apps: ${appNames.join(', ')})`
+            : appNames[0] || dto.miniApps[0]?.packageName || 'SuperApp';
+        await this.notificationsService.notifyAdmins(
+          'SuperApp Release Build in Progress',
+          `SuperApp official release build (${dto.releaseVersion}) has been triggered on Jenkins (${appSummary}).`,
+          'BUILD_STARTED',
+          primary?.id,
+          {
+            appName: appSummary,
+            releaseVersion: dto.releaseVersion,
+            version: dto.releaseVersion,
+            buildType: 'release',
+            miniAppSet: 'release',
+            teamTelegramChatId:
+              primary?.alertTelegramChatId || (primary as any)?.teamTelegramChatId,
+          },
+        );
       }
 
       // Hold the number for this release, so a test build does not take it
@@ -782,7 +810,7 @@ export class ReleaseAssemblyVerificationService {
 
     const apps = await this.miniappRepository.find({
       where: whereConditions,
-      relations: { owner: true, versions: true },
+      relations: { owner: true, versions: true, collaborators: true },
     });
 
     // Check by appName / appId / id
@@ -795,7 +823,7 @@ export class ReleaseAssemblyVerificationService {
             ? [{ id: body.appName }]
             : []),
         ],
-        relations: { owner: true, versions: true },
+        relations: { owner: true, versions: true, collaborators: true },
       });
       for (const na of namedApps) {
         if (!apps.some((a) => a.id === na.id)) {
@@ -811,7 +839,7 @@ export class ReleaseAssemblyVerificationService {
           ...(isPgUuid(body.miniAppId) ? [{ id: body.miniAppId }] : []),
           { appId: body.miniAppId },
         ],
-        relations: { owner: true, versions: true },
+        relations: { owner: true, versions: true, collaborators: true },
       });
       if (byId && !apps.some((a) => a.id === byId.id)) {
         apps.push(byId);
@@ -821,7 +849,7 @@ export class ReleaseAssemblyVerificationService {
     // If still empty, check recent apps whose integrationConfig has superAppTestVersion
     if (apps.length === 0 && candidateVersions.length > 0) {
       const recentApps = await this.miniappRepository.find({
-        relations: { owner: true, versions: true },
+        relations: { owner: true, versions: true, collaborators: true },
         order: { updatedAt: 'DESC' },
         take: 20,
       });
@@ -845,16 +873,15 @@ export class ReleaseAssemblyVerificationService {
    * Handles build callback from Jenkins pipeline
    */
   /**
-   * Official release published: email each owner of a mini app in it, once,
-   * listing their apps. Found on prod: release builds sent no email at all
-   * (only test builds did).
+   * Official release published: email platform-role users (SUPER_ADMIN,
+   * PLATFORM_ADMIN) once with the release APK link and bundled app names.
    */
-  private async emailReleaseOwners(
+  private async emailReleasePlatformUsers(
     releaseVersion: string | undefined,
     apps: MiniApp[],
   ) {
     const version = String(releaseVersion || '').trim();
-    if (!version || !this.mailService) return;
+    if (!version || !this.mailService || !this.userRepository?.find) return;
     const normVersion = version.startsWith('v') ? version : `v${version}`;
     const backofficeBase = resolveBackofficeBaseUrl(
       this.configService.get<string>('BACKOFFICE_BASE_URL') ||
@@ -862,20 +889,31 @@ export class ReleaseAssemblyVerificationService {
     );
     const apkUrl = `${backofficeBase}/api/download-apk?type=release&version=${encodeURIComponent(normVersion)}&appName=superapp`;
 
-    // The same app can come twice (promoted candidate and building app), with
-    // the owner email on only one copy: key by email, names as a set.
-    const byEmail = new Map<string, Set<string>>();
-    for (const app of apps) {
-      if (!app) continue;
-      const email = (app.supportEmail || app.owner?.email || (app as any).ownerEmail || '').trim().toLowerCase();
-      if (!email) continue;
-      const names = byEmail.get(email) || new Set<string>();
-      names.add(app.name || app.appId);
-      byEmail.set(email, names);
+    const appNames = [...new Set(apps.filter(Boolean).map((a) => a.name || a.appId).filter(Boolean))];
+    const PLATFORM_ROLES = new Set(['SUPER_ADMIN', 'PLATFORM_ADMIN']);
+
+    let users: Identity[] = [];
+    try {
+      users = await this.userRepository.find({
+        relations: { staffProfile: { role: true } },
+      });
+    } catch (err: any) {
+      this.logger.warn(`Failed to load platform users for release email: ${err?.message || err}`);
+      return;
     }
-    for (const [email, names] of byEmail) {
+
+    const emails = new Set<string>();
+    for (const u of users) {
+      const roleName = String(u?.staffProfile?.role?.name || '').trim().toUpperCase();
+      const email = String(u?.email || '').trim().toLowerCase();
+      if (email && PLATFORM_ROLES.has(roleName)) {
+        emails.add(email);
+      }
+    }
+
+    for (const email of emails) {
       try {
-        await this.mailService.sendReleaseReadyEmail(email, normVersion, apkUrl, [...names], `${backofficeBase}/releases`);
+        await this.mailService.sendReleaseReadyEmail(email, normVersion, apkUrl, appNames, `${backofficeBase}/releases`);
       } catch (err: any) {
         this.logger.warn(`Failed to send release email to ${email}: ${err?.message || err}`);
       }
@@ -958,7 +996,7 @@ export class ReleaseAssemblyVerificationService {
       }
       const buildingApps = await this.resolveBuildingApps(body);
       if (isReleaseBuild) {
-        await this.emailReleaseOwners(body.releaseVersion, [...releasedApps, ...buildingApps]);
+        await this.emailReleasePlatformUsers(body.releaseVersion, [...releasedApps, ...buildingApps]);
       }
 
       const inProgress = (await this.runs?.appIdsWithBuildInProgress()) ?? [];
@@ -1114,18 +1152,66 @@ export class ReleaseAssemblyVerificationService {
           appOwnerMap.set(targetOwnerId, list);
         }
 
-        if (targetEmail) {
-          try {
-            const sandboxUrl = `${backofficeBase}/miniapps/${app.id}`;
-            await this.mailService.sendTestBuildReadyEmail(
-              targetEmail,
-              app.name || app.appId || 'MiniApp',
-              effectiveVersion,
-              finalApkUrl,
-              sandboxUrl,
-            );
-          } catch (mailErr: any) {
-            this.logger.warn(`Failed to send test build ready email: ${mailErr?.message || mailErr}`);
+        if (!isReleaseBuild) {
+          const emailed = new Set<string>();
+          const sandboxUrl = `${backofficeBase}/miniapps/${app.id}`;
+          const appDisplayName = app.name || app.appId || 'MiniApp';
+          if (targetEmail) {
+            emailed.add(targetEmail.trim().toLowerCase());
+            try {
+              await this.mailService.sendTestBuildReadyEmail(
+                targetEmail,
+                appDisplayName,
+                effectiveVersion,
+                finalApkUrl,
+                sandboxUrl,
+              );
+            } catch (mailErr: any) {
+              this.logger.warn(`Failed to send test build ready email: ${mailErr?.message || mailErr}`);
+            }
+          }
+          for (const collab of app.collaborators || []) {
+            const collabEmail = String(collab?.user?.email || '').trim().toLowerCase();
+            if (!collabEmail || emailed.has(collabEmail)) continue;
+            emailed.add(collabEmail);
+            try {
+              await this.mailService.sendTestBuildReadyEmail(
+                collabEmail,
+                appDisplayName,
+                effectiveVersion,
+                finalApkUrl,
+                sandboxUrl,
+              );
+            } catch (mailErr: any) {
+              this.logger.warn(`Failed to send test build ready email to collaborator: ${mailErr?.message || mailErr}`);
+            }
+          }
+          if (this.userRepository?.find) {
+            try {
+              const staffUsers = await this.userRepository.find({
+                relations: { staffProfile: { role: true } },
+              });
+              for (const u of staffUsers) {
+                const roleName = String(u?.staffProfile?.role?.name || '').trim().toUpperCase();
+                const email = String(u?.email || '').trim().toLowerCase();
+                if (!email || emailed.has(email)) continue;
+                const isPlatform = roleName === 'SUPER_ADMIN' || roleName === 'PLATFORM_ADMIN';
+                const isSameOrgAdmin =
+                  roleName === 'ORG_ADMIN' &&
+                  Boolean(app.organizationId && u?.staffProfile?.organizationId === app.organizationId);
+                if (!isPlatform && !isSameOrgAdmin) continue;
+                emailed.add(email);
+                await this.mailService.sendTestBuildReadyEmail(
+                  email,
+                  appDisplayName,
+                  effectiveVersion,
+                  finalApkUrl,
+                  sandboxUrl,
+                );
+              }
+            } catch (mailErr: any) {
+              this.logger.warn(`Failed to send test build ready email to related roles: ${mailErr?.message || mailErr}`);
+            }
           }
         }
       }

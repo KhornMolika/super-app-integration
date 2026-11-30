@@ -4,6 +4,7 @@ import React, { useEffect, ReactNode, useCallback } from 'react';
 import { useNotificationStore } from '@/store/useNotificationStore';
 import { useNotificationSocket } from '@/hooks/useNotificationSocket';
 import { useAuth } from '@/lib/auth';
+import { useLiveRefresh } from '@/lib/realtime';
 
 export function NotificationProvider({ children }: { children: ReactNode }) {
   const { user, isAuthenticated } = useAuth();
@@ -26,6 +27,9 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
 
   useNotificationSocket(handleNewNotification, userId);
 
+  // Read, deleted or announced in another tab or by the system
+  useLiveRefresh(['notification'], fetchNotifications, { enabled: Boolean(userId) });
+
   useEffect(() => {
     syncUserScope(userId);
     if (userId) {
@@ -44,7 +48,9 @@ export function useNotifications() {
   const refreshNotifications = useNotificationStore((s) => s.fetchNotifications);
   const markAsRead = useNotificationStore((s) => s.markAsRead);
   const markAllAsRead = useNotificationStore((s) => s.markAllAsRead);
+  const markBulkAsRead = useNotificationStore((s) => s.markBulkAsRead);
   const deleteNotification = useNotificationStore((s) => s.deleteNotification);
+  const deleteBulk = useNotificationStore((s) => s.deleteBulk);
 
   return {
     notifications,
@@ -54,6 +60,8 @@ export function useNotifications() {
     refreshNotifications,
     markAsRead,
     markAllAsRead,
+    markBulkAsRead,
     deleteNotification,
+    deleteBulk,
   };
 }

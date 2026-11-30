@@ -69,6 +69,8 @@ export interface LifecycleReasonModalState {
   checkboxLabel?: string;
   checkboxHint?: string;
   audienceNote?: string;
+  matchValue?: string;
+  inputLabel?: string;
 }
 
 export const INITIAL_MINIAPP_FORM_DATA: MiniAppDetailFormData = {

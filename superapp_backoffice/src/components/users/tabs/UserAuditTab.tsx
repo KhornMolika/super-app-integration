@@ -6,6 +6,7 @@ import { auditLogsApi, AuditLog, unwrapData, unwrapMeta, PaginationMeta } from '
 import { ClockIcon } from '@/components/ui/Icons';
 import { Pagination } from '@/components/ui/Pagination';
 import { CleanDropdown, CleanDropdownOption } from '@/components/ui/CleanDropdown';
+import { useLiveRefresh } from '@/lib/realtime';
 
 export interface UserAuditTabProps {
   userId?: string;
@@ -50,9 +51,9 @@ export function UserAuditTab({
   }, [searchQuery, debouncedSearch]);
 
   // Server-side audit log query
-  const fetchUserAuditLogs = useCallback(async () => {
+  const fetchUserAuditLogs = useCallback(async (quiet?: boolean) => {
     try {
-      setLoading(true);
+      if (quiet !== true) setLoading(true);
       const queryParams: Record<string, any> = {
         page: currentPage,
         limit: pageSize,
@@ -96,6 +97,7 @@ export function UserAuditTab({
       setLoading(false);
     }
   }, [userId, userEmail, debouncedSearch, actionFilter, currentPage, pageSize]);
+  useLiveRefresh(['audit'], () => fetchUserAuditLogs(true));
 
   useEffect(() => {
     fetchUserAuditLogs();

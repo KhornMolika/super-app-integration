@@ -1,12 +1,13 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, Suspense } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, Suspense } from 'react';
 import Link from 'next/link';
 import { useRouter, usePathname, useSearchParams } from 'next/navigation';
 import { miniappsApi, unwrapData } from '@/api';
 import { DataTable, DataTableColumn } from '@/components/ui/DataTable';
 import { PaginationProps } from '@/components/ui/Pagination';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { useLiveRefresh } from '@/lib/realtime';
 
 interface MiniAppIssueItem {
   id: string;
@@ -44,7 +45,7 @@ function IssuesContent() {
   const [severityFilter, setSeverityFilter] = useState(initialSeverity);
   const [statusFilter, setStatusFilter] = useState(initialStatus);
 
-  useEffect(() => {
+  const loadIssues = useCallback(() => {
     miniappsApi
       .getAllIssues()
       .then((data) => {
@@ -54,6 +55,10 @@ function IssuesContent() {
       })
       .catch(() => setIsLoading(false));
   }, []);
+  useEffect(() => {
+    loadIssues();
+  }, [loadIssues]);
+  useLiveRefresh(['issue', 'miniapp'], loadIssues);
 
   // Debounce search input
   useEffect(() => {

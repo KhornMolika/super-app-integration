@@ -1,6 +1,10 @@
 import { ScanScope, signScanTicket } from '../validation/scan-source-ticket';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import {
+  queuedMiniAppId,
+  type JenkinsQueueView,
+} from '../../miniapps/helpers/scan-wait';
 
 @Injectable()
 export class JenkinsService {
@@ -762,6 +766,50 @@ export class JenkinsService {
       };
     } catch (_) {
       return { available: false };
+    }
+  }
+
+  /**
+   * Whether Jenkins is starting builds (not in "Prepare for shutdown") and
+   * whether this app's scan is still waiting in the queue. Reads only the
+   * MINIAPP_ID of queued items; their other parameters include secrets.
+   */
+  async getQueueState(
+    jobName: string,
+    miniAppId: string,
+  ): Promise<JenkinsQueueView> {
+    const unreachable = {
+      reachable: false,
+      quietingDown: false,
+      queued: false,
+    };
+    try {
+      const headers: Record<string, string> = {};
+      const authHeader = this.getAuthHeader();
+      if (authHeader) headers['Authorization'] = authHeader;
+      const [rootRes, queueRes] = await Promise.all([
+        fetch(`${this.jenkinsUrl}/api/json?tree=quietingDown`, { headers }),
+        fetch(
+          `${this.jenkinsUrl}/queue/api/json?tree=items[why,params,task[name]]`,
+          { headers },
+        ),
+      ]);
+      if (!rootRes.ok || !queueRes.ok) return unreachable;
+      const root = await rootRes.json();
+      const queue = await queueRes.json();
+      const ours = (Array.isArray(queue?.items) ? queue.items : []).find(
+        (item: any) =>
+          item?.task?.name === jobName &&
+          queuedMiniAppId(item?.params) === miniAppId,
+      );
+      return {
+        reachable: true,
+        quietingDown: Boolean(root?.quietingDown),
+        queued: Boolean(ours),
+        ...(ours?.why ? { why: String(ours.why) } : {}),
+      };
+    } catch {
+      return unreachable;
     }
   }
 

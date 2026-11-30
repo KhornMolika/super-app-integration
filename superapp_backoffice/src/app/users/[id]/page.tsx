@@ -24,6 +24,7 @@ import {
   UserDetailTabs,
   getUserEffectiveStatus,
 } from '@/components/users';
+import { useLiveRefresh } from '@/lib/realtime';
 
 function UserDetailContent() {
   const params = useParams();
@@ -52,7 +53,7 @@ function UserDetailContent() {
   const confirm = useConfirm();
 
   // Fetch User Profile
-  const fetchUser = useCallback(async () => {
+  const fetchUser = useCallback(async (quiet?: boolean) => {
     if (!id) return;
     try {
       setLoadingUser(true);
@@ -66,9 +67,10 @@ function UserDetailContent() {
       setLoadingUser(false);
     }
   }, [id]);
+  useLiveRefresh(['user', 'role'], () => fetchUser(true));
 
   // Fetch Roles for Edit Modal
-  const fetchRoles = useCallback(async () => {
+  const fetchRoles = useCallback(async (quiet?: boolean) => {
     try {
       const data = await rolesApi.getAll();
       setRoles(Array.isArray(data) ? data : []);
@@ -76,6 +78,7 @@ function UserDetailContent() {
       console.error('Failed to load roles:', err);
     }
   }, []);
+  useLiveRefresh(['role'], () => fetchRoles(true));
 
   // Fetch Associated MiniApps
   const fetchMiniApps = useCallback(async (targetUser: User) => {

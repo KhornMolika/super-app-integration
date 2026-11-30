@@ -164,7 +164,7 @@ export function PublisherContactsSection({
             </div>
             <div>
               <Label className="text-xs">
-                Owner Email <span className="text-rose-500">*</span>
+                Owner Email {isEditable && <span className="text-rose-500">*</span>}
               </Label>
               <Input
                 required

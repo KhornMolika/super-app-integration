@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { io } from 'socket.io-client';
+import { useLiveEvent } from '@/lib/realtime';
 import { Button } from './inputs';
 import { CleanDropdown } from './CleanDropdown';
 import IframePreviewEngine from './IframePreviewEngine';
@@ -90,29 +90,8 @@ export default function PreviewModal({
   }, [isOpen, isDirectWebUrl]);
 
   // Live reload preview iframe when new SuperApp Web builds are published
-  useEffect(() => {
-    if (!isOpen) return;
-
-    const socketUrl =
-      process.env.NEXT_PUBLIC_SOCKET_URL ||
-      process.env.NEXT_PUBLIC_API_URL ||
-      (typeof window !== 'undefined'
-        ? `${window.location.protocol}//${window.location.hostname}:3000`
-        : 'http://localhost:3000');
-
-    const socket = io(socketUrl, {
-      transports: ['websocket', 'polling'],
-      reconnectionAttempts: 5,
-    });
-
-    socket.on('superapp.web_updated', () => {
-      setReloadKey((k) => k + 1);
-    });
-
-    return () => {
-      socket.disconnect();
-    };
-  }, [isOpen]);
+  const reloadPreview = useCallback(() => setReloadKey((k) => k + 1), []);
+  useLiveEvent('superapp.web_updated', reloadPreview, isOpen);
 
   const getMethodBadge = () => {
     switch (methodUpper) {

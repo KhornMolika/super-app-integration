@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { io } from 'socket.io-client';
+import { useLiveEvent, useRealtime } from '@/lib/realtime';
 import { pubspecApi, SandboxBuildStatus } from '@/api/integrations.api';
 import { useAuth } from '@/lib/auth';
 import {
@@ -51,36 +51,22 @@ export default function SandboxBuildStatusIndicator() {
   useEffect(() => {
     setMounted(true);
     fetchStatus();
-
-    const socketUrl =
-      process.env.NEXT_PUBLIC_SOCKET_URL ||
-      process.env.NEXT_PUBLIC_API_URL ||
-      (typeof window !== 'undefined'
-        ? `${window.location.protocol}//${window.location.hostname}:3000`
-        : 'http://localhost:3000');
-
-    const socket = io(socketUrl, {
-      transports: ['websocket', 'polling'],
-      reconnectionAttempts: 5,
-    });
-
-    socket.on('superapp.sandbox_build_updated', (data: any) => {
-      if (data && typeof data === 'object') {
-        setStatus({
-          ...data,
-          recentLogs: Array.isArray(data.recentLogs) ? data.recentLogs : [],
-        });
-      }
-    });
-
-    // Gentle fallback watchdog polling (every 20s) instead of aggressive 4s polling
-    const interval = setInterval(fetchStatus, 20000);
-
-    return () => {
-      clearInterval(interval);
-      socket.disconnect();
-    };
   }, []);
+
+  // Pushed by the backend as the sandbox build runs; re-read after a reconnect
+  const applyStatus = useCallback((data: any) => {
+    if (data && typeof data === 'object') {
+      setStatus({
+        ...data,
+        recentLogs: Array.isArray(data.recentLogs) ? data.recentLogs : [],
+      });
+    }
+  }, []);
+  useLiveEvent('superapp.sandbox_build_updated', applyStatus);
+  const { resyncs } = useRealtime();
+  useEffect(() => {
+    if (resyncs > 0) fetchStatus();
+  }, [resyncs]);
 
   // Auto-scroll terminal to bottom when new logs arrive while modal is open
   useEffect(() => {

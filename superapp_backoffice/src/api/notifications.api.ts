@@ -54,6 +54,19 @@ export const notificationsApi = {
       method: 'POST',
     }),
 
+  markBulkAsRead: (ids: string[]) => {
+    if (!ids.length) {
+      return Promise.resolve({ success: true, updatedCount: 0 });
+    }
+    return apiClient<{ success: boolean; updatedCount: number }>(
+      '/api/mini-apps/notifications/bulk-read',
+      {
+        method: 'POST',
+        body: JSON.stringify({ ids }),
+      },
+    );
+  },
+
   delete: (id: string) => {
     if (!id || id === 'undefined' || id === 'null') {
       return Promise.resolve({ success: false });
@@ -61,5 +74,18 @@ export const notificationsApi = {
     return apiClient<{ success: boolean }>(`/api/mini-apps/notifications/${id}`, {
       method: 'DELETE',
     });
+  },
+
+  deleteBulk: (ids: string[]) => {
+    if (!ids.length) {
+      return Promise.resolve({ success: true, deletedCount: 0 });
+    }
+    return apiClient<{ success: boolean; deletedCount: number }>(
+      '/api/mini-apps/notifications/bulk',
+      {
+        method: 'DELETE',
+        body: JSON.stringify({ ids }),
+      },
+    );
   },
 };

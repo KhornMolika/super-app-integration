@@ -8,7 +8,7 @@ import { RegisterMiniAppButton } from '@/components/ui/RegisterMiniAppButton';
 import { ArrowRightIcon, DevicePhoneIcon } from '@/components/ui/Icons';
 import DownloadApkModal from '@/components/ui/DownloadApkModal';
 import PreviewModal from '@/components/ui/PreviewModal';
-import ReasonPromptModal from '@/components/ui/ReasonPromptModal';
+import ReasonPromptModal, { ARCHIVE_QUICK_REASONS } from '@/components/ui/ReasonPromptModal';
 import { useConfirm } from '@/components/ui/ConfirmationProvider';
 import {
   Eye,
@@ -39,6 +39,7 @@ import ActionMenu from '@/components/ui/ActionMenu';
 import { PaginationProps } from '@/components/ui/Pagination';
 import { DataTable, DataTableColumn, SortDirection } from '@/components/ui/DataTable';
 import { getAvatarColor } from '@/components/forms/team/team.utils';
+import { MINIAPP_TOPICS, useLiveRefresh } from '@/lib/realtime';
 
 /**
  * MiniApp catalog. Search, filters, sorting and paging all run on the API and
@@ -221,7 +222,7 @@ function AppOwnerCell({ name, email }: { name: string; email: string }) {
       ref={containerRef}
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
-      className="inline-flex items-center gap-2 min-w-0 cursor-default py-0.5 group"
+      className="flex items-center gap-2 min-w-0 max-w-full cursor-default py-0.5 group"
     >
       <div
         aria-hidden="true"
@@ -231,7 +232,7 @@ function AppOwnerCell({ name, email }: { name: string; email: string }) {
       >
         {initials}
       </div>
-      <span className="text-xs font-medium text-slate-800 dark:text-slate-200 truncate max-w-[130px]">
+      <span className="text-xs font-medium text-slate-800 dark:text-slate-200 truncate min-w-0">
         {displayName}
       </span>
 
@@ -272,9 +273,9 @@ function AppOwnerCell({ name, email }: { name: string; email: string }) {
 
 function StateLine({ dot, label }: { dot: Dot; label: string }) {
   return (
-    <span className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300 whitespace-nowrap">
-      <span aria-hidden="true" className={`w-1.5 h-1.5 rounded-full ${DOT_CLASS[dot]}`} />
-      {label}
+    <span className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300 min-w-0" title={label}>
+      <span aria-hidden="true" className={`w-1.5 h-1.5 rounded-full shrink-0 ${DOT_CLASS[dot]}`} />
+      <span className="truncate">{label}</span>
     </span>
   );
 }
@@ -305,7 +306,7 @@ function MiniAppsContent() {
   const [previewApp, setPreviewApp] = useState<MiniApp | null>(null);
   const [reasonModal, setReasonModal] = useState<{
     app: MiniApp;
-    action: 'suspend' | 'archive' | 'request-archive';
+    action: 'suspend' | 'archive' | 'request-archive' | 'delete-permanently';
   } | null>(null);
   const [isActionSubmitting, setIsActionSubmitting] = useState(false);
 
@@ -357,8 +358,8 @@ function MiniAppsContent() {
       .catch(() => setOrgOptions([]));
   }, [isPlatformAdmin]);
 
-  const fetchApps = useCallback(async () => {
-    setIsLoading(true);
+  const fetchApps = useCallback(async (quiet?: boolean) => {
+    if (quiet !== true) setIsLoading(true);
     setFetchError(null);
     try {
       const params: Record<string, any> = {
@@ -370,7 +371,11 @@ function MiniAppsContent() {
       };
       if (state.search.trim()) params.search = state.search.trim();
       if (state.stage !== 'ALL') params.status = state.stage;
-      if (state.availability !== 'ALL') params.availability = state.availability;
+      if (state.availability !== 'ALL') {
+        params.availability = state.availability;
+      } else {
+        params.includeArchived = true;
+      }
       if (state.method !== 'ALL') params.integrationMethod = state.method;
       if (state.org !== 'ALL') params.organizationId = state.org;
 
@@ -385,6 +390,7 @@ function MiniAppsContent() {
       setIsLoading(false);
     }
   }, [state, scope]);
+  useLiveRefresh([...MINIAPP_TOPICS, 'organization'], () => fetchApps(true));
 
   useEffect(() => {
     fetchApps();
@@ -392,6 +398,11 @@ function MiniAppsContent() {
 
   const handleDeleteMiniApp = useCallback(
     async (app: MiniApp) => {
+      if (getMiniAppPhase(app as any) === 'archived') {
+        setReasonModal({ app, action: 'delete-permanently' });
+        return;
+      }
+
       const confirmed = await confirm({
         title: 'Delete MiniApp',
         message: `Are you sure you want to permanently delete "${app.name}"? This action cannot be undone.`,
@@ -446,6 +457,26 @@ function MiniAppsContent() {
     async (reason: string, checked: boolean) => {
       if (!reasonModal) return;
       const { app, action } = reasonModal;
+      if (action === 'delete-permanently') {
+        const expected = (app.appId || '').trim();
+        if (!expected || reason.trim() !== expected) {
+          toast.error(`Type the App ID (${expected || app.id}) to confirm permanent delete.`, 'App ID Mismatch');
+          return;
+        }
+        setIsActionSubmitting(true);
+        try {
+          await miniappsApi.delete(app.id, reason.trim());
+          toast.success(`MiniApp "${app.name}" permanently deleted`, 'Deleted');
+          setReasonModal(null);
+          fetchApps();
+        } catch (err: any) {
+          toast.error(err?.message || 'Failed to delete MiniApp', 'Delete Failed');
+        } finally {
+          setIsActionSubmitting(false);
+        }
+        return;
+      }
+
       setIsActionSubmitting(true);
       try {
         await miniappsApi.triggerAction(
@@ -477,9 +508,7 @@ function MiniAppsContent() {
       const phase = getMiniAppPhase(app as any);
       const status = (app.status || '').toUpperCase();
       const availability = (app.availabilityStatus || '').toUpperCase();
-      const canUpdate =
-        can('miniapp:update') &&
-        !['ARCHIVED', 'BUILDING', 'SUBMITTED', 'IN_REVIEW'].includes(status);
+      const canUpdate = can('miniapp:update') && status !== 'ARCHIVED';
       const canSuspend = can('miniapp:suspend');
       const canSuspendApp =
         canSuspend &&
@@ -495,7 +524,8 @@ function MiniAppsContent() {
         !isPlatformAdmin && canSuspend && phase === 'suspended' && !(app as any).archiveRequest;
       const canRestoreApp = isPlatformAdmin && phase === 'archived';
       const isDeletable =
-        can('miniapp:delete') && ['DRAFT', 'REJECTED'].includes(status);
+        can('miniapp:delete') &&
+        (['DRAFT', 'REJECTED'].includes(status) || (phase === 'archived' && isPlatformAdmin));
 
       return [
         {
@@ -521,10 +551,21 @@ function MiniAppsContent() {
             ),
         },
         {
-          label: 'Edit Configuration',
-          href: `/miniapps/${app.id}?edit=true`,
+          label: 'Edit info',
+          href: `/miniapps/${app.id}/edit`,
           icon: <Pencil className="w-4 h-4 text-slate-400" />,
           divider: true,
+          hidden: !canUpdate,
+        },
+        {
+          label:
+            phase === 'live'
+              ? (app as any).pendingRevision
+                ? 'Edit pending version'
+                : 'Update environment'
+              : 'Edit configuration',
+          href: `/miniapps/${app.id}/environment`,
+          icon: <Pencil className="w-4 h-4 text-slate-400" />,
           hidden: !canUpdate,
         },
         {
@@ -583,7 +624,7 @@ function MiniAppsContent() {
       {
         key: 'name',
         header: 'App',
-        width: 'w-[28%]',
+        width: 'w-[24%]',
         sortable: true,
         cell: (app) => {
           const methodLabel = METHOD_LABEL[app.integrationMethod || ''] || app.integrationMethod;
@@ -612,7 +653,7 @@ function MiniAppsContent() {
       {
         key: 'organization',
         header: 'Org',
-        width: 'w-[7%]',
+        width: 'w-[6%]',
         headerClassName: 'hidden md:table-cell',
         className: 'hidden md:table-cell whitespace-nowrap',
         sortable: true,
@@ -628,7 +669,7 @@ function MiniAppsContent() {
       {
         key: 'owner',
         header: 'App Owner',
-        width: 'w-[15%]',
+        width: 'w-[13%]',
         headerClassName: 'hidden sm:table-cell',
         className: 'hidden sm:table-cell',
         sortable: true,
@@ -642,7 +683,7 @@ function MiniAppsContent() {
       {
         key: 'availability',
         header: 'Status',
-        width: 'w-[10%]',
+        width: 'w-[9%]',
         className: 'whitespace-nowrap',
         sortable: true,
         cell: (app) => <AppStatusBadge app={app} />,
@@ -650,7 +691,7 @@ function MiniAppsContent() {
       {
         key: 'stage',
         header: 'Stage',
-        width: 'w-[11%]',
+        width: 'w-[13%]',
         className: 'whitespace-nowrap',
         sortable: false,
         cell: (app) => (
@@ -663,12 +704,12 @@ function MiniAppsContent() {
       {
         key: 'checks',
         header: 'Checks',
-        width: 'w-[13%]',
+        width: 'w-[12%]',
         headerClassName: 'hidden lg:table-cell',
-        className: 'hidden lg:table-cell whitespace-nowrap',
+        className: 'hidden lg:table-cell',
         sortable: false,
         cell: (app) => (
-          <div className="space-y-1">
+          <div className="space-y-1 min-w-0">
             <StateLine {...scanState(app)} />
             <StateLine {...buildState(app)} />
           </div>
@@ -677,7 +718,7 @@ function MiniAppsContent() {
       {
         key: 'issues',
         header: 'Issues',
-        width: 'w-[9%]',
+        width: 'w-[7%]',
         headerClassName: 'hidden lg:table-cell',
         className: 'hidden lg:table-cell whitespace-nowrap',
         sortable: false,
@@ -745,7 +786,7 @@ function MiniAppsContent() {
       {
         key: 'actions',
         header: <span className="sr-only">Actions</span>,
-        width: 'w-[2%]',
+        width: 'w-12',
         className: 'text-right',
         sortable: false,
         cell: (app) => (
@@ -859,7 +900,7 @@ function MiniAppsContent() {
           <p className="text-xs text-slate-500 mt-1">{fetchError}</p>
           <button
             type="button"
-            onClick={fetchApps}
+            onClick={() => fetchApps()}
             className="mt-4 h-9 px-4 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold cursor-pointer"
           >
             Retry
@@ -867,6 +908,7 @@ function MiniAppsContent() {
         </div>
       ) : (
         <DataTable<MiniApp>
+          fit
           data={apps}
           columns={columns}
           keyExtractor={(app) => app.id}
@@ -960,27 +1002,39 @@ function MiniAppsContent() {
               ? 'Suspend MiniApp'
               : reasonModal.action === 'archive'
                 ? 'Archive MiniApp'
-                : 'Ask to Archive'
+                : reasonModal.action === 'delete-permanently'
+                  ? 'Delete Permanently'
+                  : 'Ask to Archive'
           }
           description={
             reasonModal.action === 'suspend'
               ? `"${reasonModal.app.name}" will be hidden from users at once and can no longer be opened. You can resume it later.`
               : reasonModal.action === 'archive'
                 ? `"${reasonModal.app.name}" stops for good and is hidden from users. It stays on record with its App ID, and can be restored as a draft later.`
-                : `A Super Admin will be asked to archive "${reasonModal.app.name}". It stays suspended until they decide.`
+                : reasonModal.action === 'delete-permanently'
+                  ? `Permanently delete "${reasonModal.app.name || reasonModal.app.appId}". This cannot be undone.`
+                  : `A Super Admin will be asked to archive "${reasonModal.app.name}". It stays suspended until they decide.`
           }
           confirmText={
             reasonModal.action === 'suspend'
               ? 'Suspend Now'
               : reasonModal.action === 'archive'
                 ? 'Archive'
-                : 'Send Request'
+                : reasonModal.action === 'delete-permanently'
+                  ? 'Delete Permanently'
+                  : 'Send Request'
           }
-          confirmVariant={reasonModal.action === 'archive' ? 'danger' : 'warning'}
+          confirmVariant={
+            reasonModal.action === 'archive' || reasonModal.action === 'delete-permanently'
+              ? 'danger'
+              : 'warning'
+          }
           placeholder={
             reasonModal.action === 'suspend'
               ? 'Why must this mini app be stopped now?'
-              : 'Why should this mini app be archived?'
+              : reasonModal.action === 'delete-permanently'
+                ? reasonModal.app.appId
+                : 'Why should this mini app be archived?'
           }
           quickSuggestions={
             reasonModal.action === 'suspend'
@@ -990,11 +1044,9 @@ function MiniAppsContent() {
                   'Mini app is broken for users',
                   'Requested by the partner',
                 ]
-              : [
-                  'Partner has ended the service',
-                  'Serious security issue that cannot be fixed',
-                  'Replaced by a newer mini app',
-                ]
+              : reasonModal.action === 'delete-permanently'
+                ? []
+                : ARCHIVE_QUICK_REASONS
           }
           checkboxLabel={
             reasonModal.action === 'suspend' && !isPlatformAdmin
@@ -1002,7 +1054,13 @@ function MiniAppsContent() {
               : undefined
           }
           checkboxHint="A Super Admin decides. Archived mini apps stop for good but stay on record."
-          audienceNote="The reason is shown to the developer and in the activity log"
+          audienceNote={
+            reasonModal.action === 'delete-permanently'
+              ? undefined
+              : 'The reason is shown to the developer and in the activity log'
+          }
+          matchValue={reasonModal.action === 'delete-permanently' ? reasonModal.app.appId : undefined}
+          inputLabel={reasonModal.action === 'delete-permanently' ? 'Type App ID to confirm' : undefined}
           isLoading={isActionSubmitting}
           onClose={() => setReasonModal(null)}
           onConfirm={handleReasonLifecycleSubmit}

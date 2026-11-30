@@ -14,6 +14,7 @@ import {
   DeleteCollaboratorModal,
   TransferOwnershipModal,
 } from './team';
+import { forMiniApp, useLiveRefresh } from '@/lib/realtime';
 
 export interface TeamFormProps {
   formData: any;
@@ -109,10 +110,10 @@ export default function TeamForm({
     }
   };
 
-  const loadCollaborators = React.useCallback(async () => {
+  const loadCollaborators = React.useCallback(async (quiet?: boolean) => {
     if (!formData.id) return;
     try {
-      setLoadingCollaborators(true);
+      if (quiet !== true) setLoadingCollaborators(true);
       const collabs = await miniappsApi.getCollaborators(formData.id);
       if (Array.isArray(collabs)) {
         setCollaborators(collabs);
@@ -128,6 +129,7 @@ export default function TeamForm({
   useEffect(() => {
     loadCollaborators();
   }, [loadCollaborators]);
+  useLiveRefresh(forMiniApp([formData.id], ['collaborator', 'miniapp']), () => loadCollaborators(true));
 
   // Role change: the add endpoint updates an existing collaborator's role
   const handleChangeRole = async (collab: any, role: CollaboratorRole) => {

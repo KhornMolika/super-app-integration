@@ -102,6 +102,9 @@ export function formatCompliantPurpose(
   const redundantKeyRegex = new RegExp(`^(?:your\\s+)?(?:${names})\\s+(?:to|for)\\s+`, 'i');
   reason = reason.replace(redundantKeyRegex, '').trim();
 
+  // Strip any nested "access to your <noun> to " prefix from already-formatted purposes
+  reason = reason.replace(/^access\s+to\s+your\s+[^.]*?\s+to\s+/i, '').trim();
+
   // Clean leading "to " or "for "
   reason = reason.replace(/^(to|for)\s+/i, '').trim();
 
@@ -332,15 +335,64 @@ export default function CapabilitiesForm({
         appId: formData.appId,
       });
 
-      if (data && data.detected && Array.isArray(data.detected) && data.detected.length > 0) {
+      let detectedItems: Array<{ type: string; purpose: string; source: string }> =
+        data && Array.isArray(data.detected) ? [...data.detected] : [];
+      let detectedSourceLabel = gitUrl ? `GitLab (branch: ${gitBranch})` : 'package analysis';
+
+      // Browser fallback: if backend pod couldn't reach the WebView origin, try fetching .well-known directly
+      if (detectedItems.length === 0 && prodUrl && prodUrl.trim()) {
+        try {
+          const parsed = new URL(prodUrl.trim());
+          const assocUrl = `${parsed.origin}/.well-known/superapp-miniapp-association.json`;
+          const res = await fetch(assocUrl, { cache: 'no-store' });
+          if (res.ok) {
+            const json = await res.json();
+            const rawCaps =
+              json?.capabilities ||
+              json?.requestedCapabilities ||
+              json?.requiredCapabilities ||
+              json?.permissions ||
+              json?.requestedPermissions ||
+              json?.requiredPermissions;
+            if (Array.isArray(rawCaps) && rawCaps.length > 0) {
+              detectedItems = rawCaps
+                .map((c: any) => {
+                  const type = typeof c === 'string' ? c : c?.type || c?.key;
+                  if (!type) return null;
+                  return {
+                    type: String(type).trim(),
+                    purpose:
+                      (typeof c === 'object' && c?.purpose) ||
+                      'support features declared in MiniApp association configuration',
+                    source: 'Association File (.well-known)',
+                  };
+                })
+                .filter(Boolean) as Array<{ type: string; purpose: string; source: string }>;
+              detectedSourceLabel = 'association file (.well-known)';
+            }
+          }
+        } catch {
+          // Fall through to backend warnings/notice below
+        }
+      }
+
+      if (detectedItems.length > 0) {
         const sourcesMap: Record<string, string> = {};
         const currentPermissions = [...(formData.permissions || [])];
+        const getCardKey = (raw: string) => {
+          const canon = normalizeCapabilityKey(raw, aliasLookup);
+          const visualTitle = getPermissionVisual(raw).title;
+          return visualTitle && visualTitle !== raw ? visualTitle.toLowerCase() : canon;
+        };
+        const detectedCardKeys = new Set<string>();
 
-        data.detected.forEach((item: { type: string; purpose: string; source: string }) => {
+        detectedItems.forEach((item) => {
+          const cardKey = getCardKey(item.type);
+          detectedCardKeys.add(cardKey);
           sourcesMap[item.type] = item.source;
           const formattedPurpose = formatCompliantPurpose(item.type, item.purpose, formData.name);
           const existingIdx = currentPermissions.findIndex(
-            (p) => p.type.toLowerCase() === item.type.toLowerCase()
+            (p) => getCardKey(p.type) === cardKey
           );
 
           if (existingIdx !== -1) {
@@ -350,13 +402,21 @@ export default function CapabilitiesForm({
               currentPermissions[existingIdx].purpose = formattedPurpose;
             }
           } else {
+            const canon = normalizeCapabilityKey(item.type, aliasLookup);
+            const isSupported =
+              liveWhitelistedSet.size === 0 ||
+              liveWhitelistedSet.has(canon) ||
+              liveWhitelistedSet.has(item.type.toLowerCase());
             currentPermissions.push({
               type: item.type,
               purpose: formattedPurpose,
               termsUrl: '',
+              required: isSupported,
             });
           }
         });
+
+        const uniqueCount = detectedCardKeys.size;
 
         if (setFormData) {
           setFormData((prev: any) => ({
@@ -366,15 +426,17 @@ export default function CapabilitiesForm({
         }
 
         setDetectedMeta({
-          count: data.detected.length,
+          count: uniqueCount,
           sources: sourcesMap,
         });
         setHasAutoDetected(true);
         setIsManuallyModified(false);
-        const sourceLabel = gitUrl ? `GitLab (branch: ${gitBranch})` : 'package analysis';
         setDetectionNotice(
-          `Auto-detected ${data.detected.length} capability requirement(s) from ${sourceLabel}. Purpose descriptions have been pre-filled from your package and can be customized below.`
+          `Auto-detected ${uniqueCount} capability requirement(s) from ${detectedSourceLabel}. Purpose descriptions have been pre-filled from your package and can be customized below.`
         );
+      } else if (data?.warnings && data.warnings.length > 0) {
+        setHasAutoDetected(false);
+        setDetectionNotice(`Couldn't read ${data.warnings[0]}. You can select capabilities manually below.`);
       } else {
         setHasAutoDetected(false);
         setDetectionNotice('Scan complete: No additional native capabilities required.');
@@ -504,6 +566,30 @@ export default function CapabilitiesForm({
     return set;
   }, [hostCapabilities, hostPermissions, aliasLookup]);
 
+  const unsupportedRequired = useMemo(() => {
+    if (liveWhitelistedSet.size === 0) return [];
+    return (formData.permissions || []).filter((p: any) => {
+      if (p.required === false) return false;
+      const canon = normalizeCapabilityKey(p.type, aliasLookup);
+      return !liveWhitelistedSet.has(canon) && !liveWhitelistedSet.has((p.type || '').toLowerCase());
+    });
+  }, [formData.permissions, liveWhitelistedSet, aliasLookup]);
+
+  const handleSetUnsupportedOptional = () => {
+    if (!setFormData || unsupportedRequired.length === 0) return;
+    const unsupportedSet = new Set(
+      unsupportedRequired.map((p: any) => normalizeCapabilityKey(p.type, aliasLookup)),
+    );
+    setFormData((prev: any) => ({
+      ...prev,
+      permissions: (prev.permissions || []).map((p: any) =>
+        unsupportedSet.has(normalizeCapabilityKey(p.type, aliasLookup))
+          ? { ...p, required: false }
+          : p,
+      ),
+    }));
+  };
+
   const allAvailableTypes = useMemo(() => {
     const list: string[] = [];
     const seen = new Set<string>();
@@ -538,7 +624,14 @@ export default function CapabilitiesForm({
     return list;
   }, [hostPermissions, hostCapabilities, formData.permissions, aliasLookup]);
 
-  const activeCount = formData.permissions?.length || 0;
+  const activeCount = useMemo(() => {
+    return allAvailableTypes.filter((type) => {
+      const canon = normalizeCapabilityKey(type, aliasLookup);
+      return (formData.permissions || []).some(
+        (p: any) => normalizeCapabilityKey(p.type, aliasLookup) === canon,
+      );
+    }).length;
+  }, [allAvailableTypes, formData.permissions, aliasLookup]);
 
   return (
     <div className="space-y-4">
@@ -592,6 +685,25 @@ export default function CapabilitiesForm({
         </div>
       )}
 
+      {unsupportedRequired.length > 0 && (
+        <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 text-amber-800 dark:text-amber-200 text-xs flex flex-wrap items-center justify-between gap-3">
+          <span>
+            <strong>Unsupported required capabilities:</strong>{' '}
+            {unsupportedRequired.map((p: any) => getPermissionVisual(p.type).title || p.type).join(', ')}{' '}
+            — not active in the SuperApp host shell and will block submission unless set to Optional or removed.
+          </span>
+          {isEditable && (
+            <button
+              type="button"
+              onClick={handleSetUnsupportedOptional}
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-600 hover:bg-amber-700 text-white transition-colors shrink-0 cursor-pointer"
+            >
+              Set to Optional
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Capabilities List */}
       <div className="space-y-2.5">
         {allAvailableTypes.map((type) => {
@@ -635,7 +747,15 @@ export default function CapabilitiesForm({
                       </h4>
 
                       {!isWhitelisted && (
-                        <span className="text-xs text-slate-500 dark:text-slate-400">Not in the Super App yet</span>
+                        <span
+                          className={
+                            isActive && isRequired
+                              ? 'px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60'
+                              : 'text-xs text-slate-500 dark:text-slate-400'
+                          }
+                        >
+                          {isActive && isRequired ? 'Not supported by host shell' : 'Not in the Super App yet'}
+                        </span>
                       )}
                     </div>
                   </div>
@@ -677,7 +797,7 @@ export default function CapabilitiesForm({
                   <div className="flex items-center justify-between">
                     <Label className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1">
                       <span>Why your app needs it</span>
-                      <span className="text-rose-500 font-bold">*</span>
+                      {isEditable && <span className="text-rose-500 font-bold">*</span>}
                     </Label>
                     {compliant ? (
                       <span className="text-xs font-medium text-brand-600 dark:text-brand-400 flex items-center gap-1">

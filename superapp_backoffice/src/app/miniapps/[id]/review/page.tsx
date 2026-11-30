@@ -36,6 +36,7 @@ import {
   CheckCircle2,
   AlertTriangle,
 } from 'lucide-react';
+import { forMiniApp, useLiveRefresh } from '@/lib/realtime';
 
 type AuditSubTab = 'OVERVIEW' | 'PERMISSIONS' | 'WEBVIEW' | 'DEEPLINK' | 'SPECS' | 'DIFF' | 'NETWORK';
 
@@ -103,10 +104,10 @@ function MiniAppReviewPageContent() {
   }, []);
 
   // 2. Initial Load: MiniApp and Versions
-  const fetchMiniAppAndVersions = useCallback(async () => {
+  const fetchMiniAppAndVersions = useCallback(async (quiet?: boolean) => {
     if (!id) return;
     try {
-      setLoading(true);
+      if (quiet !== true) setLoading(true);
       setError(null);
       const [appData, versData] = await Promise.all([
         miniappsApi.getById(id),
@@ -196,6 +197,7 @@ function MiniAppReviewPageContent() {
       setLoading(false);
     }
   }, [id, queryBase, queryTarget, fetchDiff]);
+  useLiveRefresh(forMiniApp([id]), () => fetchMiniAppAndVersions(true));
 
   useEffect(() => {
     fetchMiniAppAndVersions();
