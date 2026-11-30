@@ -113,7 +113,7 @@ export default function DeepLinkIntegrationForm({
       <div className="space-y-2">
         <div className="flex items-center justify-between">
           <Label htmlFor="dl-scheme" className="text-sm font-semibold text-slate-800 dark:text-slate-200">
-            Link that opens your app <span className="text-rose-500">*</span>
+            Link that opens your app {isEditable && <span className="text-rose-500">*</span>}
           </Label>
           {scheme && schemeFeedback.valid && (
             <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-600 dark:text-emerald-400">

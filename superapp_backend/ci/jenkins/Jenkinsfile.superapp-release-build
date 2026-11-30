@@ -105,9 +105,9 @@ def syncMiniApps() {
                     process.exit(1);
                 }
             ' "$LIST"
-            STRICT_FLAG=""
+            export STRICT_FLAG=""
             if grep -q -- '--strict' "$MOBILE_DIR/tool/sync_miniapps.dart"; then
-                STRICT_FLAG="--strict"
+                export STRICT_FLAG="--strict"
             fi
             SELF=$(cat /etc/hostname)
             if docker inspect "$SELF" >/dev/null 2>&1; then MOUNT="--volumes-from $SELF"

@@ -229,7 +229,7 @@ export default function BasicInfoForm({ formData, handleChange, allErrors = {}, 
       {/* Name, with the app ID it produces */}
       <div>
         <Label htmlFor="miniapp-name">
-          Name <span className="text-rose-500">*</span>
+          Name {isEditable && <span className="text-rose-500">*</span>}
         </Label>
         <Input
           id="miniapp-name"
@@ -268,7 +268,7 @@ export default function BasicInfoForm({ formData, handleChange, allErrors = {}, 
       {/* Organization: plain text when it is fixed to the user's own (Super admins can select any org) */}
       <div>
         <Label htmlFor="miniapp-org">
-          Organization <span className="text-rose-500">*</span>
+          Organization {isEditable && <span className="text-rose-500">*</span>}
         </Label>
         {!isSuperAdmin && userAffiliatedOrg ? (
           <div
@@ -324,7 +324,7 @@ export default function BasicInfoForm({ formData, handleChange, allErrors = {}, 
           value={formData.logo || ''}
           onChange={(logoVal) => handleChange({ target: { name: 'logo', value: logoVal } })}
           error={allErrors.logo}
-          required={true}
+          required={isEditable}
           label="Icon"
           helperText="Square PNG, JPG, SVG or WebP, 512 × 512 px, up to 2 MB."
         />

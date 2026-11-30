@@ -196,7 +196,7 @@ export function EditSummaryRail({
           type="button"
           onClick={primary.onClick}
           disabled={primary.disabled || busy}
-          className="h-11 rounded-xl bg-brand-500 hover:bg-brand-600 text-white text-sm font-semibold shadow-xs disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-brand-500/20"
+          className="h-11 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold shadow-sm transition-colors disabled:bg-slate-200 disabled:text-slate-500 dark:disabled:bg-slate-800 dark:disabled:text-slate-400 disabled:shadow-none disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-brand-500/20"
         >
           {busy ? busyLabel : primary.label}
         </button>
@@ -206,7 +206,7 @@ export function EditSummaryRail({
           type="button"
           onClick={secondary.onClick}
           disabled={secondary.disabled || busy}
-          className="h-10 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50 disabled:cursor-not-allowed"
+          className="h-10 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {secondary.label}
         </button>
@@ -214,7 +214,7 @@ export function EditSummaryRail({
       <button
         type="button"
         onClick={onCancel}
-        className="h-10 rounded-xl text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+        className="h-10 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
       >
         Cancel
       </button>

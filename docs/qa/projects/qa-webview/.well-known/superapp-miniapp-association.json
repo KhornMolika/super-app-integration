@@ -1,7 +1,0 @@
-{
-  "appId": "REPLACE_WITH_APP_ID",
-  "verificationToken": "REPLACE_WITH_VERIFICATION_TOKEN",
-  "environment": "PROD",
-  "allowedDomains": ["REPLACE_WITH_YOUR_DOMAIN"],
-  "capabilities": ["Camera", "Location", "Biometrics"]
-}

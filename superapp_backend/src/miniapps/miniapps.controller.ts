@@ -357,8 +357,9 @@ export class MiniappsController {
     @Query('appId') appId?: string,
     @Query('name') name?: string,
     @Query('excludeId') excludeId?: string,
+    @Query('slug') slug?: string,
   ) {
-    return this.miniappService.checkExists(appId, name, excludeId);
+    return this.miniappService.checkExists(appId, name, excludeId, slug);
   }
 
   @Get('generate-token')

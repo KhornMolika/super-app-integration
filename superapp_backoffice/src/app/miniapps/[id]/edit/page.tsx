@@ -13,6 +13,7 @@ import { editPolicy, infoSaveLabel } from '@/lib/miniapp-edit-policy';
 import { Input, Label, Textarea } from '@/components/ui/inputs';
 import { LogoUploadInput } from '@/components/ui/LogoUploadInput';
 import { validateUrlFormat } from '@/components/ui/ValidatedUrlInput';
+import LegalPolicyTabField from '@/components/forms/LegalPolicyTabField';
 import { toast } from '@/components/ui/Toast';
 import { useConfirm } from '@/components/ui/ConfirmationProvider';
 import { getAllowedActions } from '@/components/miniapp-detail/miniappActions';
@@ -394,51 +395,35 @@ export default function EditMiniAppInfoPage() {
 
           <Card>
             <CardHeader title="Legal" />
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
               <div>
-                <Label htmlFor="info-terms-url">Terms of use URL</Label>
-                <Input
-                  id="info-terms-url"
-                  type="url"
-                  value={form.termsUrl}
-                  onChange={(e) => set('termsUrl')(e.target.value)}
-                  className={errors.termsUrl ? errorRing : ''}
-                  placeholder="https://"
+                <LegalPolicyTabField
+                  title="Terms of Service"
+                  urlFieldName="termsUrl"
+                  descFieldName="termsDescription"
+                  urlValue={form.termsUrl}
+                  descValue={form.termsDescription}
+                  onChangeUrl={set('termsUrl')}
+                  onChangeDesc={set('termsDescription')}
+                  integrationMethod={app.integrationMethod}
+                  urlError={errors.termsUrl}
                 />
-                {fieldError('termsUrl')}
                 {changedNote('termsUrl')}
-              </div>
-              <div>
-                <Label htmlFor="info-privacy-url">Privacy policy URL</Label>
-                <Input
-                  id="info-privacy-url"
-                  type="url"
-                  value={form.privacyPolicyUrl}
-                  onChange={(e) => set('privacyPolicyUrl')(e.target.value)}
-                  className={errors.privacyPolicyUrl ? errorRing : ''}
-                  placeholder="https://"
-                />
-                {fieldError('privacyPolicyUrl')}
-                {changedNote('privacyPolicyUrl')}
-              </div>
-              <div>
-                <Label htmlFor="info-terms-summary">Terms summary</Label>
-                <Textarea
-                  id="info-terms-summary"
-                  rows={3}
-                  value={form.termsDescription}
-                  onChange={(e) => set('termsDescription')(e.target.value)}
-                />
                 {changedNote('termsDescription')}
               </div>
               <div>
-                <Label htmlFor="info-privacy-summary">Privacy summary</Label>
-                <Textarea
-                  id="info-privacy-summary"
-                  rows={3}
-                  value={form.privacyPolicyDescription}
-                  onChange={(e) => set('privacyPolicyDescription')(e.target.value)}
+                <LegalPolicyTabField
+                  title="Privacy Policy"
+                  urlFieldName="privacyPolicyUrl"
+                  descFieldName="privacyPolicyDescription"
+                  urlValue={form.privacyPolicyUrl}
+                  descValue={form.privacyPolicyDescription}
+                  onChangeUrl={set('privacyPolicyUrl')}
+                  onChangeDesc={set('privacyPolicyDescription')}
+                  integrationMethod={app.integrationMethod}
+                  urlError={errors.privacyPolicyUrl}
                 />
+                {changedNote('privacyPolicyUrl')}
                 {changedNote('privacyPolicyDescription')}
               </div>
             </div>

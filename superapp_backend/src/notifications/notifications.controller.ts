@@ -60,6 +60,15 @@ export class NotificationsController {
     return this.notificationsService.markAllAsRead(req?.user?.sub);
   }
 
+  @Post('bulk-read')
+  @RequirePermissions('miniapp:read')
+  markBulkAsRead(@Body() body: { ids: string[] }, @Req() req: any) {
+    return this.notificationsService.markBulkAsRead(
+      body?.ids || [],
+      req?.user?.sub,
+    );
+  }
+
   @Delete('bulk')
   @RequirePermissions('miniapp:read')
   deleteBulkNotifications(@Body() body: { ids: string[] }, @Req() req: any) {

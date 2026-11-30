@@ -80,9 +80,33 @@ export function useMiniAppRegister() {
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed?.formData && typeof parsed.formData === 'object') {
+          const restored = { ...parsed.formData };
+          // Browser localStorage cannot persist File objects across refreshes;
+          // clear un-uploaded pending filenames so the UI prompts to re-select them.
+          if (restored.integrationConfigNativeSdk) {
+            const sdk = { ...restored.integrationConfigNativeSdk };
+            if (!sdk.androidMinioKey && !sdk.androidStoragePath && !sdk.androidNexusMavenUrl) {
+              delete sdk.androidArtifactFilename;
+              delete sdk.androidSha256;
+            }
+            if (!sdk.iosMinioKey && !sdk.iosStoragePath && !sdk.iosNexusZipUrl) {
+              delete sdk.iosArtifactFilename;
+              delete sdk.iosSha256;
+            }
+            restored.integrationConfigNativeSdk = sdk;
+          }
+          if (restored.integrationConfigFlutter) {
+            const fl = { ...restored.integrationConfigFlutter };
+            if (!fl.storagePath && !fl.minioKey) {
+              delete fl.archiveFilename;
+              delete fl.fileSize;
+              delete fl.sha256;
+            }
+            restored.integrationConfigFlutter = fl;
+          }
           setFormData((prev) => ({
             ...prev,
-            ...parsed.formData,
+            ...restored,
           }));
           if (parsed.savedAt) setDraftSavedAt(parsed.savedAt);
           setHasRestoredDraft(true);
@@ -480,15 +504,17 @@ export function useMiniAppRegister() {
    * above rebuilds localErrors on every keystroke and would wipe this result.
    */
   const checkUniqueness = async (): Promise<Record<string, string>> => {
-    const params: { appId?: string; name?: string; excludeId?: string } = {};
+    const params: { appId?: string; name?: string; excludeId?: string; slug?: string } = {};
     if (formData.appId && /^[a-z0-9_.-]+$/.test(formData.appId)) params.appId = formData.appId;
     if (formData.name && formData.name.trim().length >= 2) params.name = formData.name.trim();
-    if (!params.appId && !params.name) return {};
+    if (formData.slug && /^[a-z0-9-]+$/.test(formData.slug)) params.slug = formData.slug;
+    if (!params.appId && !params.name && !params.slug) return {};
     if (modalState.createdId) params.excludeId = modalState.createdId;
     const data = await miniappsApi.checkExists(params);
     const errs: Record<string, string> = {};
     if (data?.appIdExists) errs.appId = 'This MiniApp ID is already taken.';
     if (data?.nameExists) errs.name = 'This MiniApp Name is already taken.';
+    if (data?.slugExists) errs.slug = 'This URL slug is already taken.';
     return errs;
   };
 
@@ -502,13 +528,13 @@ export function useMiniAppRegister() {
       } catch (_) {
         // Network hiccup: Continue / Submit re-check and the backend enforces it too
       }
-    }, 600);
+    }, 400);
     return () => {
       cancelled = true;
       clearTimeout(timeoutId);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [formData.appId, formData.name]);
+  }, [formData.appId, formData.name, formData.slug]);
 
   /** Re-checks uniqueness right now; returns false (and shows why) when taken. */
   const ensureUnique = async (): Promise<boolean> => {

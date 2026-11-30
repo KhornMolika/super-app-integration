@@ -725,9 +725,15 @@ export class MiniappsService implements OnApplicationBootstrap {
     return updated ?? app;
   }
 
-  async checkExists(appId?: string, name?: string, excludeId?: string) {
+  async checkExists(
+    appId?: string,
+    name?: string,
+    excludeId?: string,
+    slug?: string,
+  ) {
     let appIdExists = false;
     let nameExists = false;
+    let slugExists = false;
 
     if (appId) {
       const qb = this.miniappRepository
@@ -745,7 +751,15 @@ export class MiniappsService implements OnApplicationBootstrap {
       nameExists = (await qb.getCount()) > 0;
     }
 
-    return { appIdExists, nameExists };
+    if (slug) {
+      const qb = this.miniappRepository
+        .createQueryBuilder('app')
+        .where('LOWER(app.slug) = LOWER(:slug)', { slug });
+      if (excludeId) qb.andWhere('app.id != :excludeId', { excludeId });
+      slugExists = (await qb.getCount()) > 0;
+    }
+
+    return { appIdExists, nameExists, slugExists };
   }
 
   /** The app with its latest scan and build runs (validationStatus, buildStatus, ...). */

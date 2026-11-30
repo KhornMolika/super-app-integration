@@ -4,6 +4,13 @@ import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from '@/components/ui/Toast';
 
+export const ARCHIVE_QUICK_REASONS: string[] = [
+  'Partner has ended the service',
+  'Serious security issue that cannot be fixed',
+  'Replaced by a newer mini app',
+  'Test registration, no longer needed',
+];
+
 export interface ReasonPromptModalProps {
   isOpen: boolean;
   title: string;
@@ -18,6 +25,10 @@ export interface ReasonPromptModalProps {
   checkboxHint?: string;
   /** Who reads the reason, shown under the text box. */
   audienceNote?: string;
+  /** When set, renders a single-line confirmation input that must match this exact value. */
+  matchValue?: string;
+  /** Custom label for the single-line confirmation input. */
+  inputLabel?: string;
   onConfirm: (reason: string, checked: boolean) => void;
   onClose: () => void;
   isLoading?: boolean;
@@ -35,6 +46,8 @@ export default function ReasonPromptModal({
   checkboxLabel,
   checkboxHint,
   audienceNote = 'This feedback will be notified directly to the developer',
+  matchValue,
+  inputLabel,
   onConfirm,
   onClose,
   isLoading = false,
@@ -43,6 +56,7 @@ export default function ReasonPromptModal({
   const [checked, setChecked] = useState(false);
   const [mounted, setMounted] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setMounted(true);
@@ -53,15 +67,25 @@ export default function ReasonPromptModal({
       setReason('');
       setChecked(false);
       setTimeout(() => {
-        textareaRef.current?.focus();
+        if (matchValue) {
+          inputRef.current?.focus();
+        } else {
+          textareaRef.current?.focus();
+        }
       }, 100);
     }
-  }, [isOpen]);
+  }, [isOpen, matchValue]);
 
   if (!isOpen || !mounted) return null;
 
+  const isMismatch = Boolean(matchValue && reason.trim() !== matchValue.trim());
+
   const handleSubmit = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
+    if (matchValue && reason.trim() !== matchValue.trim()) {
+      toast.warning(`Please type "${matchValue}" to confirm.`, 'Confirmation Required');
+      return;
+    }
     if (required && !reason.trim()) {
       toast.warning('A reason or description is required.', 'Input Required');
       return;
@@ -206,40 +230,61 @@ export default function ReasonPromptModal({
               </div>
             )}
 
-            {/* Textarea */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-xs">
-                <label className="font-semibold text-slate-700 dark:text-slate-200">
-                  Reason / Decision Notes {required && <span className="text-rose-500">*</span>}
-                </label>
-                <span className="text-slate-400 font-mono">{reason.length} chars</span>
+            {/* Input: single-line match confirmation or multi-line reason */}
+            {matchValue ? (
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    {inputLabel || 'Type to confirm'}
+                  </label>
+                  <code className="px-2.5 py-1 rounded-lg bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/60 text-rose-700 dark:text-rose-300 font-mono text-xs font-semibold select-all">
+                    {matchValue}
+                  </code>
+                </div>
+                <input
+                  ref={inputRef}
+                  type="text"
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                  placeholder={placeholder || matchValue}
+                  className="w-full px-3.5 py-2.5 text-sm font-mono rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/80 focus:bg-white dark:bg-slate-950/70 dark:focus:bg-slate-950 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:border-rose-500 focus:ring-rose-500/20 transition-all"
+                />
               </div>
-              <textarea
-                ref={textareaRef}
-                rows={4}
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-                onKeyDown={handleKeyDown}
-                placeholder={placeholder}
-                className={`w-full px-4 py-3 text-sm rounded-xl border bg-slate-50/80 hover:bg-slate-50 focus:bg-white dark:bg-slate-950/70 dark:hover:bg-slate-950/90 dark:focus:bg-slate-950 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 transition-all resize-y leading-relaxed ${
-                  isDanger
-                    ? 'border-slate-200 dark:border-slate-700/80 focus:border-rose-500 focus:ring-rose-500/20'
-                    : isWarning
-                    ? 'border-slate-200 dark:border-slate-700/80 focus:border-amber-500 focus:ring-amber-500/20'
-                    : 'border-slate-200 dark:border-slate-700/80 focus:border-brand-500 focus:ring-brand-500/20'
-                }`}
-              />
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[11px] text-slate-400 dark:text-slate-500">
-                <span className="inline-flex items-center gap-1">
-                  Press
-                  <kbd className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 font-mono text-[10px] font-semibold text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">Ctrl</kbd>
-                  +
-                  <kbd className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 font-mono text-[10px] font-semibold text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">Enter</kbd>
-                  to submit
-                </span>
-                <span>{audienceNote}</span>
+            ) : (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-xs">
+                  <label className="font-semibold text-slate-700 dark:text-slate-200">
+                    Reason / Decision Notes {required && <span className="text-rose-500">*</span>}
+                  </label>
+                  <span className="text-slate-400 font-mono">{reason.length} chars</span>
+                </div>
+                <textarea
+                  ref={textareaRef}
+                  rows={4}
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                  onKeyDown={handleKeyDown}
+                  placeholder={placeholder}
+                  className={`w-full px-4 py-3 text-sm rounded-xl border bg-slate-50/80 hover:bg-slate-50 focus:bg-white dark:bg-slate-950/70 dark:hover:bg-slate-950/90 dark:focus:bg-slate-950 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 transition-all resize-y leading-relaxed ${
+                    isDanger
+                      ? 'border-slate-200 dark:border-slate-700/80 focus:border-rose-500 focus:ring-rose-500/20'
+                      : isWarning
+                      ? 'border-slate-200 dark:border-slate-700/80 focus:border-amber-500 focus:ring-amber-500/20'
+                      : 'border-slate-200 dark:border-slate-700/80 focus:border-brand-500 focus:ring-brand-500/20'
+                  }`}
+                />
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[11px] text-slate-400 dark:text-slate-500">
+                  <span className="inline-flex items-center gap-1">
+                    Press
+                    <kbd className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 font-mono text-[10px] font-semibold text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">Ctrl</kbd>
+                    +
+                    <kbd className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 font-mono text-[10px] font-semibold text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">Enter</kbd>
+                    to submit
+                  </span>
+                  <span>{audienceNote}</span>
+                </div>
               </div>
-            </div>
+            )}
 
             {checkboxLabel && (
               <label className="flex items-start gap-3 p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 hover:bg-slate-100/70 dark:hover:bg-slate-800/60 transition-colors cursor-pointer">
@@ -270,7 +315,7 @@ export default function ReasonPromptModal({
               </button>
               <button
                 type="submit"
-                disabled={isLoading || (required && !reason.trim())}
+                disabled={isLoading || isMismatch || (!matchValue && required && !reason.trim())}
                 className={`px-5 py-2 text-sm font-semibold rounded-xl text-white shadow-sm transition-all inline-flex items-center gap-2 disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.98] ${
                   isDanger
                     ? 'bg-rose-600 hover:bg-rose-500 shadow-rose-600/20'

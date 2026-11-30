@@ -117,8 +117,8 @@ export const miniappsApi = {
       params: confirm ? { confirm } : undefined,
     }),
 
-  checkExists: (params: { appId?: string; name?: string; excludeId?: string }) =>
-    apiClient<{ appIdExists: boolean; nameExists: boolean }>('/api/mini-apps/check-exists', { params }),
+  checkExists: (params: { appId?: string; name?: string; excludeId?: string; slug?: string }) =>
+    apiClient<{ appIdExists: boolean; nameExists: boolean; slugExists?: boolean }>('/api/mini-apps/check-exists', { params }),
 
   checkUrl: (url: string) =>
     apiClient<{ reachable: boolean; error?: string }>('/api/mini-apps/check-url', { params: { url } }),
@@ -291,7 +291,10 @@ export const miniappsApi = {
     name?: string;
     appId?: string;
   }) =>
-    apiClient<{ detected: Array<{ type: string; purpose: string; source: string }> }>('/api/mini-apps/detect-permissions', {
+    apiClient<{
+      detected: Array<{ type: string; purpose: string; source: string }>;
+      warnings?: string[];
+    }>('/api/mini-apps/detect-permissions', {
       method: 'POST',
       body: data,
     }).then(unwrapItem),

@@ -64,7 +64,7 @@ export function TargetAudienceSelector({
     <div className={`space-y-1.5 ${className}`}>
       <div className="flex items-center justify-between gap-2">
         <Label htmlFor="target-audience-select">
-          Target Audience &amp; Visibility <span className="text-rose-500">*</span>
+          Target Audience &amp; Visibility {!disabled && <span className="text-rose-500">*</span>}
         </Label>
         <span
           className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold border shrink-0 ${activeOption.badgeColor}`}

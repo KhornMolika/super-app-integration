@@ -224,7 +224,6 @@ ${cleanIssue}
           ? `
 🟢 <b>SUPER APP OFFICIAL RELEASE READY</b>
 
-📱 <b>App:</b> ${appDisplayName}
 🏷️ <b>Version:</b> <code>${version}</code>
 📦 <b>Artifact:</b> <code>${targetFilename}</code> (Optimized ARM64)
 
@@ -235,7 +234,7 @@ ${cleanIssue}
 + Distribution : Official Release
 </code></pre>
 
-<blockquote>Official SuperApp release packaging is complete! Download app-release.apk or open SuperApp Releases in Backoffice.</blockquote>
+<blockquote>Official SuperApp release packaging is complete! Download the APK or open SuperApp Releases in Backoffice.</blockquote>
         `.trim()
           : `
 🟢 <b>SUPER APP TEST BUILD READY</b>
@@ -256,10 +255,7 @@ ${cleanIssue}
 
         buttons.push(
           isRelease
-            ? [
-                { text: '🚀 View Releases', url: `${baseUrl}/releases` },
-                { text: '📋 View App', url: detailsUrl },
-              ]
+            ? [{ text: '🚀 View Releases', url: `${baseUrl}/releases` }]
             : [
                 { text: '🌐 Launch Sandbox', url: sandboxUrl },
                 { text: '📋 View in Backoffice', url: detailsUrl },

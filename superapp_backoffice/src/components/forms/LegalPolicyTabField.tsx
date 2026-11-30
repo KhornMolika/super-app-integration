@@ -56,7 +56,7 @@ export default function LegalPolicyTabField({
     integrationMethod === 'NATIVE_SDK';
 
   const [activeTab, setActiveTab] = useState<'url' | 'document'>(
-    isNativeOrPackage && !urlValue && descValue ? 'document' : isNativeOrPackage && !urlValue ? 'document' : 'url'
+    !urlValue && descValue ? 'document' : isNativeOrPackage && !urlValue ? 'document' : 'url'
   );
 
   const [showPreview, setShowPreview] = useState(false);
@@ -155,25 +155,31 @@ export default function LegalPolicyTabField({
         />
       ) : (
         <div className="space-y-2">
-          <Textarea
-            rows={6}
-            disabled={!isEditable}
-            value={descValue}
-            onChange={(e) => onChangeDesc(e.target.value)}
-            aria-label={`${title} text`}
-            placeholder={`Paste the ${title.toLowerCase()} here. Markdown works.`}
-            className={`font-mono text-xs sm:text-sm ${descError ? 'border-rose-500 ring-1 ring-rose-500' : ''}`}
-          />
+          {showPreview && descValue ? (
+            <div className="p-4 rounded-xl bg-slate-50/80 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 text-sm text-slate-700 dark:text-slate-300 min-h-[240px] max-h-80 overflow-y-auto">
+              <MarkdownRenderer content={descValue} />
+            </div>
+          ) : (
+            <Textarea
+              rows={9}
+              disabled={!isEditable}
+              value={descValue}
+              onChange={(e) => onChangeDesc(e.target.value)}
+              aria-label={`${title} text`}
+              placeholder={`Paste the ${title.toLowerCase()} here. Markdown works.`}
+              className={`min-h-[240px] font-mono text-xs sm:text-sm ${descError ? 'border-rose-500 ring-1 ring-rose-500' : ''}`}
+            />
+          )}
           {descError && <p className="text-xs text-rose-600 dark:text-rose-400">{descError}</p>}
 
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
             {isEditable && (
               <>
                 <input ref={fileInputRef} type="file" accept=".md,.txt,text/markdown,text/plain" onChange={handleFileUpload} className="hidden" />
-                <button type="button" onClick={() => fileInputRef.current?.click()} className="font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white">
+                <button type="button" onClick={() => fileInputRef.current?.click()} className="font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer">
                   Import file (.md, .txt)
                 </button>
-                <button type="button" onClick={handleInsertTemplate} className="font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white">
+                <button type="button" onClick={handleInsertTemplate} className="font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer">
                   Use a template
                 </button>
               </>
@@ -182,19 +188,13 @@ export default function LegalPolicyTabField({
               <button
                 type="button"
                 onClick={() => setShowPreview(!showPreview)}
-                className="ml-auto inline-flex items-center gap-1 font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
+                className="ml-auto inline-flex items-center gap-1 font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
               >
                 <EyeIcon className="w-3.5 h-3.5" />
                 {showPreview ? 'Hide preview' : 'Preview'}
               </button>
             )}
           </div>
-
-          {showPreview && descValue && (
-            <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 text-sm text-slate-700 dark:text-slate-300 max-h-56 overflow-y-auto">
-              <MarkdownRenderer content={descValue} />
-            </div>
-          )}
         </div>
       )}
     </section>

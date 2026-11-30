@@ -8,7 +8,7 @@ import { RegisterMiniAppButton } from '@/components/ui/RegisterMiniAppButton';
 import { ArrowRightIcon, DevicePhoneIcon } from '@/components/ui/Icons';
 import DownloadApkModal from '@/components/ui/DownloadApkModal';
 import PreviewModal from '@/components/ui/PreviewModal';
-import ReasonPromptModal from '@/components/ui/ReasonPromptModal';
+import ReasonPromptModal, { ARCHIVE_QUICK_REASONS } from '@/components/ui/ReasonPromptModal';
 import { useConfirm } from '@/components/ui/ConfirmationProvider';
 import {
   Eye,
@@ -306,7 +306,7 @@ function MiniAppsContent() {
   const [previewApp, setPreviewApp] = useState<MiniApp | null>(null);
   const [reasonModal, setReasonModal] = useState<{
     app: MiniApp;
-    action: 'suspend' | 'archive' | 'request-archive';
+    action: 'suspend' | 'archive' | 'request-archive' | 'delete-permanently';
   } | null>(null);
   const [isActionSubmitting, setIsActionSubmitting] = useState(false);
 
@@ -371,7 +371,11 @@ function MiniAppsContent() {
       };
       if (state.search.trim()) params.search = state.search.trim();
       if (state.stage !== 'ALL') params.status = state.stage;
-      if (state.availability !== 'ALL') params.availability = state.availability;
+      if (state.availability !== 'ALL') {
+        params.availability = state.availability;
+      } else {
+        params.includeArchived = true;
+      }
       if (state.method !== 'ALL') params.integrationMethod = state.method;
       if (state.org !== 'ALL') params.organizationId = state.org;
 
@@ -394,6 +398,11 @@ function MiniAppsContent() {
 
   const handleDeleteMiniApp = useCallback(
     async (app: MiniApp) => {
+      if (getMiniAppPhase(app as any) === 'archived') {
+        setReasonModal({ app, action: 'delete-permanently' });
+        return;
+      }
+
       const confirmed = await confirm({
         title: 'Delete MiniApp',
         message: `Are you sure you want to permanently delete "${app.name}"? This action cannot be undone.`,
@@ -448,6 +457,26 @@ function MiniAppsContent() {
     async (reason: string, checked: boolean) => {
       if (!reasonModal) return;
       const { app, action } = reasonModal;
+      if (action === 'delete-permanently') {
+        const expected = (app.appId || '').trim();
+        if (!expected || reason.trim() !== expected) {
+          toast.error(`Type the App ID (${expected || app.id}) to confirm permanent delete.`, 'App ID Mismatch');
+          return;
+        }
+        setIsActionSubmitting(true);
+        try {
+          await miniappsApi.delete(app.id, reason.trim());
+          toast.success(`MiniApp "${app.name}" permanently deleted`, 'Deleted');
+          setReasonModal(null);
+          fetchApps();
+        } catch (err: any) {
+          toast.error(err?.message || 'Failed to delete MiniApp', 'Delete Failed');
+        } finally {
+          setIsActionSubmitting(false);
+        }
+        return;
+      }
+
       setIsActionSubmitting(true);
       try {
         await miniappsApi.triggerAction(
@@ -479,9 +508,7 @@ function MiniAppsContent() {
       const phase = getMiniAppPhase(app as any);
       const status = (app.status || '').toUpperCase();
       const availability = (app.availabilityStatus || '').toUpperCase();
-      const canUpdate =
-        can('miniapp:update') &&
-        !['ARCHIVED', 'BUILDING', 'SUBMITTED', 'IN_REVIEW'].includes(status);
+      const canUpdate = can('miniapp:update') && status !== 'ARCHIVED';
       const canSuspend = can('miniapp:suspend');
       const canSuspendApp =
         canSuspend &&
@@ -497,7 +524,8 @@ function MiniAppsContent() {
         !isPlatformAdmin && canSuspend && phase === 'suspended' && !(app as any).archiveRequest;
       const canRestoreApp = isPlatformAdmin && phase === 'archived';
       const isDeletable =
-        can('miniapp:delete') && ['DRAFT', 'REJECTED'].includes(status);
+        can('miniapp:delete') &&
+        (['DRAFT', 'REJECTED'].includes(status) || (phase === 'archived' && isPlatformAdmin));
 
       return [
         {
@@ -530,7 +558,12 @@ function MiniAppsContent() {
           hidden: !canUpdate,
         },
         {
-          label: 'Update environment',
+          label:
+            phase === 'live'
+              ? (app as any).pendingRevision
+                ? 'Edit pending version'
+                : 'Update environment'
+              : 'Edit configuration',
           href: `/miniapps/${app.id}/environment`,
           icon: <Pencil className="w-4 h-4 text-slate-400" />,
           hidden: !canUpdate,
@@ -969,27 +1002,39 @@ function MiniAppsContent() {
               ? 'Suspend MiniApp'
               : reasonModal.action === 'archive'
                 ? 'Archive MiniApp'
-                : 'Ask to Archive'
+                : reasonModal.action === 'delete-permanently'
+                  ? 'Delete Permanently'
+                  : 'Ask to Archive'
           }
           description={
             reasonModal.action === 'suspend'
               ? `"${reasonModal.app.name}" will be hidden from users at once and can no longer be opened. You can resume it later.`
               : reasonModal.action === 'archive'
                 ? `"${reasonModal.app.name}" stops for good and is hidden from users. It stays on record with its App ID, and can be restored as a draft later.`
-                : `A Super Admin will be asked to archive "${reasonModal.app.name}". It stays suspended until they decide.`
+                : reasonModal.action === 'delete-permanently'
+                  ? `Permanently delete "${reasonModal.app.name || reasonModal.app.appId}". This cannot be undone.`
+                  : `A Super Admin will be asked to archive "${reasonModal.app.name}". It stays suspended until they decide.`
           }
           confirmText={
             reasonModal.action === 'suspend'
               ? 'Suspend Now'
               : reasonModal.action === 'archive'
                 ? 'Archive'
-                : 'Send Request'
+                : reasonModal.action === 'delete-permanently'
+                  ? 'Delete Permanently'
+                  : 'Send Request'
           }
-          confirmVariant={reasonModal.action === 'archive' ? 'danger' : 'warning'}
+          confirmVariant={
+            reasonModal.action === 'archive' || reasonModal.action === 'delete-permanently'
+              ? 'danger'
+              : 'warning'
+          }
           placeholder={
             reasonModal.action === 'suspend'
               ? 'Why must this mini app be stopped now?'
-              : 'Why should this mini app be archived?'
+              : reasonModal.action === 'delete-permanently'
+                ? reasonModal.app.appId
+                : 'Why should this mini app be archived?'
           }
           quickSuggestions={
             reasonModal.action === 'suspend'
@@ -999,11 +1044,9 @@ function MiniAppsContent() {
                   'Mini app is broken for users',
                   'Requested by the partner',
                 ]
-              : [
-                  'Partner has ended the service',
-                  'Serious security issue that cannot be fixed',
-                  'Replaced by a newer mini app',
-                ]
+              : reasonModal.action === 'delete-permanently'
+                ? []
+                : ARCHIVE_QUICK_REASONS
           }
           checkboxLabel={
             reasonModal.action === 'suspend' && !isPlatformAdmin
@@ -1011,7 +1054,13 @@ function MiniAppsContent() {
               : undefined
           }
           checkboxHint="A Super Admin decides. Archived mini apps stop for good but stay on record."
-          audienceNote="The reason is shown to the developer and in the activity log"
+          audienceNote={
+            reasonModal.action === 'delete-permanently'
+              ? undefined
+              : 'The reason is shown to the developer and in the activity log'
+          }
+          matchValue={reasonModal.action === 'delete-permanently' ? reasonModal.app.appId : undefined}
+          inputLabel={reasonModal.action === 'delete-permanently' ? 'Type App ID to confirm' : undefined}
           isLoading={isActionSubmitting}
           onClose={() => setReasonModal(null)}
           onConfirm={handleReasonLifecycleSubmit}

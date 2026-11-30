@@ -406,6 +406,8 @@ function ManageMiniAppContent() {
           checkboxLabel={lifecycleReasonModal.checkboxLabel}
           checkboxHint={lifecycleReasonModal.checkboxHint}
           audienceNote={lifecycleReasonModal.audienceNote}
+          matchValue={lifecycleReasonModal.matchValue}
+          inputLabel={lifecycleReasonModal.inputLabel}
           isLoading={isSubmitting}
           onClose={() => setLifecycleReasonModal(null)}
           onConfirm={(reason, checked) => {
