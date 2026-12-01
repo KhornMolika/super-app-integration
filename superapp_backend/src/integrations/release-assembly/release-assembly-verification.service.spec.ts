@@ -541,6 +541,7 @@ describe('ReleaseAssemblyVerificationService', () => {
           releaseVersion: 'v1.0.0',
           error: 'APK build error',
         }),
+        true,
       );
       expect(notificationsService.emitBuildCompleted).toHaveBeenCalledWith(
         expect.objectContaining({

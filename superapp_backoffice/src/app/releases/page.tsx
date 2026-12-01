@@ -26,6 +26,8 @@ import {
   versionStageOf,
 } from '@/components/miniapp-detail/MiniAppStatusBadges';
 
+const RELEASE_ASSEMBLY_STORAGE_KEY = 'superapp_last_release_assembly';
+
 export default function ReleasesPage() {
   // Rebuilding the Super App is super_app:manage: Super Admin only
   const { hasRole } = useAuth();
@@ -122,11 +124,43 @@ export default function ReleasesPage() {
         const list = Array.isArray(res) ? res : (res?.data ?? []);
         // Only Live apps and non-suspended/non-archived apps with an Active version stage
         // are eligible for Official SuperApp Release assembly.
-        setApps(list.filter(isReleaseQueueEligible));
+        const eligible = list.filter(isReleaseQueueEligible);
+        setApps(eligible);
+
+        // Rehydrate active/recent release build card across page refreshes
+        const buildingApp = eligible.find((a: any) => String(a?.buildStatus || '').toUpperCase() === 'BUILDING');
+        try {
+          const raw = sessionStorage.getItem(RELEASE_ASSEMBLY_STORAGE_KEY);
+          if (raw) {
+            const saved = JSON.parse(raw);
+            if (saved && typeof saved === 'object') {
+              setGate2Result((prev: any) => prev ?? saved.gate2Result ?? null);
+              if (saved.releaseBuildStages) {
+                setReleaseBuildStages((prev) => prev ?? saved.releaseBuildStages);
+              }
+              if (saved.releaseBuildStatus) {
+                setReleaseBuildStatus((prev) => prev ?? saved.releaseBuildStatus);
+              }
+            }
+          } else if (buildingApp) {
+            const ver = (buildingApp as any)?.integrationConfig?.superAppReleaseVersion || releaseVersion;
+            setGate2Result((prev: any) => prev ?? {
+              status: 'PASSED',
+              releaseVersion: ver,
+              timestamp: new Date().toISOString(),
+              apkUrl: `/api/download-apk?type=release&version=${encodeURIComponent(ver)}&appName=superapp`,
+              verifiedApps: [{ id: buildingApp.id, packageName: resolveMiniAppPackageName(buildingApp) }],
+            });
+            setReleaseBuildStages((prev) => prev ?? (buildingApp as any).buildStages ?? null);
+            setReleaseBuildStatus((prev) => prev ?? 'BUILDING');
+          }
+        } catch {
+          // Ignore sessionStorage errors
+        }
         setIsLoading(false);
       })
       .catch(() => setIsLoading(false));
-  }, []);
+  }, [releaseVersion]);
 
   useEffect(() => {
     loadReleaseData();
@@ -152,9 +186,44 @@ export default function ReleasesPage() {
         setReleaseBuildStatus('COMPLETED');
         superAppApi.getEcosystemStatus().then(setEcosystemStatus).catch(() => {});
         fetchNextVersion();
+        try {
+          const raw = sessionStorage.getItem(RELEASE_ASSEMBLY_STORAGE_KEY);
+          if (raw) {
+            const saved = JSON.parse(raw);
+            sessionStorage.setItem(RELEASE_ASSEMBLY_STORAGE_KEY, JSON.stringify({
+              ...saved,
+              releaseBuildStages: app?.buildStages ?? saved.releaseBuildStages,
+              releaseBuildStatus: 'COMPLETED',
+            }));
+          }
+        } catch {}
       } else if (bStatus === 'FAILED') {
+        const errText = (app as any)?.buildError || 'Release build failed in Jenkins.';
         setReleaseBuildStatus('FAILED');
-        setReleaseBuildError((app as any)?.buildError || 'Release build failed in Jenkins.');
+        setReleaseBuildError(errText);
+        try {
+          const raw = sessionStorage.getItem(RELEASE_ASSEMBLY_STORAGE_KEY);
+          if (raw) {
+            const saved = JSON.parse(raw);
+            sessionStorage.setItem(RELEASE_ASSEMBLY_STORAGE_KEY, JSON.stringify({
+              ...saved,
+              releaseBuildStages: app?.buildStages ?? saved.releaseBuildStages,
+              releaseBuildStatus: 'FAILED',
+            }));
+          }
+        } catch {}
+      } else if (app?.buildStages) {
+        try {
+          const raw = sessionStorage.getItem(RELEASE_ASSEMBLY_STORAGE_KEY);
+          if (raw) {
+            const saved = JSON.parse(raw);
+            sessionStorage.setItem(RELEASE_ASSEMBLY_STORAGE_KEY, JSON.stringify({
+              ...saved,
+              releaseBuildStages: app.buildStages,
+              releaseBuildStatus: 'BUILDING',
+            }));
+          }
+        } catch {}
       }
     } catch {
       // Ignore transient poll errors while Jenkins is building
@@ -164,6 +233,11 @@ export default function ReleasesPage() {
     enabled: followBuild,
     debounceMs: 250,
   });
+  useEffect(() => {
+    if (followBuild) {
+      void checkReleaseBuild();
+    }
+  }, [followBuild, checkReleaseBuild]);
   const onTrackedBuild = useCallback(
     (data: any) => {
       if (data && trackedId && (data.miniAppId === trackedId || data.appId === trackedId)) {
@@ -192,14 +266,20 @@ export default function ReleasesPage() {
 
       const data = await superAppApi.verifyReleaseAssembly(payload);
       setGate2Result(data);
+      const nextStages = data?.buildTriggered ? (data.buildStages || null) : null;
+      const nextStatus = data?.buildTriggered ? 'BUILDING' : (data?.passed ? 'COMPLETED' : 'FAILED');
+      setReleaseBuildStages(nextStages);
+      setReleaseBuildStatus(nextStatus);
       if (data?.buildTriggered) {
-        setReleaseBuildStages(data.buildStages || null);
-        setReleaseBuildStatus('BUILDING');
         setReleaseBuildError(null);
-      } else {
-        setReleaseBuildStages(null);
-        setReleaseBuildStatus(data?.passed ? 'COMPLETED' : 'FAILED');
       }
+      try {
+        sessionStorage.setItem(RELEASE_ASSEMBLY_STORAGE_KEY, JSON.stringify({
+          gate2Result: data,
+          releaseBuildStages: nextStages,
+          releaseBuildStatus: nextStatus,
+        }));
+      } catch {}
       if (data?.success || data?.status === 'ASSEMBLY_STARTED') {
         fetchNextVersion();
       }
@@ -238,26 +318,20 @@ export default function ReleasesPage() {
       {/* Header */}
       <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 pb-5 border-b border-slate-200/80 dark:border-slate-800">
         <div>
-          <div className="flex items-center gap-2.5">
-            <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">
-              SuperApp Releases
-            </h1>
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
-              Official Assembly
-            </span>
-          </div>
+          <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">
+            SuperApp Releases
+          </h1>
           <p className="text-slate-500 dark:text-slate-400 mt-1 text-sm">
-            Verify approved MiniApp packages, validate checksums, and assemble official SuperApp releases.
+            Verify MiniApps and assemble official SuperApp releases.
           </p>
         </div>
 
-        {/* Unified Action Toolbar - Uniform h-10 height, rounded-xl, and aligned */}
-        <div className="flex items-center gap-2.5 shrink-0 flex-wrap sm:flex-nowrap">
+        {/* Unified Action Toolbar */}
+        <div className="flex items-center gap-2.5 shrink-0 flex-wrap w-full xl:w-auto">
           {/* 1. Compare Button */}
           <Link
             href={compareHref(officialVer, releaseVersion)}
-            className="h-10 px-3.5 rounded-xl text-xs font-semibold bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200/90 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700/80 transition-all flex items-center gap-2 shadow-2xs shrink-0 whitespace-nowrap"
+            className="h-10 px-3.5 rounded-xl text-xs font-semibold bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200/90 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700/80 transition-all flex items-center justify-center gap-2 shrink-0 whitespace-nowrap w-full sm:w-auto"
             title="Compare official live and target release manifests"
           >
             <svg className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -267,7 +341,7 @@ export default function ReleasesPage() {
           </Link>
 
           {/* 2. Target Version Input Pill */}
-          <label className="h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200/90 dark:border-slate-700 focus-within:border-brand-500 focus-within:ring-2 focus-within:ring-brand-500/15 flex items-center gap-2 shrink-0 shadow-2xs transition-all">
+          <label className="h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200/90 dark:border-slate-700 focus-within:border-brand-500 focus-within:ring-2 focus-within:ring-brand-500/15 flex items-center justify-between sm:justify-start gap-2 shrink-0 shadow-2xs transition-all flex-1 sm:flex-initial">
             <span className="text-xs text-slate-500 dark:text-slate-400 font-medium whitespace-nowrap">
               Target Version
             </span>
@@ -285,7 +359,7 @@ export default function ReleasesPage() {
             type="button"
             onClick={handleRunGate2}
             disabled={isAssembling}
-            className="h-10 px-4 rounded-xl text-xs font-semibold text-white bg-brand-600 hover:bg-brand-700 dark:bg-brand-600 dark:hover:bg-brand-500 shadow-sm hover:shadow transition-all flex items-center gap-2 shrink-0 whitespace-nowrap disabled:opacity-50 cursor-pointer"
+            className="h-10 px-4 rounded-xl text-xs font-semibold text-white bg-brand-600 hover:bg-brand-700 dark:bg-brand-600 dark:hover:bg-brand-500 shadow-sm hover:shadow transition-all flex items-center justify-center gap-2 shrink-0 whitespace-nowrap disabled:opacity-50 cursor-pointer flex-1 sm:flex-initial"
             title="Verify MiniApp checksums/permissions and assemble the SuperApp release build"
           >
             {isAssembling ? (
@@ -314,23 +388,23 @@ export default function ReleasesPage() {
       <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
         {/* Card 1: Live SA Official Build */}
         <div className="p-5 rounded-2xl border border-emerald-200/80 dark:border-emerald-800/60 bg-gradient-to-br from-emerald-50/70 via-white to-emerald-50/20 dark:from-emerald-950/30 dark:via-slate-900 dark:to-slate-900 shadow-xs space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-300">
               <DotBadge color="bg-emerald-500 animate-pulse" />
-              <span>OFFICIAL PRODUCTION RELEASE</span>
+              <span>LIVE RELEASE</span>
             </span>
-            <span className="text-xs font-mono text-emerald-700 dark:text-emerald-400 font-bold">superapp-release-build</span>
+            <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">{officialVer ? 'In Production' : 'Pending'}</span>
           </div>
           <div>
             <h3 className="text-2xl font-black text-slate-900 dark:text-slate-100 font-mono flex items-center gap-2">
               {officialVer ?? 'None yet'}
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              Active master build serving end users with approved ACTIVE MiniApps. Compiled via production pipeline.
+              Active build served to end users.
             </p>
           </div>
           <div className="pt-3 border-t border-emerald-100 dark:border-emerald-900/40 flex items-center justify-between text-xs">
-            <span className="text-slate-500">Status: <strong className="text-emerald-700 dark:text-emerald-400">{officialVer ? 'Live in Production' : 'No release yet'}</strong></span>
+            <span className="text-slate-500">Status: <strong className="text-emerald-700 dark:text-emerald-400">{officialVer ? 'Live' : 'None yet'}</strong></span>
             <Link
               href={compareHref(officialVer, releaseVersion)}
               className="text-xs font-bold text-emerald-700 dark:text-emerald-400 hover:underline flex items-center gap-1 cursor-pointer"
@@ -343,23 +417,23 @@ export default function ReleasesPage() {
 
         {/* Card 2: Next Official Release Queue */}
         <div className="p-5 rounded-2xl border border-accent-200/80 dark:border-accent-800/60 bg-gradient-to-br from-accent-50/70 via-white to-accent-50/20 dark:from-accent-950/30 dark:via-slate-900 dark:to-slate-900 shadow-xs space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-accent-100 text-accent-800 dark:bg-accent-900/60 dark:text-accent-300">
               <DotBadge color="bg-accent-500" />
-              <span>QUEUED FOR NEXT RELEASE</span>
+              <span>NEXT RELEASE</span>
             </span>
-            <span className="text-xs font-mono text-accent-700 dark:text-accent-400 font-bold">superapp-release-build</span>
+            <span className="text-xs font-semibold text-accent-700 dark:text-accent-400">{apps.length} Ready</span>
           </div>
           <div>
             <h3 className="text-2xl font-black text-slate-900 dark:text-slate-100 font-mono flex items-center gap-2">
               {releaseVersion}
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              Target official release packaging {apps.length} Live &amp; Stage: Active MiniApp(s) for production distribution.
+              Target version bundling {apps.length} active MiniApp(s).
             </p>
           </div>
           <div className="pt-3 border-t border-accent-100 dark:border-accent-900/40 flex items-center justify-between text-xs">
-            <span className="text-slate-500">Queue: <strong className="text-accent-700 dark:text-accent-400">{apps.length} MAs Ready</strong></span>
+            <span className="text-slate-500">Queue: <strong className="text-accent-700 dark:text-accent-400">{apps.length} MAs</strong></span>
             <Link
               href={compareHref(officialVer, releaseVersion)}
               className="text-xs font-bold text-accent-700 dark:text-accent-400 hover:underline flex items-center gap-1 cursor-pointer"
@@ -372,12 +446,12 @@ export default function ReleasesPage() {
 
         {/* Card 3: SA Old Build (Archived) */}
         <div className="p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-gradient-to-br from-slate-50 via-white to-slate-50/30 dark:from-slate-800/40 dark:via-slate-900 dark:to-slate-900 shadow-xs space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
               <DotBadge color="bg-slate-400" />
-              <span>SA OLD BUILD(S)</span>
+              <span>PREVIOUS RELEASE</span>
             </span>
-            <span className="text-xs font-mono text-slate-400">Archived History</span>
+            <span className="text-xs font-mono text-slate-400">{previousReleases.length} archived</span>
           </div>
           <div>
             <h3 className="text-2xl font-black text-slate-900 dark:text-slate-100 font-mono flex items-center gap-2">
@@ -385,10 +459,8 @@ export default function ReleasesPage() {
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
               {lastOldBuild
-                ? `Official release before ${officialVer ?? 'the live one'}${
-                    lastOldBuild.releasedAt ? `, released ${new Date(lastOldBuild.releasedAt).toLocaleDateString()}` : ''
-                  }. ${previousReleases.length} earlier release${previousReleases.length === 1 ? '' : 's'} kept for rollback.`
-                : 'No earlier official release. When a new release goes live, the one it replaces appears here.'}
+                ? `${lastOldBuild.releasedAt ? `Released ${new Date(lastOldBuild.releasedAt).toLocaleDateString()} · ` : ''}Kept for rollback.`
+                : 'Previous official releases appear here after rollout.'}
             </p>
           </div>
           <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs">
@@ -443,11 +515,11 @@ export default function ReleasesPage() {
                   </span>
                 </div>
                 <p className="text-xs text-slate-500">
-                  Target Release: {gate2Result.releaseVersion} • Pipeline: Official Release Build • Timestamp: {gate2Result.timestamp}
+                  {gate2Result.releaseVersion} · Started {gate2Result.timestamp ? new Date(gate2Result.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'just now'}
                 </p>
               </div>
             </div>
-            <div>
+            <div className="flex items-center gap-2">
               <span className={`px-3 py-1 text-xs font-bold rounded-full ${
                 gate2Result.status === 'PASSED'
                   ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
@@ -455,6 +527,21 @@ export default function ReleasesPage() {
               }`}>
                 {gate2Result.status}
               </span>
+              {releaseBuildStatus !== 'BUILDING' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGate2Result(null);
+                    setReleaseBuildStages(null);
+                    setReleaseBuildStatus(null);
+                    try { sessionStorage.removeItem(RELEASE_ASSEMBLY_STORAGE_KEY); } catch {}
+                  }}
+                  title="Dismiss"
+                  className="p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                >
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
+                </button>
+              )}
             </div>
           </div>
 
@@ -604,8 +691,8 @@ export default function ReleasesPage() {
                   </h4>
                   <p className="text-xs text-slate-600 dark:text-slate-400">
                     {releaseBuildStatus === 'COMPLETED'
-                      ? <>Compiled via <strong>superapp-release-build</strong> and published to Nexus <strong>apk-releases</strong>.</>
-                      : <>Building via <strong>superapp-release-build</strong> with verified Live &amp; Stage: Active MiniApps. Download unlocks when Jenkins finishes.</>}
+                      ? <>Ready to download from <strong>apk-releases</strong>.</>
+                      : <>Download unlocks when Jenkins finishes.</>}
                   </p>
                 </div>
               </div>
@@ -638,10 +725,10 @@ export default function ReleasesPage() {
                 <svg className="w-5 h-5 text-accent-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
                 </svg>
-                <span>Bundled MiniApp Candidates for Assembly</span>
+                <span>MiniApp Release Queue</span>
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Approved MiniApps eligible to be bundled into SuperApp candidate release {releaseVersion}.
+                Eligible MiniApps for {releaseVersion}.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -833,7 +920,7 @@ export default function ReleasesPage() {
             );
           })()}
         </div>
-        <div className="overflow-x-auto">
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left border-collapse text-sm">
             <thead className="bg-slate-50 dark:bg-slate-800/50 border-b border-slate-200 dark:border-slate-700 text-xs font-bold uppercase text-slate-500 tracking-wider">
               <tr>
@@ -856,10 +943,23 @@ export default function ReleasesPage() {
                 </tr>
               ) : (
                 paginatedApps.map(app => {
-                  const candidateVerStr = resolveMiniAppReleaseVersion(app) || '-';
-                  const hasLiveVersion = Boolean(app.currentReleaseVersion || appStatusOf(app) === 'LIVE' || app.status === 'ACTIVE');
-                  const liveVerStr = app.currentReleaseVersion || (hasLiveVersion ? candidateVerStr : '-');
+                  const fmtVer = (v: string) => (v && v !== '-' ? (v.startsWith('v') ? v : `v${v}`) : '-');
+                  const pendingVer = String((app as any).pendingRevision?.version || '').trim();
+                  const resolvedVer = resolveMiniAppReleaseVersion(app) || '-';
+                  const candidateVerStr = pendingVer || resolvedVer;
+                  const appIsLive = appStatusOf(app) === 'LIVE' || app.status === 'ACTIVE';
+                  const hasLiveVersion = Boolean(app.currentReleaseVersion || appIsLive);
+                  const liveVerStr = app.currentReleaseVersion || (hasLiveVersion ? resolvedVer : '-');
                   const isUpgraded = liveVerStr !== '-' && candidateVerStr !== '-' && liveVerStr !== candidateVerStr;
+                  const hasPendingCandidate = !hasLiveVersion || Boolean(pendingVer) || isUpgraded;
+                  const stage = versionStageOf(app);
+                  const showStageBadge = Boolean(stage && (!appIsLive || stage !== 'ACTIVE' || pendingVer));
+                  const pkgSubtitle =
+                    String(app.integrationMethod || '').toUpperCase() === 'WEBVIEW' &&
+                    resolveMiniAppPackageName(app) === 'webview_package' &&
+                    app.appId
+                      ? app.appId
+                      : resolveMiniAppPackageName(app);
 
                   return (
                     <tr key={app.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors">
@@ -871,7 +971,7 @@ export default function ReleasesPage() {
                               {app.name || 'Unknown'}
                             </Link>
                             <div className="font-mono text-xs text-slate-400">
-                              {resolveMiniAppPackageName(app)}
+                              {pkgSubtitle}
                             </div>
                           </div>
                         </div>
@@ -880,7 +980,7 @@ export default function ReleasesPage() {
                         {hasLiveVersion ? (
                           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
                             <DotBadge color="bg-emerald-500" />
-                            <span>Live: {liveVerStr}</span>
+                            <span>Live: {fmtVer(liveVerStr)}</span>
                           </span>
                         ) : (
                           <span className="inline-flex items-center gap-1 text-xs text-slate-400 font-medium italic">
@@ -890,14 +990,20 @@ export default function ReleasesPage() {
                         )}
                       </td>
                       <td className="px-6 py-4 font-mono text-xs">
-                        <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-bold ${
-                          isUpgraded
-                            ? 'bg-accent-100 text-accent-800 dark:bg-accent-950 dark:text-accent-300 border border-accent-200'
-                            : 'bg-accent-50 text-accent-800 dark:bg-accent-950/40 dark:text-accent-300 border border-accent-200'
-                        }`}>
-                          <DotBadge color="bg-accent-500" />
-                          <span>{isUpgraded ? 'Update:' : 'Candidate:'} {candidateVerStr !== '-' ? (candidateVerStr.startsWith('v') ? candidateVerStr : `v${candidateVerStr}`) : '-'}</span>
-                        </span>
+                        {hasPendingCandidate ? (
+                          <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-bold ${
+                            isUpgraded
+                              ? 'bg-accent-100 text-accent-800 dark:bg-accent-950 dark:text-accent-300 border border-accent-200'
+                              : 'bg-accent-50 text-accent-800 dark:bg-accent-950/40 dark:text-accent-300 border border-accent-200'
+                          }`}>
+                            <DotBadge color="bg-accent-500" />
+                            <span>{isUpgraded ? 'Update:' : 'Candidate:'} {fmtVer(candidateVerStr)}</span>
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-medium bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                            <span>No pending update</span>
+                          </span>
+                        )}
                       </td>
                       <td className="px-6 py-4 text-xs font-semibold text-slate-600 dark:text-slate-400">
                         {app.integrationMethod}
@@ -905,7 +1011,7 @@ export default function ReleasesPage() {
                       <td className="px-6 py-4">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <AppStatusBadge app={app} showPrefix={true} />
-                          {versionStageOf(app) && <VersionStageBadge app={app} showPrefix={true} />}
+                          {showStageBadge && <VersionStageBadge app={app} showPrefix={true} />}
                         </div>
                       </td>
                       <td className="px-6 py-4 text-right">
@@ -913,7 +1019,7 @@ export default function ReleasesPage() {
                           href={`/miniapps/${app.id}?tab=versions`}
                           className="inline-flex items-center gap-1 text-xs font-bold text-accent-600 dark:text-accent-400 hover:underline"
                         >
-                          <span>Compare MA</span>
+                          <span>{hasPendingCandidate ? 'Compare MA' : 'View Versions'}</span>
                           <ArrowRightIcon className="w-3 h-3" />
                         </Link>
                       </td>
@@ -923,6 +1029,94 @@ export default function ReleasesPage() {
               )}
             </tbody>
           </table>
+        </div>
+
+        {/* Mobile / Small Tablet Card List */}
+        <div className="md:hidden divide-y divide-slate-200 dark:divide-slate-700">
+          {filteredApps.length === 0 ? (
+            <div className="px-4 py-10 text-center text-sm text-slate-500">
+              {apps.length === 0
+                ? 'No approved mini apps queued for release.'
+                : 'No MiniApps match your search or filter criteria.'}
+            </div>
+          ) : (
+            paginatedApps.map((app) => {
+              const fmtVer = (v: string) => (v && v !== '-' ? (v.startsWith('v') ? v : `v${v}`) : '-');
+              const pendingVer = String((app as any).pendingRevision?.version || '').trim();
+              const resolvedVer = resolveMiniAppReleaseVersion(app) || '-';
+              const candidateVerStr = pendingVer || resolvedVer;
+              const appIsLive = appStatusOf(app) === 'LIVE' || app.status === 'ACTIVE';
+              const hasLiveVersion = Boolean(app.currentReleaseVersion || appIsLive);
+              const liveVerStr = app.currentReleaseVersion || (hasLiveVersion ? resolvedVer : '-');
+              const isUpgraded = liveVerStr !== '-' && candidateVerStr !== '-' && liveVerStr !== candidateVerStr;
+              const hasPendingCandidate = !hasLiveVersion || Boolean(pendingVer) || isUpgraded;
+              const stage = versionStageOf(app);
+              const showStageBadge = Boolean(stage && (!appIsLive || stage !== 'ACTIVE' || pendingVer));
+              const pkgSubtitle =
+                String(app.integrationMethod || '').toUpperCase() === 'WEBVIEW' &&
+                resolveMiniAppPackageName(app) === 'webview_package' &&
+                app.appId
+                  ? app.appId
+                  : resolveMiniAppPackageName(app);
+
+              return (
+                <div key={app.id} className="p-4 space-y-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <AppLogoAvatar logo={app.logo} name={app.name} size="md" />
+                      <div className="min-w-0">
+                        <Link href={`/miniapps/${app.id}`} className="font-bold text-sm text-slate-900 dark:text-white hover:text-brand-600 transition-colors block truncate">
+                          {app.name || 'Unknown'}
+                        </Link>
+                        <div className="font-mono text-xs text-slate-400 truncate">{pkgSubtitle}</div>
+                      </div>
+                    </div>
+                    <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 shrink-0">
+                      {app.integrationMethod}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    {hasLiveVersion ? (
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-bold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                        <DotBadge color="bg-emerald-500" />
+                        <span>Live: {fmtVer(liveVerStr)}</span>
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-slate-400 font-medium italic">
+                        <SparklesIcon className="w-3.5 h-3.5 text-amber-500" />
+                        <span>New App (No Live Ver)</span>
+                      </span>
+                    )}
+                    {hasPendingCandidate ? (
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-mono font-bold bg-accent-50 text-accent-800 dark:bg-accent-950/40 dark:text-accent-300 border border-accent-200">
+                        <DotBadge color="bg-accent-500" />
+                        <span>{isUpgraded ? 'Update:' : 'Candidate:'} {fmtVer(candidateVerStr)}</span>
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center px-2.5 py-1 rounded-full font-medium bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                        No pending update
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <AppStatusBadge app={app} showPrefix={true} />
+                      {showStageBadge && <VersionStageBadge app={app} showPrefix={true} />}
+                    </div>
+                    <Link
+                      href={`/miniapps/${app.id}?tab=versions`}
+                      className="inline-flex items-center gap-1 text-xs font-bold text-accent-600 dark:text-accent-400 hover:underline shrink-0"
+                    >
+                      <span>{hasPendingCandidate ? 'Compare MA' : 'View Versions'}</span>
+                      <ArrowRightIcon className="w-3 h-3" />
+                    </Link>
+                  </div>
+                </div>
+              );
+            })
+          )}
         </div>
         {filteredApps.length >= 5 && (
           <div className="px-6 py-3.5 border-t border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/40">

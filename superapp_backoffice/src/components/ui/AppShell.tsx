@@ -8,7 +8,7 @@ import { useAuth } from "@/lib/auth";
 import { AppSidebar } from "@/components/ui/AppSidebar";
 import { HeaderProfile } from "@/components/ui/HeaderProfile";
 import { NotificationBell } from "@/components/ui/NotificationBell";
-import { SidebarProvider } from "@/components/ui/SidebarContext";
+import { SidebarProvider, useSidebar } from "@/components/ui/SidebarContext";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import SandboxBuildStatusIndicator from "@/components/ui/SandboxBuildStatusIndicator";
 import { SystemHealthIndicator } from "@/components/ui/SystemHealthIndicator";
@@ -138,12 +138,15 @@ export function AppShell({ children }: AppShellProps) {
                   </span>
                 </div>
               ) : (
-                <h2 className="text-sm sm:text-base font-semibold text-slate-800 dark:text-slate-100 tracking-tight whitespace-nowrap truncate">
-                  <span className="hidden xl:inline">
-                    FinTech Center of General Secretariat of FSA
-                  </span>
-                  <span className="xl:hidden">FinTech Center FSA</span>
-                </h2>
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <MobileMenuButton />
+                  <h2 className="text-sm sm:text-base font-semibold text-slate-800 dark:text-slate-100 tracking-tight whitespace-nowrap truncate">
+                    <span className="hidden xl:inline">
+                      FinTech Center of General Secretariat of FSA
+                    </span>
+                    <span className="xl:hidden">FinTech Center FSA</span>
+                  </h2>
+                </div>
               )}
             </div>
             <div className="ml-auto flex items-center space-x-2 sm:space-x-3 shrink-0">
@@ -162,5 +165,26 @@ export function AppShell({ children }: AppShellProps) {
         </main>
       </div>
     </SidebarProvider>
+  );
+}
+
+function MobileMenuButton() {
+  const { isMobileOpen, toggleMobileSidebar } = useSidebar();
+  return (
+    <button
+      type="button"
+      onClick={toggleMobileSidebar}
+      aria-label={isMobileOpen ? "Close navigation menu" : "Open navigation menu"}
+      aria-expanded={isMobileOpen}
+      className="md:hidden p-2 -ml-1 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0"
+    >
+      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        {isMobileOpen ? (
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+        ) : (
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
+        )}
+      </svg>
+    </button>
   );
 }

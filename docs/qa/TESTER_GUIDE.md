@@ -10,7 +10,7 @@ Short, scenario-based checklist for [https://app.fintechcenterfsa.com/](https://
 - **Phone / Device:**
   - **Android:** 64-bit Android phone (or Android Studio Emulator on Mac/Windows) for `.apk` verification.
   - **iOS / MacBook:** Backoffice & Web Sandbox work in any Mac browser. Android `.apk` and `.aar` files cannot run on iPhone — on iOS, test Deep Link using an already-installed iOS app (e.g. Telegram `tg://`) or test the App Store / Fallback URL when uninstalled.
-- **Icon:** Any square PNG/JPG ≥ 128×128 px.
+- **Icon:** Any square PNG/JPG ≥ 128×128 px (or use [`test-files/sample-icon.png`](./test-files/sample-icon.png)).
 - **Test Files Folder:** [`test-files/`](./test-files/README.md)
 
 ---
@@ -20,7 +20,7 @@ Short, scenario-based checklist for [https://app.fintechcenterfsa.com/](https://
 | Resource | Complete Test Values |
 | --- | --- |
 | **Native SDK** | **App Name:** `QA Native SDK App` *(or `Native SDK App`; App ID derived from package `com.fsa.qa.nativesdk`)* <br>**Android AAR:** [`test-files/qa-native-sdk-1.0.0.aar`](./test-files/qa-native-sdk-1.0.0.aar) & [`test-files/qa-native-sdk-1.0.1.aar`](./test-files/qa-native-sdk-1.0.1.aar) (package `com.fsa.qa.nativesdk`, class `QaNativeSdk`, Maven `com.fsa.sdk:qa-native-sdk:1.0.0`) <br>**iOS XCFramework:** [`test-files/qa-native-sdk-1.0.0.xcframework.zip`](./test-files/qa-native-sdk-1.0.0.xcframework.zip) (`iosModuleName: QaNativeSdk`, `iosTypeName: QaNativeSdkView`) <br>*(Live Lotus Spa reference: `Lotus Spa`, `com.fintech.vendor.spa`, class `SpaBookingSdk`, Maven `com.fsa.sdk:native-sdk:1.0.0`)* |
-| **Flutter Package Artifact** | **App Name:** `Trust Regulator QA` *(derived from `pubspec.yaml` name `ma_flutter_trust_regulator`, entry `TrustRegulatorAppEntry`)* <br>**Archive Directory:** [`test-files/`](./test-files/README.md) <br>**Throwaway Zips:** [`test-files/ma_flutter_trust_regulator-1.1.2.zip`](./test-files/ma_flutter_trust_regulator-1.1.2.zip) & [`test-files/ma_flutter_trust_regulator-1.1.3.zip`](./test-files/ma_flutter_trust_regulator-1.1.3.zip) *(full v1/v2 zips also in `../../superapp-miniapps/ma_flutter_trust_regulator/dist/`)* |
+| **Flutter Package Artifact** | **App Name:** `Trust Regulator QA` *(derived from `pubspec.yaml` name `ma_flutter_trust_regulator`, entry `TrustRegulatorAppEntry`)* <br>**Archive Directory:** [`test-files/`](./test-files/README.md) <br>**Test Zips:** [`test-files/ma_flutter_trust_regulator-1.1.2.zip`](./test-files/ma_flutter_trust_regulator-1.1.2.zip) (v1) & [`test-files/ma_flutter_trust_regulator-1.1.3.zip`](./test-files/ma_flutter_trust_regulator-1.1.3.zip) (v2) |
 | **Flutter Package Source Repositories** | **Public App Name:** `SC Public MiniApp` · **URL:** [https://github.com/FTC-GS-FSA/sc-public-miniapp.git](https://github.com/FTC-GS-FSA/sc-public-miniapp.git) (branches `main` → `staging`, entry `PublicMiniAppEntry`) <br>**Private App Name:** `SC Private MiniApp` · **URL:** `git@github.com:FTC-GS-FSA/sc-private-miniapp.git` (entry `MiniAppEntry`, requires deploy key) |
 | **WebView MiniApp (Live Reference)** | **App Name:** `Nova Insurance FSA` · **App ID:** `com.fsa.nova_insurance_fsa` <br>**Web App URL:** [https://mawebviewinsurance.vercel.app](https://mawebviewinsurance.vercel.app) · **Allowed Domain:** `mawebviewinsurance.vercel.app` <br>**Verification Token:** `tok_live_c1515393d82a6285e975fc8922041191` <br>**Capabilities:** `get_location`, `take_photo`, `biometric_auth`, `scan_qr_code`, `secure_storage` *(note: Nova's token is bound to Nova's App ID; use your own URL/token for new WebView apps)* |
 | **Deep Link MiniApp** | **App Name:** `Cambodia E-Tax QA` · **URL Scheme:** `cambodia-tax://declarations/new` · **Package Name:** `kh.gov.tax.etax` · **iOS Bundle ID:** `kh.gov.tax.etax` <br>**Play Store URL:** [https://play.google.com/store/apps/details?id=kh.gov.tax.etax](https://play.google.com/store/apps/details?id=kh.gov.tax.etax) <br>**App Store URL:** [https://apps.apple.com/app/id6448920192](https://apps.apple.com/app/id6448920192) · **Fallback URL:** [https://tax.gov.kh/download](https://tax.gov.kh/download) |
@@ -32,7 +32,7 @@ Short, scenario-based checklist for [https://app.fintechcenterfsa.com/](https://
 ## 1. WebView
 - **Need:** Live HTTPS URL (e.g. `ma_webview_banking` deployed on Vercel with `MINIAPP_APP_ID` + `MINIAPP_VERIFICATION_TOKEN` env vars).
 - **Pass flow:**
-  1. Register with HTTPS URL → copy token → deploy/verify domain → **Save Draft**, reload, resume & **Submit**.
+  1. Register with HTTPS URL → copy token → verify domain (**DNS TXT** if you own DNS, **HTML Meta Tag** for Vercel/GitHub Pages, or **`.well-known/superapp-miniapp-association.json`**) → **Save Draft**, reload, resume & **Submit**.
   2. Scan passes → **Approve** → **Activate** (`LIVE`) → open in Super App.
   3. **Update** URL or add a capability → **Publish** → **Rollback** to v1 → verify v1 restored.
   4. **Suspend** (hidden in phone) → **Resume** (visible) → **Archive** → **Restore as Draft** → **Delete**.
@@ -47,8 +47,8 @@ Short, scenario-based checklist for [https://app.fintechcenterfsa.com/](https://
 - **Pass flow:**
   1. Register with `1.1.2.zip` + capabilities (with `purpose`) → **Save Draft** → reload & **Submit**.
   2. Scan passes → **Request Changes** (Super Admin) → **Resubmit** (Org Admin) → **Approve**.
-  3. Trigger **Test Build** → status stays `TESTING` (never `LIVE`) → install test APK → open mini-app & check capability `purpose` prompt + `v1.1.2` → **Pass Testing**.
-  4. Trigger **Release Build** → status becomes `LIVE` (`1.1.2`).
+  3. Trigger **Test Build** → status stays `TESTING` (never `LIVE`) → install test APK → open mini-app & check capability `purpose` prompt + `v1.1.2` → **Pass Testing** (`TEST_PASSED`).
+  4. **Activate** (`TEST_PASSED` → `ACTIVE`) → trigger **Release Build** → status becomes `LIVE` (`1.1.2`). *(Apps must be Activated before Release Build, otherwise `superapp-release-build` excludes them.)*
   5. **Update** with `1.1.3.zip` → verify table keeps `1.1.2` **Live** and `1.1.3` as **Next version** → Approve → Test Build → Release (`v1.1.3` on phone).
   6. **Rollback** to `1.1.2` → next build reverts phone to `1.1.2` → **Suspend / Resume / Archive / Restore / Delete**.
 - **Negative conditions:**
@@ -64,11 +64,11 @@ Short, scenario-based checklist for [https://app.fintechcenterfsa.com/](https://
   - **Public Repo (`SC Public MiniApp`):** [https://github.com/FTC-GS-FSA/sc-public-miniapp.git](https://github.com/FTC-GS-FSA/sc-public-miniapp.git) (`main` = v1, `staging` = v2; entry `PublicMiniAppEntry`).
   - **Private Repo (`SC Private MiniApp`):** `git@github.com:FTC-GS-FSA/sc-private-miniapp.git` (branches `main` = v1, `staging` = v2; entry `MiniAppEntry`, requires deploy key).
 - **Pass flow (Public):**
-  1. Register with `main` (select `PublicMiniAppEntry`) → Scan → **Approve** → **Test Build** → **Pass Testing** → **Release Build**.
-  2. **Update** branch to `staging` → Approve → Build → Release → **Rollback** to `main` → **Delete**.
+  1. Register with `main` (select `PublicMiniAppEntry`) → Scan → **Approve** → **Test Build** → **Pass Testing** → **Activate** → **Release Build**.
+  2. **Update** branch to `staging` → Approve → Build → Activate → Release → **Rollback** to `main` → **Delete**.
 - **Pass flow (Private):**
   1. Select **Private** access → generate SSH Deploy Key in Backoffice → copy public key → add it in GitHub repo **Settings → Deploy keys** → verify connection (`MiniAppEntry` detected).
-  2. Register with `main` → Scan → **Approve** → **Test Build** → **Pass Testing** → **Release Build**.
+  2. Register with `main` → Scan → **Approve** → **Test Build** → **Pass Testing** → **Activate** → **Release Build**.
   3. **Update** branch to `staging` → Approve → Build → Release → **Rollback** to `main` → **Delete**.
 - **Negative condition:**
   - Private repo without deploy key on GitHub → scan/fetch fails; add deploy key → passes.
@@ -78,7 +78,7 @@ Short, scenario-based checklist for [https://app.fintechcenterfsa.com/](https://
 ## 4. Native SDK (Android AAR & iOS XCFramework)
 - **Need:** [`qa-native-sdk-1.0.0.aar`](./test-files/qa-native-sdk-1.0.0.aar) (v1), [`qa-native-sdk-1.0.1.aar`](./test-files/qa-native-sdk-1.0.1.aar) (v2), Package `com.fsa.qa.nativesdk`, Class `QaNativeSdk`; optional iOS artifact [`qa-native-sdk-1.0.0.xcframework.zip`](./test-files/qa-native-sdk-1.0.0.xcframework.zip) (`iosModuleName: QaNativeSdk`, `iosTypeName: QaNativeSdkView`, auto-detected on upload).
 - **Pass flow:**
-  1. Register with `1.0.0.aar` (and optionally `qa-native-sdk-1.0.0.xcframework.zip` for iOS inspection) → Scan passes → **Approve** → **Test Build** (Android phone shows `Version 1.0.0`) → **Pass Testing** → **Release Build**.
+  1. Register with `1.0.0.aar` (and optionally `qa-native-sdk-1.0.0.xcframework.zip` for iOS inspection) → Scan passes → **Approve** → **Test Build** (Android phone shows `Version 1.0.0`) → **Pass Testing** → **Activate** → **Release Build**.
   2. **Update** with `1.0.1.aar` → Approve → Test Build (phone shows `Version 1.0.1`) → Release → **Rollback** to `1.0.0` → **Delete**.
 
 ---
