@@ -1444,6 +1444,7 @@ export class ReleaseAssemblyVerificationService {
             teamTelegramChatId:
               app.alertTelegramChatId || (app as any).teamTelegramChatId,
           },
+          true, // skipTelegram = true: single platform Telegram broadcast is dispatched below
         );
       }
 
@@ -1632,12 +1633,14 @@ export class ReleaseAssemblyVerificationService {
     releaseVersion: string,
     errorMessage: string,
   ) {
+    const failedApps: MiniApp[] = [];
     for (const id of miniAppIds) {
       const app = await this.miniappRepository.findOne({
         where: { id },
         relations: { versions: true },
       });
       if (!app) continue;
+      failedApps.push(app);
 
       const stages: Record<string, any> = {
         preflight: {
@@ -1695,8 +1698,33 @@ export class ReleaseAssemblyVerificationService {
           'BUILD_FAILED',
           app.id,
           { releaseVersion, buildType: 'release', miniAppSet: 'release', error: errorMessage },
+          true, // skipTelegram = true: send one summary Telegram alert below
         );
       }
+    }
+
+    if (failedApps.length > 0 || miniAppIds.length > 0) {
+      const primary = failedApps[0];
+      const appNames = failedApps.map((a) => a.name || a.appId).filter(Boolean);
+      const appSummary =
+        appNames.length > 1
+          ? `SuperApp (${appNames.length} apps: ${appNames.join(', ')})`
+          : appNames[0] || 'SuperApp';
+      await this.notificationsService.notifyAdmins(
+        `🚨 SuperApp Build Failed (${releaseVersion})`,
+        `SuperApp release build (${releaseVersion}) failed: ${errorMessage}`,
+        'BUILD_FAILED',
+        primary?.id,
+        {
+          appName: appSummary,
+          releaseVersion,
+          version: releaseVersion,
+          buildType: 'release',
+          miniAppSet: 'release',
+          error: errorMessage,
+          failedAt: new Date().toISOString(),
+        },
+      );
     }
   }
 }
