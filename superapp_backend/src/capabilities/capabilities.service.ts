@@ -23,6 +23,7 @@ import {
   collectDefinitionKeys,
   findMatchingDefinition,
 } from './capability-aliases';
+import { PLATFORM_CAPABILITIES } from './capability-platform-map';
 
 @Injectable()
 export class CapabilitiesService implements OnApplicationBootstrap {
@@ -301,6 +302,19 @@ export class CapabilitiesService implements OnApplicationBootstrap {
       );
     }
 
+    let contractRaw = '';
+    try {
+      contractRaw = await this.gitlabProvider.getFileContent(
+        superAppRepoUrl,
+        'packages/contract/capabilities.json',
+        targetBranch,
+      );
+    } catch (contractErr: any) {
+      this.logger.debug(
+        `Could not fetch packages/contract/capabilities.json from GitLab '${targetBranch}': ${contractErr?.message}`,
+      );
+    }
+
     let commitSha: string | undefined;
     try {
       commitSha = await this.gitlabProvider.resolveCommitSha(
@@ -311,12 +325,19 @@ export class CapabilitiesService implements OnApplicationBootstrap {
       // Commit sha is optional
     }
 
-    const detectedCaps = this.buildCapabilitiesList(
-      deps,
-      manifestContent,
-      infoPlistContent,
-      'gitlab:main',
-    );
+    const contractCaps = contractRaw
+      ? this.buildCapabilitiesFromContract(contractRaw, deps, 'gitlab:main')
+      : null;
+
+    const detectedCaps =
+      contractCaps && contractCaps.length > 0
+        ? contractCaps
+        : this.buildCapabilitiesList(
+            deps,
+            manifestContent,
+            infoPlistContent,
+            'gitlab:main',
+          );
 
     const now = new Date().toISOString();
     let syncedCount = 0;
@@ -619,6 +640,61 @@ export class CapabilitiesService implements OnApplicationBootstrap {
         supportedCapabilities: activeKeys,
       },
     };
+  }
+
+  /**
+   * Builds the canonical capability list from `packages/contract/capabilities.json`
+   * (single source of truth), enriched with platform metadata from PLATFORM_CAPABILITIES.
+   */
+  private buildCapabilitiesFromContract(
+    contractRaw: string,
+    deps: Record<string, any>,
+    detectionSource: string,
+  ): any[] | null {
+    try {
+      const parsed = JSON.parse(contractRaw);
+      if (!Array.isArray(parsed?.capabilities) || parsed.capabilities.length === 0) {
+        return null;
+      }
+
+      const categoryByKey: Record<string, string> = {
+        scan_qr_code: 'MEDIA_HARDWARE',
+        take_photo: 'MEDIA_HARDWARE',
+        photo_library: 'MEDIA_HARDWARE',
+        get_location: 'LOCATION',
+        biometric_auth: 'SECURITY',
+        nfc: 'MEDIA_HARDWARE',
+        secure_storage: 'SECURITY',
+      };
+
+      return parsed.capabilities
+        .filter((c: any) => typeof c?.key === 'string' && c.key.trim().length > 0)
+        .map((c: any) => {
+          const key = c.key.trim().toLowerCase();
+          const platformSpec = PLATFORM_CAPABILITIES.find((p) => p.key === key);
+          const pluginPkg = platformSpec?.plugin?.split(':')[0]?.trim();
+          const depVersion = pluginPkg && deps[pluginPkg] ? `${pluginPkg}: ${deps[pluginPkg]}` : platformSpec?.plugin || key;
+          const method = typeof c.method === 'string' && c.method ? c.method : key;
+
+          return {
+            id: `cap-${key.replace(/_/g, '-')}`,
+            key,
+            name: platformSpec?.name || key.replace(/_/g, ' ').replace(/\b\w/g, (ch: string) => ch.toUpperCase()),
+            description: c.description || `${key} capability`,
+            category: categoryByKey[key] || 'PLATFORM',
+            requiredPermissions: platformSpec?.android || [key],
+            platform: 'Cross-Platform',
+            implementationType: 'FLUTTER_PLUGIN',
+            providerPackage: depVersion,
+            jsBridgeMethod: `FSASuperApp.${method}()`,
+            status: 'Active',
+            source: detectionSource,
+          };
+        });
+    } catch (err: any) {
+      this.logger.warn(`Failed to parse packages/contract/capabilities.json: ${err?.message}`);
+      return null;
+    }
   }
 
   private buildCapabilitiesList(

@@ -11,7 +11,7 @@ import {
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { ConfigService } from '@nestjs/config';
-import { AuthService } from '../auth/auth.service';
+import { AuthService, DEVELOPER_PAT_TYP } from '../auth/auth.service';
 import { Readable } from 'stream';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -54,6 +54,7 @@ export class SdkRegistryProxyController {
     const fullPackageName = `${decodeURIComponent(scopeParam)}/${decodeURIComponent(pkgNameParam)}`;
     this.assertScopeAllowed(fullPackageName);
     this.authenticateRequest(req);
+    await this.assertDeveloperPatActive(req);
     return this.handlePackument(fullPackageName, req, res);
   }
 
@@ -73,6 +74,7 @@ export class SdkRegistryProxyController {
     const fullPackageName = `${decodeURIComponent(scopeParam)}/${decodeURIComponent(pkgNameParam)}`;
     this.assertScopeAllowed(fullPackageName);
     this.authenticateRequest(req);
+    await this.assertDeveloperPatActive(req);
     return this.handleTarball(fullPackageName, tarballParam, res);
   }
 
@@ -90,6 +92,7 @@ export class SdkRegistryProxyController {
     const decoded = decodeURIComponent(encodedPkg);
     this.assertScopeAllowed(decoded);
     this.authenticateRequest(req);
+    await this.assertDeveloperPatActive(req);
     return this.handlePackument(decoded, req, res);
   }
 
@@ -136,6 +139,7 @@ export class SdkRegistryProxyController {
       try {
         const payload = this.authService.verifyToken(token);
         req['user'] = payload;
+        req['rawToken'] = token;
         return;
       } catch (err: unknown) {
         // In production, reject invalid tokens
@@ -158,6 +162,21 @@ export class SdkRegistryProxyController {
     this.logger.debug(
       'Proceeding in dev mode without verified token for @fsasuperapp package.',
     );
+  }
+
+  private async assertDeveloperPatActive(req: Request): Promise<void> {
+    const payload = (req as any)['user'];
+    const rawToken = (req as any)['rawToken'];
+    if (
+      payload?.typ === DEVELOPER_PAT_TYP &&
+      rawToken &&
+      typeof this.authService.verifyDeveloperPatActive === 'function'
+    ) {
+      const active = await this.authService.verifyDeveloperPatActive(rawToken);
+      if (!active) {
+        throw new UnauthorizedException('Developer token has been revoked or expired.');
+      }
+    }
   }
 
   /**

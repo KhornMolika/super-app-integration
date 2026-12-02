@@ -1,6 +1,6 @@
 {
   "$comment": "The Mini App Contract: every device feature (capability) the Super App offers mini apps, with its inputs, outputs and error codes. Edit this file, then run `node packages/contract/generate.mjs` to update the Web and Flutter SDK types. The Super App tests check that this list matches the bridge handlers in lib/core/miniapp/bridge/handlers/.",
-  "version": "2.0.0",
+  "version": "1.0.0",
   "errorCodes": [
     { "name": "unsupported", "code": "CAPABILITY_UNSUPPORTED", "description": "This Super App version has no handler for the capability." },
     { "name": "notApproved", "code": "CAPABILITY_NOT_APPROVED", "description": "The mini app was not approved for the capability in the Backoffice." },

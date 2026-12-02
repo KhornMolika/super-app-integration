@@ -209,6 +209,44 @@ dependencies:
       expect(mockRepository.save).toHaveBeenCalled();
     });
 
+    it('should prefer packages/contract/capabilities.json over pubspec heuristics when present', async () => {
+      const contractJson = JSON.stringify({
+        version: '1.0.0',
+        capabilities: [
+          { key: 'get_location', method: 'getLocation', description: 'GPS' },
+          { key: 'scan_qr_code', method: 'scanQRCode', description: 'QR' },
+          { key: 'take_photo', method: 'takePhoto', description: 'Camera' },
+          { key: 'photo_library', method: 'pickPhoto', description: 'Gallery' },
+          { key: 'biometric_auth', method: 'authenticateBiometric', description: 'Bio' },
+          { key: 'nfc', method: 'readNfc', description: 'NFC' },
+          { key: 'secure_storage', method: 'secureStorage', description: 'Vault' },
+        ],
+      });
+
+      mockGitLabProvider.getFileContent
+        .mockResolvedValueOnce(validPubspec)
+        .mockResolvedValueOnce(validManifest)
+        .mockResolvedValueOnce(validPlist)
+        .mockResolvedValueOnce(contractJson);
+
+      mockRepository.findOne.mockResolvedValue(null);
+      mockRepository.find.mockResolvedValue([]);
+
+      const result = await service.syncCapabilitiesFromGitLab();
+      const keys = result.capabilities.map((c: any) => c.key);
+
+      expect(keys).toEqual([
+        'get_location',
+        'scan_qr_code',
+        'take_photo',
+        'photo_library',
+        'biometric_auth',
+        'nfc',
+        'secure_storage',
+      ]);
+      expect(keys).not.toContain('webview_runtime');
+    });
+
     it('should reconcile and deactivate capabilities missing in GitLab source', async () => {
       mockGitLabProvider.getFileContent
         .mockResolvedValueOnce(validPubspec)
