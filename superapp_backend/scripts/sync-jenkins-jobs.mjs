@@ -263,6 +263,53 @@ function buildJobParametersXml(jobName, branch = defaultBranch) {
         </hudson.model.StringParameterDefinition>`;
   }
 
+  if (jobName === 'publish-sdks-to-nexus') {
+    const nexusUrl = (process.env.NEXUS_PUBLIC_URL || process.env.NEXUS_URL || 'https://app.fintechcenterfsa.com/nexus').trim();
+    const nexusUser = (process.env.NEXUS_ADMIN_USER || process.env.NEXUS_USER || 'admin').trim();
+    const nexusPassword = (process.env.NEXUS_ADMIN_PASSWORD || process.env.NEXUS_PASSWORD || '').trim();
+    const mobileRepoUrl = (process.env.MOBILE_REPO_URL || 'https://git.fintechcenterfsa.com/frontend/super-app.git').trim();
+    return `${scmTokenParam}
+        <hudson.model.StringParameterDefinition>
+          <name>NEXUS_URL</name>
+          <description>Sonatype Nexus base URL</description>
+          <defaultValue>${escapeXmlScript(nexusUrl)}</defaultValue>
+          <trim>true</trim>
+        </hudson.model.StringParameterDefinition>
+        <hudson.model.StringParameterDefinition>
+          <name>NEXUS_USER</name>
+          <description>Nexus user with publish permissions</description>
+          <defaultValue>${escapeXmlScript(nexusUser)}</defaultValue>
+          <trim>true</trim>
+        </hudson.model.StringParameterDefinition>
+        <hudson.model.PasswordParameterDefinition>
+          <name>NEXUS_PASSWORD</name>
+          <description>Nexus password (from .env; concealed)</description>
+          <defaultValue>${escapeXmlScript(nexusPassword)}</defaultValue>
+        </hudson.model.PasswordParameterDefinition>
+        <hudson.model.StringParameterDefinition>
+          <name>MOBILE_REPO_URL</name>
+          <description>Super App source repository</description>
+          <defaultValue>${escapeXmlScript(mobileRepoUrl)}</defaultValue>
+          <trim>true</trim>
+        </hudson.model.StringParameterDefinition>
+        <hudson.model.StringParameterDefinition>
+          <name>MOBILE_BRANCH</name>
+          <description>Super App branch to publish SDKs from</description>
+          <defaultValue>${escapeXmlScript(branch)}</defaultValue>
+          <trim>true</trim>
+        </hudson.model.StringParameterDefinition>
+        <hudson.model.BooleanParameterDefinition>
+          <name>FORCE_REPUBLISH</name>
+          <defaultValue>false</defaultValue>
+          <description>Re-publish even if the version already exists in Nexus</description>
+        </hudson.model.BooleanParameterDefinition>
+        <hudson.model.BooleanParameterDefinition>
+          <name>DRY_RUN</name>
+          <defaultValue>false</defaultValue>
+          <description>Build and package SDKs without uploading to Nexus</description>
+        </hudson.model.BooleanParameterDefinition>`;
+  }
+
   if (jobName.includes('containers') || jobName.includes('harbor') || jobName.includes('backend-ci') || jobName.includes('manager-ci') || jobName.includes('client-ci')) {
     const serviceChoice = jobName.includes('containers') ? `
         <hudson.model.ChoiceParameterDefinition>
