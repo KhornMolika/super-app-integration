@@ -244,7 +244,8 @@ export class CapabilitiesService implements OnApplicationBootstrap {
     const superAppRepoUrl =
       this.configService.get<string>('MOBILE_GIT_REPO_URL') ||
       'https://git.fintechcenterfsa.com/frontend/super-app.git';
-    const targetBranch = 'main';
+    const targetBranch =
+      this.configService.get<string>('MOBILE_GIT_BRANCH') || 'development';
 
     this.logger.log(
       `Synchronizing SuperApp capabilities from GitLab (${superAppRepoUrl}) on branch '${targetBranch}'...`,
@@ -325,8 +326,9 @@ export class CapabilitiesService implements OnApplicationBootstrap {
       // Commit sha is optional
     }
 
+    const syncSource = `gitlab:${targetBranch}`;
     const contractCaps = contractRaw
-      ? this.buildCapabilitiesFromContract(contractRaw, deps, 'gitlab:main')
+      ? this.buildCapabilitiesFromContract(contractRaw, deps, syncSource)
       : null;
 
     const detectedCaps =
@@ -336,7 +338,7 @@ export class CapabilitiesService implements OnApplicationBootstrap {
             deps,
             manifestContent,
             infoPlistContent,
-            'gitlab:main',
+            syncSource,
           );
 
     const now = new Date().toISOString();
@@ -386,7 +388,7 @@ export class CapabilitiesService implements OnApplicationBootstrap {
           ...cap,
           commitSha,
           lastSyncedAt: now,
-          source: 'gitlab:main',
+          source: syncSource,
           status: 'Active',
         };
         const saved = await this.capabilityDefinitionRepository.save(existing);
@@ -481,7 +483,9 @@ export class CapabilitiesService implements OnApplicationBootstrap {
           perm.key,
         ) &&
         (!meta.commitSha ||
-          meta.source !== 'gitlab:main' ||
+          (meta.source !== 'gitlab:main' &&
+            meta.source !== 'gitlab:development' &&
+            !String(meta.source || '').startsWith('gitlab:')) ||
           meta.providerPackage === perm.key ||
           !meta.providerPackage?.includes(':'));
 
