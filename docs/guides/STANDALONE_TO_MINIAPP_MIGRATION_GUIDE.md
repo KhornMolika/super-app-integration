@@ -1,5 +1,6 @@
 # Standalone App to MiniApp Migration Guide
 
+> **Document Version:** `1.0`  
 > Step-by-step checklist for teams converting an **existing standalone app** (Flutter, Web, or Native) into an **FSA SuperApp MiniApp**.  
 > For general registration and SDK installation, see [MINIAPP_INTEGRATION_GUIDE.md](./MINIAPP_INTEGRATION_GUIDE.md).
 
@@ -24,7 +25,7 @@ export 'src/app.dart'; // file containing your root widget
 > **Note:** Backoffice auto-detects any public `StatelessWidget` / `StatefulWidget` exported from `lib/<package_name>.dart`. You can either add `typedef MiniAppEntry = YourWidget;` or select `YourWidget` in the **Entry Widget Class** field.
 
 ### Step 2: Keep `lib/main.dart` for Standalone Dev Only
-Leave `void main() => runApp(...)` in `lib/main.dart` so your team can still run and test the app standalone. Inside the SuperApp, `main()` is **never executed**.
+Leave `void main() => runApp(...)` in `lib/main.dart` so your team can still run and test the app standalone (you can wrap your entry widget in `FSAMiniAppSandboxRunner` to simulate SuperApp auth and capabilities locally). Inside the SuperApp, `main()` is **never executed**.
 
 ### Step 3: Make the Root Widget Host-Safe
 - **Add `onExit` callback:** Accept `{VoidCallback? onExit}` on your entry widget and wire your top-level Back/Close action to `onExit?.call()` so users return cleanly to the SuperApp.
@@ -56,8 +57,8 @@ When bundled as `FLUTTER_PACKAGE`, `android/`, `ios/`, `web/`, and `test/` are i
 
 1. **Host on HTTPS:** Ensure your web app is served over HTTPS with a valid TLS certificate.
 2. **Integrate `@fsasuperapp/miniapp-web-sdk` (`^1.1.0`):** Use the SDK bridge for device capabilities and navigation.
-3. **Use SuperApp Token Exchange:** Exchange the launch token via `POST /api/mobile/auth/token-exchange` on your backend instead of prompting for a separate login.
-4. **Verify Mobile Viewport:** Test responsive layout, safe-area insets, and file download/upload flows inside mobile WebView.
+3. **Replace Standalone Login with SuperApp Auth (if applicable):** Call `await FSASuperApp.getAuthToken()` in `@fsasuperapp/miniapp-web-sdk` and verify the JWT on your backend against `https://app.fintechcenterfsa.com/api/auth/jwks` (`aud == <your appId>`) instead of prompting for a separate login.
+4. **Domain Verification & Mobile Viewport:** Verify your domain in Backoffice, and test responsive layout, safe-area insets, and file download/upload flows inside mobile WebView.
 
 ---
 
@@ -71,9 +72,19 @@ When bundled as `FLUTTER_PACKAGE`, `android/`, `ios/`, `web/`, and `test/` are i
 
 ## 4. Pre-Submission Checklist
 
+### General (All Tiers)
+- [ ] `appId`, `targetAudience` (`PUBLIC` / `ALL_FSA_STAFF` / `ORGANIZATION_ONLY`), support email, and **Terms of Service & Privacy Policy** URLs are configured in Backoffice.
+- [ ] All used capabilities (`take_photo`, `photo_library`, `get_location`, `scan_qr_code`, `biometric_auth`, `nfc`, `secure_storage`) are declared in Backoffice.
+- [ ] No hardcoded secrets, API keys, or private tokens in source code (checked by CI Gate 1).
+- [ ] If your MiniApp has a backend using SuperApp auth, it verifies the RS256 JWT via `https://app.fintechcenterfsa.com/api/auth/jwks` (`aud == <your appId>`, `iss`, `exp`).
+
+### Flutter Package (`FLUTTER_PACKAGE`)
 - [ ] `pubspec.yaml` `name` is valid snake_case (`^[a-z_][a-z0-9_]{0,63}$`).
 - [ ] `lib/<package_name>.dart` exists and exports the entry widget (not `main.dart`).
-- [ ] All `Image.asset` / `AssetImage` calls specify `package: '<package_name>'`.
-- [ ] No hardcoded secrets, API keys, or private tokens in source code (checked by CI Gate 1).
-- [ ] All used device permissions (`camera`, `location`, `biometric_auth`, etc.) are declared in Backoffice.
-- [ ] Terms of Service & Privacy Policy URLs are configured.
+- [ ] Entry widget accepts `{VoidCallback? onExit}` (or calls `navigation.close()`), avoids a second root `MaterialApp`, and initializes providers/DI inside the widget instead of `main()`.
+- [ ] All `Image.asset` / `AssetImage` calls specify `package: '<package_name>'`, and heavy static assets (PDFs/media) are offloaded to CDN/storage.
+
+### WebView / Native / Deep Link
+- [ ] **`WEBVIEW`:** Served over HTTPS, domain verified in Backoffice, and calls `FSASuperApp.ready()` / `FSASuperApp.close()`.
+- [ ] **`NATIVE_SDK`:** Android `object : FSAMiniAppNativeEntry` and iOS `NSObject` class `: FSAMiniAppNativeProtocol` invoke `onClose()` / `completion()` once on exit.
+- [ ] **`DEEP_LINK`:** Valid custom `urlScheme` (no `http`/`https`/`intent` collisions) and HTTPS `playStoreUrl` / `appStoreUrl` fallbacks configured.

@@ -39,7 +39,8 @@ Before diving into your specific integration method, review the shared services 
 ### 3.1 Authentication & User Identity
 - **Short-lived MiniApp JWT:** The SuperApp exchanges the user's session for a short-lived RS256 token (~10 minutes) scoped with `aud = <your appId>`.
 - **User Profile Claims:** Includes `sub` (user ID), `name`, `email`, and optional `phoneNumber`, `avatarUrl`, and `organizationName`.
-- **Backend Verification:** Your MiniApp backend should verify the JWT signature against `https://app.fintechcenterfsa.com/api/auth/jwks` and check `aud == <your appId>` before trusting it.
+- **Backend Verification (Mandatory for authenticated MiniApps):** If your MiniApp sends the SuperApp JWT to its own backend (across any tier), that backend **must** verify the RS256 signature against `https://app.fintechcenterfsa.com/api/auth/jwks`, and validate `aud == <your appId>`, `iss`, and `exp` before trusting any claim. *(Purely static/unauthenticated MiniApps with no backend do not need server-side JWT verification.)*
+  > **Warning:** Never base64-decode JWT claims without verifying the signature and `aud`. Skipping JWKS verification allows attackers to forge any user identity; skipping `aud` allows tokens from another MiniApp to be replayed against your backend; skipping `exp` allows expired tokens to be reused.
 
 ### 3.2 Navigation, Host UI & Home Widget
 - **Exit / Close:** Every MiniApp must return cleanly to the SuperApp shell (`onExit` / `navigation.close()` in Flutter, `FSASuperApp.close()` in WebView, `onClose()` / `completion()` in Native SDK, or `returnToSuperApp()` in Deep Link).
