@@ -1170,6 +1170,7 @@ async function main() {
   await syncJob('superapp-sandbox-build', resolveScript('Jenkinsfile.superapp-sandbox-build'), defaultBackendRepo, defaultBranch, 'ci/jenkins/Jenkinsfile.superapp-sandbox-build');
   await syncJob('superapp-test-build', resolveScript('Jenkinsfile.superapp-test-build'), defaultBackendRepo, defaultBranch, 'ci/jenkins/Jenkinsfile.superapp-test-build');
   await syncJob('superapp-release-build', resolveScript('Jenkinsfile.superapp-release-build'), defaultBackendRepo, defaultBranch, 'ci/jenkins/Jenkinsfile.superapp-release-build');
+  await syncJob('publish-sdks-to-nexus', resolveScript('Jenkinsfile.publish-sdks-to-nexus'), defaultBackendRepo, defaultBranch, 'ci/jenkins/Jenkinsfile.publish-sdks-to-nexus');
   
   // Container build pipelines retired from Jenkins due to Harbor network isolation.
   // Use scripts/publish-containers-to-harbor.ps1 for pre-flight testing and pushing to Harbor.
