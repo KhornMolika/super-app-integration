@@ -1,0 +1,117 @@
+{
+  "$comment": "The Mini App Contract: every device feature (capability) the Super App offers mini apps, with its inputs, outputs and error codes. Edit this file, then run `node packages/contract/generate.mjs` to update the Web and Flutter SDK types. The Super App tests check that this list matches the bridge handlers in lib/core/miniapp/bridge/handlers/.",
+  "version": "2.0.0",
+  "errorCodes": [
+    { "name": "unsupported", "code": "CAPABILITY_UNSUPPORTED", "description": "This Super App version has no handler for the capability." },
+    { "name": "notApproved", "code": "CAPABILITY_NOT_APPROVED", "description": "The mini app was not approved for the capability in the Backoffice." },
+    { "name": "permissionDenied", "code": "PERMISSION_DENIED", "description": "The user or the OS refused the device permission." },
+    { "name": "cancelled", "code": "CANCELLED", "description": "The user closed the scanner, prompt or picker without a result." },
+    { "name": "unavailable", "code": "CAPABILITY_UNAVAILABLE", "description": "The device cannot do it right now (no NFC chip, location services off...)." },
+    { "name": "invalidParams", "code": "INVALID_PARAMS", "description": "Bad or missing parameters." },
+    { "name": "error", "code": "CAPABILITY_ERROR", "description": "Anything else that went wrong." }
+  ],
+  "capabilities": [
+    {
+      "key": "get_location",
+      "method": "getLocation",
+      "description": "The device's current position.",
+      "params": [
+        { "name": "accuracy", "type": "enum", "values": ["high", "balanced", "low"], "optional": true, "description": "Default high." },
+        { "name": "timeoutMs", "type": "int", "optional": true, "description": "1000 to 60000. Default 15000." }
+      ],
+      "result": [
+        { "name": "latitude", "type": "number" },
+        { "name": "longitude", "type": "number" },
+        { "name": "accuracy", "type": "number", "description": "Meters." },
+        { "name": "altitude", "type": "number" },
+        { "name": "timestamp", "type": "string", "description": "ISO 8601, UTC." }
+      ],
+      "example": { "latitude": 11.5564, "longitude": 104.9282, "accuracy": 5, "altitude": 12, "timestamp": "2026-01-01T00:00:00.000Z" }
+    },
+    {
+      "key": "scan_qr_code",
+      "method": "scanQRCode",
+      "description": "Opens a full-screen scanner and returns the first code it reads.",
+      "params": [],
+      "result": [
+        { "name": "value", "type": "string", "description": "The text in the code." },
+        { "name": "format", "type": "string", "description": "qrCode, ean13, code128..." }
+      ],
+      "example": { "value": "00020101021229370016A000000727010701000010100060000015303840540510.005802KH5912MerchantDemo6010Phnom Penh6304E8A2", "format": "qrCode" }
+    },
+    {
+      "key": "take_photo",
+      "method": "takePhoto",
+      "description": "Opens the camera and returns the photo.",
+      "params": [
+        { "name": "maxWidth", "type": "number", "optional": true, "description": "100 to 4000 pixels. Default 1600." },
+        { "name": "quality", "type": "int", "optional": true, "description": "10 to 100. Default 80." }
+      ],
+      "result": "$photo",
+      "example": "$photo"
+    },
+    {
+      "key": "photo_library",
+      "method": "pickPhoto",
+      "description": "Lets the user choose an existing photo.",
+      "params": [
+        { "name": "maxWidth", "type": "number", "optional": true, "description": "100 to 4000 pixels. Default 1600." },
+        { "name": "quality", "type": "int", "optional": true, "description": "10 to 100. Default 80." }
+      ],
+      "result": "$photo",
+      "example": "$photo"
+    },
+    {
+      "key": "biometric_auth",
+      "method": "authenticateBiometric",
+      "description": "Asks the user to confirm with fingerprint, face or device PIN. A refusal is an error, never authenticated: false.",
+      "params": [
+        { "name": "reason", "type": "string", "optional": true, "description": "Shown to the user." },
+        { "name": "biometricOnly", "type": "bool", "optional": true, "description": "Do not allow the device PIN." }
+      ],
+      "result": [
+        { "name": "authenticated", "type": "bool" }
+      ],
+      "example": { "authenticated": true }
+    },
+    {
+      "key": "nfc",
+      "method": "readNfc",
+      "description": "Reads one NFC tag or contactless card.",
+      "params": [
+        { "name": "timeoutMs", "type": "int", "optional": true, "description": "3000 to 120000. Default 30000." },
+        { "name": "message", "type": "string", "optional": true, "description": "Shown on iOS while scanning." }
+      ],
+      "result": [
+        { "name": "tag", "type": "object", "description": "Raw tag data; byte arrays are hex strings." }
+      ],
+      "example": { "tag": { "nfca": { "identifier": "04a224b2c35e80" } } }
+    },
+    {
+      "key": "secure_storage",
+      "method": "secureStorage",
+      "description": "Encrypted key/value storage (Keychain / Keystore), separate for each mini app.",
+      "params": [
+        { "name": "action", "type": "enum", "values": ["get", "set", "delete"] },
+        { "name": "key", "type": "string", "description": "1 to 128 characters: letters, digits, _ . -" },
+        { "name": "value", "type": "string", "optional": true, "description": "For set. Up to 64 KB." }
+      ],
+      "result": [
+        { "name": "value", "type": "string", "optional": true, "description": "For get: the value, or null when not set." },
+        { "name": "ok", "type": "bool", "optional": true, "description": "For set and delete." }
+      ],
+      "example": { "ok": true }
+    }
+  ],
+  "shared": {
+    "$photo": {
+      "result": [
+        { "name": "name", "type": "string" },
+        { "name": "mimeType", "type": "string" },
+        { "name": "size", "type": "int", "description": "Bytes." },
+        { "name": "base64", "type": "string", "description": "The image, base64 encoded. At most 5 MB before encoding." }
+      ],
+      "example": { "name": "photo.jpg", "mimeType": "image/jpeg", "size": 68, "base64": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2Q==" }
+    }
+  }
+}

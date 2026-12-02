@@ -1,0 +1,39 @@
+{
+  "name": "@fsasuperapp/miniapp-web-sdk",
+  "version": "1.1.0",
+  "description": "Official JavaScript and TypeScript Host Bridge SDK for FSA SuperApp WebView MiniApps",
+  "main": "dist/index.js",
+  "module": "dist/index.mjs",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.mjs",
+      "require": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc",
+    "prepublishOnly": "npm run build"
+  },
+  "keywords": [
+    "superapp",
+    "fsa",
+    "miniapp",
+    "sdk",
+    "bridge",
+    "js-bridge",
+    "khqr",
+    "bakong",
+    "webview"
+  ],
+  "author": "FinTech Center FSA",
+  "license": "MIT",
+  "devDependencies": {
+    "typescript": "^5.3.3"
+  }
+}

@@ -1,0 +1,46 @@
+server {
+    listen 8080;
+    server_name _;
+
+    # Redirects stay relative: nginx only sees plain http on port 8080, several
+    # proxy hops behind the public https front.
+    absolute_redirect off;
+
+    # For Kubernetes probes: this pod is healthy whenever nginx runs, whether or
+    # not a web build has been published yet.
+    location = /healthz {
+        access_log off;
+        default_type text/plain;
+        return 200 "ok\n";
+    }
+
+    location = /preview {
+        return 301 /preview/;
+    }
+
+    # The newest web Super App build, from the backend. The header tells it the
+    # page lives at /preview/ (it writes that into <base href>); in-app routes
+    # fall back to index.html there.
+    location /preview/ {
+        proxy_pass ${SUPERAPP_WEB_UPSTREAM}/superapp-web/;
+        proxy_set_header X-SuperApp-Web-Base /preview/;
+        proxy_http_version 1.1;
+        # The first request after a new build waits while the backend loads it from Nexus
+        proxy_read_timeout 180s;
+        # No build published yet, or the backend is restarting: a short page
+        # (200, so a readiness probe on /preview/ does not keep the pod out)
+        proxy_intercept_errors on;
+        error_page 502 503 504 = @not_ready;
+    }
+
+    location @not_ready {
+        default_type text/html;
+        add_header Cache-Control "no-store" always;
+        add_header Refresh "30" always;
+        return 200 '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Super App</title></head><body style="margin:0;background:#080C14;color:#E2E8F0;font-family:system-ui,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center;text-align:center"><div><h1 style="font-size:20px">Super App web build is not available yet</h1><p style="color:#94A3B8">It appears after the next successful test build. This page reloads every 30 seconds.</p></div></body></html>';
+    }
+
+    location = / {
+        return 404;
+    }
+}

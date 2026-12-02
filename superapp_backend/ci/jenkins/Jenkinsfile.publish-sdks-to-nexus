@@ -1,0 +1,258 @@
+// Publishes all 4 FSA SuperApp MiniApp SDKs from the Super App repository to Sonatype Nexus:
+//   1. fsa_superapp_miniapp_flutter_sdk -> pub-hosted
+//   2. @fsasuperapp/miniapp-web-sdk     -> npm-hosted
+//   3. @fsasuperapp/miniapp-deeplink-sdk -> npm-hosted
+//   4. com.fsasuperapp:miniapp-native-sdk (Android AAR) -> maven-sdk-hosted
+//   5. FSASuperAppMiniAppNativeSDK.podspec (iOS)        -> cocoapods-specs
+//
+// Idempotent: skips any SDK version already present in Nexus unless FORCE_REPUBLISH=true.
+// Secrets (NEXUS_PASSWORD) are read by the shell from the environment, never interpolated.
+
+def p(String name) {
+    def defaults = [
+        MOBILE_REPO_URL: 'https://git.fintechcenterfsa.com/frontend/super-app.git',
+        MOBILE_BRANCH: 'development',
+        GIT_CREDENTIALS_ID: 'git-action',
+        NEXUS_URL: 'https://app.fintechcenterfsa.com/nexus',
+        NEXUS_USER: 'admin',
+    ]
+    def v = params[name]
+    return (v == null || v == '') ? defaults[name] : v
+}
+
+pipeline {
+    agent any
+
+    options {
+        disableConcurrentBuilds()
+        timeout(time: 30, unit: 'MINUTES')
+    }
+
+    parameters {
+        string(name: 'NEXUS_URL', defaultValue: 'https://app.fintechcenterfsa.com/nexus', description: 'Sonatype Nexus base URL')
+        string(name: 'NEXUS_USER', defaultValue: 'admin', description: 'Nexus user with publish permissions')
+        password(name: 'NEXUS_PASSWORD', defaultValue: '', description: 'Nexus password (required unless DRY_RUN=true)')
+        string(name: 'MOBILE_REPO_URL', defaultValue: 'https://git.fintechcenterfsa.com/frontend/super-app.git', description: 'Super App source repository')
+        string(name: 'MOBILE_BRANCH', defaultValue: 'development', description: 'Super App branch to publish from')
+        string(name: 'GIT_CREDENTIALS_ID', defaultValue: 'git-action', description: 'Jenkins credential for MOBILE_REPO_URL')
+        booleanParam(name: 'FORCE_REPUBLISH', defaultValue: false, description: 'Re-publish even if the version already exists in Nexus')
+        booleanParam(name: 'DRY_RUN', defaultValue: false, description: 'Build and package SDKs without uploading to Nexus')
+    }
+
+    environment {
+        MOBILE_DIR = 'mobile'
+    }
+
+    stages {
+        stage('1. Checkout SuperApp Source') {
+            steps {
+                script {
+                    if (!(p('MOBILE_REPO_URL') ==~ /https:\/\/[A-Za-z0-9._:\/-]+\.git/)) {
+                        error("Invalid MOBILE_REPO_URL")
+                    }
+                    if (!(p('NEXUS_URL') ==~ /https?:\/\/[A-Za-z0-9._:\/-]+/)) {
+                        error("Invalid NEXUS_URL")
+                    }
+                    if (!params.DRY_RUN && !params.NEXUS_PASSWORD?.trim()) {
+                        error("NEXUS_PASSWORD is required when DRY_RUN is false")
+                    }
+                    dir(env.MOBILE_DIR) {
+                        checkout([$class: 'GitSCM',
+                            branches: [[name: "*/${p('MOBILE_BRANCH')}"]],
+                            userRemoteConfigs: [[
+                                url: p('MOBILE_REPO_URL'),
+                                credentialsId: p('GIT_CREDENTIALS_ID')
+                            ]]
+                        ])
+                    }
+                }
+            }
+        }
+
+        stage('2. Publish Flutter SDK (pub-hosted)') {
+            steps {
+                withEnv([
+                    "NEXUS_BASE_URL=${p('NEXUS_URL').replaceAll('/+$', '')}",
+                    "NEXUS_USER=${p('NEXUS_USER')}",
+                    "FORCE_REPUBLISH=${params.FORCE_REPUBLISH}",
+                    "DRY_RUN=${params.DRY_RUN}",
+                ]) {
+                    sh '''
+                        set -eu
+                        PKG_DIR="$MOBILE_DIR/packages/fsa-superapp-miniapp-flutter-sdk"
+                        PKG_NAME="fsa_superapp_miniapp_flutter_sdk"
+                        VERSION=$(grep -E '^version:' "$PKG_DIR/pubspec.yaml" | head -n1 | awk '{print $2}' | tr -d '\r')
+                        echo "Flutter SDK: $PKG_NAME @ $VERSION"
+
+                        if [ "$FORCE_REPUBLISH" != "true" ] && [ "$DRY_RUN" != "true" ]; then
+                            if curl -fsSL -H "Accept: application/vnd.pub.v2+json" \
+                                "$NEXUS_BASE_URL/repository/pub-hosted/api/packages/$PKG_NAME" 2>/dev/null \
+                                | grep -q "\"version\":\"$VERSION\""; then
+                                echo "Skipping $PKG_NAME@$VERSION: already published in pub-hosted"
+                                exit 0
+                            fi
+                        fi
+
+                        TMP_DIR=$(mktemp -d)
+                        ARCHIVE="$TMP_DIR/$PKG_NAME-$VERSION.tar.gz"
+                        mkdir -p "$TMP_DIR/pkg"
+                        cp -R "$PKG_DIR/lib" "$TMP_DIR/pkg/"
+                        cp "$PKG_DIR/pubspec.yaml" "$TMP_DIR/pkg/"
+                        [ -f "$PKG_DIR/README.md" ] && cp "$PKG_DIR/README.md" "$TMP_DIR/pkg/"
+                        [ -f "$PKG_DIR/LICENSE" ] && cp "$PKG_DIR/LICENSE" "$TMP_DIR/pkg/"
+                        tar -czf "$ARCHIVE" -C "$TMP_DIR/pkg" .
+
+                        if [ "$DRY_RUN" = "true" ]; then
+                            echo "[DRY_RUN] Built $ARCHIVE"
+                            rm -rf "$TMP_DIR"
+                            exit 0
+                        fi
+
+                        AUTH=$(printf '%s:%s' "$NEXUS_USER" "$NEXUS_PASSWORD" | base64 | tr -d '\n')
+                        UPLOAD_URL="$NEXUS_BASE_URL/repository/pub-hosted/api/packages/versions/newUpload"
+                        STATUS=$(curl -sS -o /tmp/pub-upload.out -w "%{http_code}" \
+                            -X POST -H "Authorization: Basic $AUTH" \
+                            -F "file=@$ARCHIVE" "$UPLOAD_URL")
+                        echo "pub-hosted upload HTTP $STATUS"
+                        cat /tmp/pub-upload.out || true
+                        rm -rf "$TMP_DIR" /tmp/pub-upload.out
+                        [ "$STATUS" -ge 200 ] && [ "$STATUS" -lt 400 ]
+                    '''
+                }
+            }
+        }
+
+        stage('3. Publish Web & DeepLink SDKs (npm-hosted)') {
+            steps {
+                withEnv([
+                    "NEXUS_BASE_URL=${p('NEXUS_URL').replaceAll('/+$', '')}",
+                    "NEXUS_USER=${p('NEXUS_USER')}",
+                    "FORCE_REPUBLISH=${params.FORCE_REPUBLISH}",
+                    "DRY_RUN=${params.DRY_RUN}",
+                ]) {
+                    sh '''
+                        set -eu
+                        REGISTRY="${NEXUS_BASE_URL}/repository/npm-hosted/"
+                        AUTH_B64=$(printf '%s:%s' "$NEXUS_USER" "$NEXUS_PASSWORD" | base64 | tr -d '\n')
+                        NPMRC_FILE=$(mktemp)
+                        trap 'rm -f "$NPMRC_FILE"' EXIT
+
+                        HOST_PATH=$(echo "$REGISTRY" | sed -E 's#^https?://##')
+                        cat > "$NPMRC_FILE" <<EOF
+registry=$REGISTRY
+//${HOST_PATH}:_auth=$AUTH_B64
+always-auth=true
+EOF
+
+                        for DIR_NAME in fsa-superapp-miniapp-web-sdk fsa-superapp-miniapp-deeplink-sdk; do
+                            PKG_DIR="$MOBILE_DIR/packages/$DIR_NAME"
+                            PKG_NAME=$(node -e "console.log(require('./$PKG_DIR/package.json').name)")
+                            VERSION=$(node -e "console.log(require('./$PKG_DIR/package.json').version)")
+                            echo "NPM SDK: $PKG_NAME @ $VERSION"
+
+                            if [ "$FORCE_REPUBLISH" != "true" ] && [ "$DRY_RUN" != "true" ]; then
+                                if npm view "$PKG_NAME@$VERSION" version --userconfig "$NPMRC_FILE" >/dev/null 2>&1; then
+                                    echo "Skipping $PKG_NAME@$VERSION: already published in npm-hosted"
+                                    continue
+                                fi
+                            fi
+
+                            (
+                                cd "$PKG_DIR"
+                                npm ci
+                                npm run build
+                                if [ "$DRY_RUN" = "true" ]; then
+                                    echo "[DRY_RUN] Built $PKG_NAME@$VERSION"
+                                else
+                                    npm publish --registry "$REGISTRY" --userconfig "$NPMRC_FILE"
+                                fi
+                            )
+                        done
+                    '''
+                }
+            }
+        }
+
+        stage('4. Publish Native SDK — Android (maven-sdk-hosted)') {
+            steps {
+                withEnv([
+                    "NEXUS_BASE_URL=${p('NEXUS_URL').replaceAll('/+$', '')}",
+                    "NEXUS_USER=${p('NEXUS_USER')}",
+                    "FORCE_REPUBLISH=${params.FORCE_REPUBLISH}",
+                    "DRY_RUN=${params.DRY_RUN}",
+                ]) {
+                    sh '''
+                        set -eu
+                        ANDROID_DIR="$MOBILE_DIR/packages/fsa-superapp-miniapp-native-sdk/android"
+                        VERSION=$(grep -E '^version\s*=' "$ANDROID_DIR/build.gradle.kts" | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+                        echo "Android Native SDK: com.fsasuperapp:miniapp-native-sdk @ $VERSION"
+
+                        AAR_URL="$NEXUS_BASE_URL/repository/maven-sdk-hosted/com/fsasuperapp/miniapp-native-sdk/$VERSION/miniapp-native-sdk-$VERSION.aar"
+                        if [ "$FORCE_REPUBLISH" != "true" ] && [ "$DRY_RUN" != "true" ]; then
+                            if curl -fsI "$AAR_URL" >/dev/null 2>&1; then
+                                echo "Skipping com.fsasuperapp:miniapp-native-sdk@$VERSION: already published in maven-sdk-hosted"
+                                exit 0
+                            fi
+                        fi
+
+                        cd "$ANDROID_DIR"
+                        chmod +x ./gradlew
+                        if [ "$DRY_RUN" = "true" ]; then
+                            ./gradlew assembleRelease --no-daemon
+                        else
+                            ./gradlew assembleRelease publish \
+                                -PnexusUrl="$NEXUS_BASE_URL/repository/maven-sdk-hosted" \
+                                -PnexusUser="$NEXUS_USER" \
+                                -PnexusPassword="$NEXUS_PASSWORD" \
+                                --no-daemon
+                        fi
+                    '''
+                }
+            }
+        }
+
+        stage('5. Publish Native SDK — iOS (cocoapods-specs)') {
+            steps {
+                withEnv([
+                    "NEXUS_BASE_URL=${p('NEXUS_URL').replaceAll('/+$', '')}",
+                    "NEXUS_USER=${p('NEXUS_USER')}",
+                    "FORCE_REPUBLISH=${params.FORCE_REPUBLISH}",
+                    "DRY_RUN=${params.DRY_RUN}",
+                ]) {
+                    sh '''
+                        set -eu
+                        PODSPEC="$MOBILE_DIR/packages/fsa-superapp-miniapp-native-sdk/ios/FSASuperAppMiniAppNativeSDK.podspec"
+                        VERSION=$(grep -E 's\.version\s*=' "$PODSPEC" | head -n1 | sed -E "s/.*['\"]([^'\"]+)['\"].*/\1/")
+                        TARGET_URL="$NEXUS_BASE_URL/repository/cocoapods-specs/Specs/FSASuperAppMiniAppNativeSDK/$VERSION/FSASuperAppMiniAppNativeSDK.podspec"
+                        echo "iOS Native SDK Podspec: FSASuperAppMiniAppNativeSDK @ $VERSION"
+
+                        if [ "$FORCE_REPUBLISH" != "true" ] && [ "$DRY_RUN" != "true" ]; then
+                            if curl -fsI "$TARGET_URL" >/dev/null 2>&1; then
+                                echo "Skipping FSASuperAppMiniAppNativeSDK@$VERSION: already published in cocoapods-specs"
+                                exit 0
+                            fi
+                        fi
+
+                        if [ "$DRY_RUN" = "true" ]; then
+                            echo "[DRY_RUN] Verified $PODSPEC ($VERSION)"
+                            exit 0
+                        fi
+
+                        printf 'user = "%s:%s"\n' "$NEXUS_USER" "$NEXUS_PASSWORD" \
+                            | curl -fsSL -K - --upload-file "$PODSPEC" "$TARGET_URL"
+                        echo "Published $TARGET_URL"
+                    '''
+                }
+            }
+        }
+    }
+
+    post {
+        success {
+            echo "All 4 FSA SuperApp MiniApp SDKs processed cleanly."
+        }
+        failure {
+            echo "SDK publication pipeline failed. Check stage logs above."
+        }
+    }
+}

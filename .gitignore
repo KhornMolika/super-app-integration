@@ -37,8 +37,11 @@ push-all.sh
 push-all.ps1
 start.sh
 
-# Standalone Mobile Super App clone
-/super-app/
+# Gradle caches
+**/.gradle/
+
+# Standalone Mobile Super App clone (now tracked in monorepo)
+#/super-app/
 /scratch/
 *.patch
 *.apk

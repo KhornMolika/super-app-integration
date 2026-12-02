@@ -1,0 +1,12 @@
+.git
+.dart_tool
+# Only the web build goes into the image; the rest of build/ (Android, etc.) is large
+build
+!build/web
+.flutter-plugins
+.flutter-plugins-dependencies
+android
+ios
+windows
+linux
+macos
