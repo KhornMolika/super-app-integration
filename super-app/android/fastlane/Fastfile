@@ -1,0 +1,125 @@
+default_platform(:android)
+
+# API_BASE_URL is compiled into the app (--dart-define). Resolution: lane option
+# `api_base_url:` first, then ENV["API_BASE_URL"]. Release builds REQUIRE https://
+# (the app refuses http in release). Debug builds may use http or nothing (the app
+# then falls back to its emulator default). The value is validated to a strict URL
+# charset and always passed to flutter as a single argv element (no shell parsing).
+resolve_api_base_url = lambda do |options, release|
+  value = (options[:api_base_url] || ENV["API_BASE_URL"]).to_s.strip
+  if value.empty?
+    UI.user_error!("API_BASE_URL is required for release builds (pass api_base_url:https://... or set ENV API_BASE_URL)") if release
+    next nil
+  end
+  unless value.match?(%r{\Ahttps?://[A-Za-z0-9._~%:@/+-]+\z})
+    UI.user_error!("API_BASE_URL is not a plain http(s) URL")
+  end
+  UI.user_error!("API_BASE_URL must start with https:// for release builds") if release && !value.start_with?("https://")
+  value
+end
+
+# Runs `flutter <args>` from the Flutter project root without a shell.
+run_flutter = lambda do |args|
+  Dir.chdir(File.expand_path("../..", __dir__)) { sh("flutter", *args) }
+end
+
+platform :android do
+  # Shared by build_test_release / build_production: build an APK for `mode`
+  # (debug|release), verify it exists and upload it to Nexus at
+  # <nexus_url>/repository/<repo>/<app_name>/<version>/<apk_name>.
+  # Nexus credentials come from NEXUS_USER / NEXUS_PASSWORD.
+  private_lane :build_and_publish_apk do |options|
+    mode = options[:mode]
+    repo = options[:repo]
+    apk_name = options[:apk_name]
+    app_name = options[:app_name] || "superapp"
+    version = options[:version] || "v1.0.0"
+    nexus_url = options[:nexus_url] || ENV["NEXUS_URL"] || "http://localhost:8081"
+
+    UI.message("==================================================")
+    UI.message("FASTLANE SUPER APP ANDROID BUILD PIPELINE (#{mode})")
+    UI.message(" App Name       : #{app_name}")
+    UI.message(" Target Version : #{version}")
+    UI.message(" Nexus Registry : #{nexus_url}/repository/#{repo}/#{app_name}/#{version}/")
+    UI.message("==================================================")
+
+    # 1. Build Flutter APK
+    api_base_url = resolve_api_base_url.call(options, mode == "release")
+    UI.message(" API base URL   : #{api_base_url || '(app default)'}")
+    build_args = ["build", "apk", "--#{mode}", "--target-platform", "android-arm,android-arm64,android-x64"]
+    build_args << "--dart-define=API_BASE_URL=#{api_base_url}" if api_base_url
+    run_flutter.call(build_args)
+
+    # 2. Verify APK artifact
+    apk_path = File.expand_path("../../build/app/outputs/flutter-apk/#{apk_name}", __dir__)
+    UI.user_error!("APK artifact was not generated at #{apk_path}") unless File.exist?(apk_path)
+    UI.success("Built APK successfully: #{apk_path}")
+
+    # 3. Publish to Sonatype Nexus, categorised by app name and version
+    UI.message("Publishing APK to Sonatype Nexus under #{app_name}/#{version}/...")
+    nexus_user = ENV['NEXUS_USER'] || 'admin'
+    nexus_pass = ENV['NEXUS_PASSWORD'] || ''
+    # Argv-array form: no shell interpretation of the password, and log: false keeps the
+    # command line (which contains the secret) out of the Fastlane/Jenkins log.
+    curl_args = ["curl", "-sSf"]
+    curl_args += ["-u", "#{nexus_user}:#{nexus_pass}"] unless nexus_pass.empty?
+    curl_args += ["--upload-file", apk_path, "#{nexus_url}/repository/#{repo}/#{app_name}/#{version}/#{apk_name}"]
+    sh(*curl_args, log: false) # -f: a failed upload raises and fails the lane
+
+    UI.success("Fastlane pipeline completed successfully for #{app_name} (#{version})!")
+  end
+
+  desc "Build Android Test (debug) APK for Super App Release Assembly and Publish to Nexus apk-test-builds"
+  lane :build_test_release do |options|
+    build_and_publish_apk(options.merge(mode: "debug", repo: "apk-test-builds", apk_name: "app-debug.apk"))
+  end
+
+  desc "Build Production (release) APK and Publish to Nexus apk-releases"
+  lane :build_production do |options|
+    # Fail the Gradle build (instead of silently debug-signing) when no release keystore is
+    # configured; see the signing notes at the top of android/app/build.gradle.kts.
+    ENV["REQUIRE_RELEASE_SIGNING"] = "true"
+    build_and_publish_apk(options.merge(mode: "release", repo: "apk-releases", apk_name: "app-release.apk"))
+  end
+
+  desc "Distribute an APK to Firebase App Distribution (internal-testers). Pass apk_path:<file> to distribute that exact file (no build); without it a release APK is built first."
+  lane :distribute_firebase do |options|
+    # Absolute paths anchored on __dir__ (the Fastfile's own directory) avoid relative-path
+    # ambiguity: plain Ruby `File.exist?` and the firebase_app_distribution plugin can each
+    # resolve a relative path against a different working directory.
+    flutter_root = File.expand_path("../..", __dir__)
+    given = options[:apk_path].to_s.strip
+
+    if given.empty?
+      apk_path = File.join(flutter_root, "build/app/outputs/flutter-apk/app-release.apk")
+      api_base_url = resolve_api_base_url.call(options, true)
+      run_flutter.call(["pub", "get"])
+      run_flutter.call(["build", "apk", "--release", "--target-platform", "android-arm,android-arm64,android-x64",
+                        "--dart-define=API_BASE_URL=#{api_base_url}"])
+    else
+      # Distribute exactly the binary the pipeline already built/published; do not rebuild.
+      apk_path = File.expand_path(given, flutter_root)
+      UI.message("Using pre-built APK (skipping build): #{apk_path}")
+    end
+
+    UI.user_error!("APK not found at #{apk_path}") unless File.exist?(apk_path)
+    UI.success("Distributing #{apk_path} (#{(File.size(apk_path) / 1024.0 / 1024.0).round(1)} MB)")
+
+    # GitLab CI variables first; the old GitHub-style names are still tolerated.
+    env_first = lambda { |*keys| keys.map { |k| ENV[k].to_s }.find { |v| !v.empty? } }
+    mr_iid = env_first.call("CODEGEN_MR_IID", "CODEGEN_PR_NUMBER")
+    ref_label = env_first.call("CI_MERGE_REQUEST_TARGET_BRANCH_NAME", "CI_COMMIT_REF_NAME", "GITHUB_BASE_REF", "GITHUB_REF_NAME") || 'local'
+    commit_sha = env_first.call("CI_COMMIT_SHA", "GITHUB_SHA") || 'dev'
+    release_notes = "CI: #{ref_label} @ #{commit_sha[0, 7]}"
+    release_notes += " — Native SDK codegen MR !#{mr_iid}" unless mr_iid.nil?
+
+    firebase_app_distribution(
+      app: ENV.fetch("FIREBASE_APP_ID"),
+      service_credentials_file: ENV["GOOGLE_APPLICATION_CREDENTIALS"],
+      android_artifact_type: "APK",
+      android_artifact_path: apk_path,
+      groups: "internal-testers",
+      release_notes: release_notes
+    )
+  end
+end

@@ -1,0 +1,628 @@
+// Super App Android build pipeline (Fastlane) with release-assembly callbacks.
+//
+// Callback authentication (optional shared secret)
+// ------------------------------------------------
+// CALLBACK_URL: either the backend base URL or a full endpoint such as
+// <base>/api/release-assembly/build-callback (what the backend's Jenkins trigger
+// passes). The pipeline normalises it to <base> (stripping a trailing
+// /api/release-assembly/(build-callback|stage), /build-callback, /stage and
+// slashes) and then appends /api/release-assembly/{stage,build-callback}.
+// Non-2xx callback responses are logged as WARNINGs (never fail the build).
+//
+// The backend guards POST <base>/api/release-assembly/stage and
+// /build-callback with an OPTIONAL shared secret (env RELEASE_CALLBACK_TOKEN on
+// the backend; when unset the backend accepts unauthenticated callbacks).
+// To enable it, create a Jenkins "Secret text" credential with the id
+// `release-callback-token` whose value equals the backend's RELEASE_CALLBACK_TOKEN.
+// When that credential exists every callback carries the header
+//   x-callback-token: <secret>
+// When it does not exist the pipeline still runs and sends callbacks without
+// the header (works against a backend that has no token configured).
+//
+// Release signing (BUILD_TYPE=release)
+// ------------------------------------
+// The build_production lane sets REQUIRE_RELEASE_SIGNING=true, so a release build FAILS unless the
+// agent environment provides ANDROID_KEYSTORE_PATH, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and
+// ANDROID_KEY_PASSWORD (or android/key.properties exists). Debug builds are unaffected.
+//
+// Nexus credentials (optional)
+// ----------------------------
+// To authenticate uploads to Nexus, create a Jenkins "Username with password"
+// credential with the id `nexus-credentials`. When present it is bound to
+// NEXUS_USER / NEXUS_PASSWORD around the compile and publish stages (Fastlane's
+// upload and the Nexus check read those variables). When absent the pipeline
+// still runs, using whatever NEXUS_USER / NEXUS_PASSWORD the agent environment
+// provides (or anonymous access).
+//
+// Injection safety: no build parameter is ever interpolated into a shell or
+// JavaScript source string. Parameters reach `sh` only as environment
+// variables, and callback JSON is built with JSON.stringify from env vars.
+
+import groovy.transform.Field
+
+// Cache of optional-credential probes: credential id -> present (true) / absent (false).
+@Field Map credentialPresent = [:]
+
+// True when a Jenkins credential with this id exists. `bindingFactory` returns the binding
+// matching the credential's TYPE (a mismatched type would look like "not found"), e.g.
+//   { string(credentialsId: 'x', variable: 'T') }
+//   { usernamePassword(credentialsId: 'x', usernameVariable: 'U', passwordVariable: 'P') }
+// Only a "credential not found" error counts as absence; aborts/interrupts and any other
+// error propagate. The probe body is empty, so no secret is ever printed.
+def hasCredential(String id, Closure bindingFactory) {
+    if (!credentialPresent.containsKey(id)) {
+        try {
+            withCredentials([bindingFactory()]) {
+                credentialPresent[id] = true
+            }
+        } catch (Exception e) {
+            def msg = String.valueOf(e.getMessage())
+            def notFound = msg.contains('Could not find credentials') ||
+                    (msg.toLowerCase().contains('credentials') && msg.toLowerCase().contains('not found'))
+            if (notFound) {
+                credentialPresent[id] = false
+                echo "Optional credential '${id}' not found; continuing without it."
+            } else {
+                throw e
+            }
+        }
+    }
+    return credentialPresent[id]
+}
+
+def nexusBinding() {
+    return usernamePassword(credentialsId: 'nexus-credentials', usernameVariable: 'NEXUS_USER', passwordVariable: 'NEXUS_PASSWORD')
+}
+
+def callbackTokenBinding() {
+    return string(credentialsId: 'release-callback-token', variable: 'CALLBACK_TOKEN')
+}
+
+// Binds Nexus username/password when credential 'nexus-credentials' exists.
+def withOptionalNexusCredentials(Closure body) {
+    if (hasCredential('nexus-credentials') { nexusBinding() }) {
+        withCredentials([nexusBinding()]) { body() }
+    } else {
+        body()
+    }
+}
+
+// Binds CALLBACK_TOKEN when credential 'release-callback-token' exists.
+def withOptionalCallbackToken(Closure body) {
+    if (hasCredential('release-callback-token') { callbackTokenBinding() }) {
+        withCredentials([callbackTokenBinding()]) { body() }
+    } else {
+        body()
+    }
+}
+
+// POSTs a JSON body (fields passed via env, serialized by node) to CALLBACK_URL + path.
+// Never fails the build: callback problems are logged and ignored.
+def postCallback(String path, Map fields) {
+    if (!validCallbackUrl(params.CALLBACK_URL)) {
+        echo "WARNING: CALLBACK_URL is not a valid http(s) URL; callback ${path} skipped"
+        return
+    }
+    def envList = ["CB_PATH=${path}"]
+    fields.each { k, v -> envList << "CB_${k}=${v == null ? '' : v}" }
+    def send = {
+        withEnv(envList) {
+            sh(label: "callback ${path}", script: '''
+                if ! command -v node >/dev/null 2>&1; then
+                    echo "WARNING: node not found on this agent; release-assembly callback skipped" >&2
+                    exit 0
+                fi
+                node -e '
+                    if (typeof fetch !== "function") { console.error("WARNING: node has no global fetch (need Node 18+); callback skipped"); process.exit(0); }
+                    const e = process.env;
+                    const fields = (e.CB_FIELDS || "").split(",").filter(Boolean);
+                    const body = {};
+                    for (const f of fields) body[f] = e["CB_" + f] || "";
+                    const headers = { "Content-Type": "application/json" };
+                    if (e.CALLBACK_TOKEN) headers["x-callback-token"] = e.CALLBACK_TOKEN;
+                    // CALLBACK_URL may be a bare base URL or a full endpoint (the backend passes
+                    // <base>/api/release-assembly/build-callback). Derive the base, then append the path.
+                    const base = e.CALLBACK_URL.replace(/\\/+$/, "")
+                        .replace(/\\/api\\/release-assembly\\/(build-callback|stage)$/, "")
+                        .replace(/\\/(build-callback|stage)$/, "")
+                        .replace(/\\/+$/, "");
+                    const url = base + e.CB_PATH;
+                    fetch(url, {
+                        method: "POST", headers, body: JSON.stringify(body)
+                    }).then(async r => {
+                        if (!r.ok) {
+                            const text = (await r.text().catch(() => "")).slice(0, 300);
+                            console.error("WARNING: callback POST " + url + " returned HTTP " + r.status + " " + r.statusText + (text ? ": " + text : ""));
+                            if (r.status === 401) console.error("HINT: the backend enforces RELEASE_CALLBACK_TOKEN. Create the Jenkins Secret-text credential with id release-callback-token and the same value (backend scripts/setup-callback-token.sh); until then no build status reaches the backoffice.");
+                        }
+                    }).catch(err => console.error("WARNING: callback POST " + url + " failed: " + err.message));
+                ' || echo "WARNING: release-assembly callback failed" >&2
+            ''')
+        }
+    }
+    envList << "CB_FIELDS=${fields.keySet().join(',')}"
+    if (hasCredential('release-callback-token') { callbackTokenBinding() }) {
+        withCredentials([callbackTokenBinding()]) { send() }
+    } else {
+        send()
+    }
+}
+
+def validCallbackUrl(String url) { return url != null && (url ==~ /https?:\/\/[A-Za-z0-9._:@%~+=?&#\/-]+/) }
+
+def buildSetType() { return params.BUILD_TYPE == 'release' ? 'release' : 'debug' }
+
+def callbackBaseRoot() {
+    def raw = (params.CALLBACK_URL ?: '').trim().replaceAll('/+$', '')
+    if (!raw) return ''
+    return raw
+        .replaceAll('/api/release-assembly/(build-callback|stage)$', '')
+        .replaceAll('/release-assembly/(build-callback|stage)$', '')
+        .replaceAll('/(build-callback|stage)$', '')
+        .replaceAll('/+$', '')
+}
+
+def releaseAssemblyEndpoint(String endpointPath) {
+    def base = callbackBaseRoot()
+    if (!base) return ''
+    return "${base}/api/release-assembly/${endpointPath}?buildType=${buildSetType()}"
+}
+
+def gitConfigJs() {
+    return '''
+const fs = require('fs');
+const S = process.argv[2];
+const mode = process.argv[3] || 'debug';
+const NL = String.fromCharCode(10), TAB = String.fromCharCode(9);
+const data = JSON.parse(fs.readFileSync(S + '/git-credentials.json', 'utf8'));
+let ssh = '', git = '', n = 0;
+for (const c of data.credentials || []) {
+  const i = n++;
+  const repoUrl = c.repoUrl || c.repositoryUrl;
+  const repoPath = c.path || (repoUrl ? repoUrl.replace(new RegExp('^https?://[^/]+/'), '') : '');
+  if (!repoUrl || !repoPath) {
+    console.error('Invalid git credential entry (missing repoUrl/path): ' + (c.appId || i));
+    process.exit(1);
+  }
+  const rawHost = c.host || (repoUrl.match(new RegExp('^https?://([^/:]+)')) || [])[1] || 'github.com';
+  if (c.type === 'ssh' || c.privateKey) {
+    if (!c.privateKey) {
+      console.error('Invalid ssh git credential entry (missing privateKey): ' + (c.appId || i));
+      process.exit(1);
+    }
+    const keyBody = c.privateKey.endsWith(NL) ? c.privateKey : c.privateKey + NL;
+    fs.writeFileSync(S + '/app_key_' + i, keyBody, { mode: 0o600 });
+    let lines;
+    if (rawHost === 'github.com') {
+      lines = ['Host app-dep-' + i, '  HostName ssh.github.com', '  Port 443'];
+    } else if (rawHost === 'gitlab.com') {
+      lines = ['Host app-dep-' + i, '  HostName altssh.gitlab.com', '  Port 443'];
+    } else {
+      lines = ['Host app-dep-' + i, '  HostName ' + rawHost];
+    }
+    lines.push('  User git', '  IdentityFile ' + S + '/app_key_' + i,
+               '  IdentitiesOnly yes', '  StrictHostKeyChecking accept-new', '  UserKnownHostsFile ' + S + '/known_hosts', '');
+    ssh += lines.join(NL);
+    const sshRepoPath = repoPath.endsWith('.git') ? repoPath : repoPath + '.git';
+    git += '[url "app-dep-' + i + ':' + sshRepoPath + '"]' + NL + TAB + 'insteadOf = ' + repoUrl + NL;
+  } else if (c.type === 'token') {
+    if (!c.token) {
+      console.error('Invalid token git credential entry (missing token): ' + (c.appId || i));
+      process.exit(1);
+    }
+    git += '[url "https://oauth2:' + encodeURIComponent(c.token) + '@' + rawHost + '/' + repoPath + '"]' + NL + TAB + 'insteadOf = ' + repoUrl + NL;
+  } else {
+    console.error('Invalid git credential entry type (' + c.type + '): ' + (c.appId || i));
+    process.exit(1);
+  }
+  console.log('Private repository for ' + (c.appId || i) + ': ' + repoUrl + ' (' + c.type + ')');
+}
+fs.appendFileSync(S + '/ssh_config', ssh, { mode: 0o600 });
+fs.appendFileSync(S + '/gitconfig', git, { mode: 0o600 });
+const skipped = Array.isArray(data.skipped) ? data.skipped : [];
+for (const s of skipped) console.log('WARNING: ' + s.appId + ': ' + s.reason);
+if (mode === 'release' && skipped.length > 0) {
+  console.error('ERROR: build-git-credentials skipped ' + skipped.length + ' repository(ies) in release mode');
+  process.exit(1);
+}
+console.log('Private mini app repositories: ' + n);
+'''
+}
+
+def syncMiniApps() {
+    if (!validCallbackUrl(params.CALLBACK_URL)) {
+        error('Invalid or missing CALLBACK_URL; refusing to build with stale committed mini apps.')
+    }
+    def listUrl = releaseAssemblyEndpoint('build-miniapps')
+    def mode = buildSetType()
+    withOptionalCallbackToken {
+        withEnv([
+            "MINIAPPS_LIST_URL=${listUrl}",
+            "BUILD_SET_TYPE=${mode}",
+            "REQUIRE_NON_EMPTY_MINIAPPS=${params.REQUIRE_NON_EMPTY_MINIAPPS ? 'true' : 'false'}"
+        ]) {
+            sh '''
+                set -e +x
+                LIST="build-miniapps.json"
+                rm -f "$LIST"
+                code=$(curl -sS --max-time 30 -o "$LIST" -w '%{http_code}' \
+                    -H "x-callback-token: ${CALLBACK_TOKEN:-}" "$MINIAPPS_LIST_URL") || code=error
+                if [ "$code" != "200" ]; then
+                    echo "Could not read mini app list from $MINIAPPS_LIST_URL (HTTP $code)"; rm -f "$LIST"; exit 1
+                fi
+                if [ ! -f "tool/sync_miniapps.dart" ]; then
+                    echo "ERROR: tool/sync_miniapps.dart is missing; refusing to build stale committed mini apps"; exit 1
+                fi
+                node -e '
+                    const fs = require("fs");
+                    const plan = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+                    const mode = process.argv[2] || "debug";
+                    if (!Array.isArray(plan.packages)) {
+                        console.error("ERROR: build-miniapps.json missing packages array");
+                        process.exit(1);
+                    }
+                    if (typeof plan.registryDart !== "string" || !plan.registryDart.startsWith("// AUTO-GENERATED")) {
+                        console.error("ERROR: build-miniapps.json registryDart is missing or invalid");
+                        process.exit(1);
+                    }
+                    const skipped = Array.isArray(plan.skipped) ? plan.skipped : [];
+                    if (mode === "release") {
+                        if (skipped.length > 0) {
+                            console.error("ERROR: release build dropped " + skipped.length + " mini app(s): " + JSON.stringify(skipped));
+                            process.exit(1);
+                        }
+                    } else {
+                        const allowedDebugReasons = [
+                            "security scan failed",
+                            "its last test build failed",
+                            "approved, but its test build has not been started"
+                        ];
+                        for (const s of skipped) {
+                            const st = String((s && (s.stage || s.status)) || "").toUpperCase();
+                            if (st === "ACTIVE" || st === "LIVE") {
+                                console.error("ERROR: debug build skipped ACTIVE/LIVE mini app: " + JSON.stringify(s));
+                                process.exit(1);
+                            }
+                            const reason = String((s && s.reason) || "");
+                            if (!allowedDebugReasons.some((r) => reason.includes(r))) {
+                                console.error("ERROR: debug build skipped mini app for unexpected reason: " + JSON.stringify(s));
+                                process.exit(1);
+                            }
+                        }
+                    }
+                    if (process.env.REQUIRE_NON_EMPTY_MINIAPPS === "true" && plan.packages.length === 0) {
+                        console.error("ERROR: REQUIRE_NON_EMPTY_MINIAPPS=true and plan.packages is empty");
+                        process.exit(1);
+                    }
+                ' "$LIST" "$BUILD_SET_TYPE"
+                STRICT_FLAG=""
+                if [ "$BUILD_SET_TYPE" = "release" ] && grep -q -- '--strict' tool/sync_miniapps.dart; then
+                    STRICT_FLAG="--strict"
+                fi
+                dart run tool/sync_miniapps.dart $STRICT_FLAG "$LIST" .
+                node -e '
+                    const fs = require("fs");
+                    const plan = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+                    const pubspec = fs.readFileSync("pubspec.yaml", "utf8");
+                    const reg = fs.readFileSync("lib/core/miniapp/mini_app_registry.generated.dart", "utf8");
+                    for (const pkg of plan.packages || []) {
+                        const name = pkg && pkg.packageName;
+                        if (!name) continue;
+                        if (!new RegExp("^  " + name + ":", "m").test(pubspec)) {
+                            console.error("ERROR: post-sync verification failed: " + name + " missing from pubspec.yaml");
+                            process.exit(1);
+                        }
+                        if (!reg.includes("package:" + name + "/" + name + ".dart")) {
+                            console.error("ERROR: post-sync verification failed: " + name + " missing from mini_app_registry.generated.dart");
+                            process.exit(1);
+                        }
+                    }
+                ' "$LIST"
+            '''
+        }
+    }
+    if (fileExists('build-miniapps.json')) archiveArtifacts artifacts: 'build-miniapps.json', fingerprint: true
+}
+
+def withPrivateGitDeps(Closure body) {
+    if (!validCallbackUrl(params.CALLBACK_URL)) {
+        error('Invalid or missing CALLBACK_URL; cannot fetch build-git-credentials.')
+    }
+    def credsUrl = releaseAssemblyEndpoint('build-git-credentials')
+    def mode = buildSetType()
+    sh 'S="$WORKSPACE/.ci-secrets"; rm -rf "$S"; mkdir -p "$S"; chmod 700 "$S"; : > "$S/ssh_config"; : > "$S/gitconfig"; chmod 600 "$S/ssh_config" "$S/gitconfig"'
+    try {
+        writeFile file: '.ci-secrets/write-git-config.js', text: gitConfigJs()
+        withOptionalCallbackToken {
+            withEnv([
+                "GIT_CREDS_URL=${credsUrl}",
+                "BUILD_SET_TYPE=${mode}",
+                "PUB_GATEWAY_URL=${params.PUB_GATEWAY_URL ?: 'https://app.fintechcenterfsa.com/pub'}"
+            ]) {
+                sh '''
+                    set -e +x
+                    S="$WORKSPACE/.ci-secrets"
+                    code=$(curl -sS --max-time 30 -o "$S/git-credentials.json" -w '%{http_code}' \
+                        -H "x-callback-token: ${CALLBACK_TOKEN:-}" "$GIT_CREDS_URL") || code=error
+                    chmod 600 "$S/git-credentials.json" 2>/dev/null || true
+                    if [ "$code" = "200" ]; then
+                        node "$S/write-git-config.js" "$S" "$BUILD_SET_TYPE"
+                    else
+                        echo "Could not read private repository keys from $GIT_CREDS_URL (HTTP $code)"; exit 1
+                    fi
+                    rm -f "$S/git-credentials.json"
+                    mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh" && touch "$HOME/.ssh/config" "$HOME/.gitconfig"
+                    if [ -s "$S/gitconfig" ]; then
+                        git config --global include.path "$S/gitconfig"
+                    fi
+                    if [ -n "${CALLBACK_TOKEN:-}" ]; then
+                        export FSA_PUB_TOKEN="$CALLBACK_TOKEN"
+                        dart pub token add "$PUB_GATEWAY_URL" --env-var FSA_PUB_TOKEN
+                    fi
+                '''
+                body()
+            }
+        }
+    } finally {
+        sh '''
+            git config --global --unset-all include.path 2>/dev/null || true
+            rm -rf "$WORKSPACE/.ci-secrets"
+        '''
+    }
+}
+
+// Validates every parameter that reaches a URL/path/callback BEFORE the first RUNNING callback.
+def validateParams() {
+    if (!(params.APP_NAME ==~ /[A-Za-z0-9._-]{1,128}/)) { error("Invalid APP_NAME") }
+    if (!(params.RELEASE_VERSION ==~ /[A-Za-z0-9._+-]{1,64}/)) { error("Invalid RELEASE_VERSION") }
+    if (!validCallbackUrl(params.CALLBACK_URL)) { error("Invalid CALLBACK_URL") }
+    if (!(params.CODEGEN_MR_IID ==~ /[0-9]{0,9}/)) { error("Invalid CODEGEN_MR_IID (digits only)") }
+    // Compiled into the app. Strict charset: no quotes, spaces or `$`. Release needs https.
+    def apiUrl = params.API_BASE_URL ?: ''
+    if (apiUrl != '' && !(apiUrl ==~ /https?:\/\/[A-Za-z0-9._~%:@+-]+(\/[A-Za-z0-9._~%:@+\/-]*)?/)) { error("Invalid API_BASE_URL") }
+    if (params.BUILD_TYPE == 'release' && !(apiUrl ==~ /https:\/\/.+/)) { error("API_BASE_URL (https://...) is required for release builds") }
+    if (!(params.NEXUS_URL ==~ /https?:\/\/[A-Za-z0-9._:@%~+=?&#\/-]+/)) { error("Invalid NEXUS_URL") }
+}
+
+def postStage(String stageId, String stageName, String status, String details) {
+    postCallback('/api/release-assembly/stage', [
+        appName       : params.APP_NAME,
+        releaseVersion: params.RELEASE_VERSION,
+        stageId       : stageId,
+        stageName     : stageName,
+        status        : status,
+        details       : details.take(2000),
+    ])
+}
+
+// RUNNING at start, COMPLETED / FAILED at end.
+def runStage(String stageId, String stageName, String runningDetails, String doneDetails, Closure body) {
+    postStage(stageId, stageName, 'RUNNING', runningDetails)
+    try {
+        body()
+    } catch (Throwable t) {
+        postStage(stageId, stageName, 'FAILED', "${stageName} failed: ${t.getMessage()}")
+        throw t
+    }
+    postStage(stageId, stageName, 'COMPLETED', doneDetails)
+}
+
+def nexusRepo()   { return params.BUILD_TYPE == 'release' ? 'apk-releases' : 'apk-test-builds' }
+def apkFileName() { return params.BUILD_TYPE == 'release' ? 'app-release.apk' : 'app-debug.apk' }
+def versionedApkFileName() { return params.BUILD_TYPE == 'release' ? "superapp-release-${params.RELEASE_VERSION}.apk" : 'app-debug.apk' }
+def apkUrl()      { return "${params.NEXUS_URL}/repository/${nexusRepo()}/${params.APP_NAME}/${params.RELEASE_VERSION}/${apkFileName()}" }
+def versionedApkUrl() { return "${params.NEXUS_URL}/repository/${nexusRepo()}/${params.APP_NAME}/${params.RELEASE_VERSION}/${versionedApkFileName()}" }
+
+pipeline {
+    agent any
+
+    parameters {
+        string(name: 'APP_NAME', defaultValue: 'superapp', description: 'Application name / sub-folder in the Nexus repository')
+        string(name: 'RELEASE_VERSION', defaultValue: 'v1.0.0', description: 'Super App release tag')
+        choice(name: 'BUILD_TYPE', choices: ['debug', 'release'], description: 'Target build mode: debug or release')
+        string(name: 'CALLBACK_URL', defaultValue: 'http://host.docker.internal:3000', description: 'Backend base URL (http://host:3000) OR the full build-callback endpoint the backend sends (<base>/api/release-assembly/build-callback); a trailing /api/release-assembly/(build-callback|stage) is stripped and callbacks go to <base>/api/release-assembly/{stage,build-callback}')
+        string(name: 'CODEGEN_MR_IID', defaultValue: '', description: 'Optional: GitLab merge request number (iid) of the native-SDK codegen MR; shown in the Firebase release notes. Digits only, empty = none. Sent by the backend after codegen.')
+        string(name: 'API_BASE_URL', defaultValue: '', description: 'Backend URL compiled into the app via --dart-define=API_BASE_URL (e.g. https://api.example.com). REQUIRED for release builds and must be https; for debug builds empty = app default (http://10.0.2.2:3000)')
+        string(name: 'NEXUS_URL', defaultValue: 'http://host.docker.internal:8081', description: 'Sonatype Nexus URL')
+        string(name: 'PUB_GATEWAY_URL', defaultValue: 'https://app.fintechcenterfsa.com/pub', description: 'Pub registry gateway for hosted mini app packages')
+        booleanParam(name: 'REQUIRE_NON_EMPTY_MINIAPPS', defaultValue: false, description: 'Fail build if build-miniapps.json packages array is empty')
+    }
+
+    stages {
+        stage('1. Pre-Flight & Manifest Verification') {
+            steps {
+                script {
+                    validateParams()
+                    runStage('preflight', '1. Pre-Flight & Manifest Verification',
+                            "Verifying release manifest and toolchain for ${params.APP_NAME}...",
+                            "Release manifest and dependencies verified for ${params.APP_NAME}.") {
+                        // Parameters were already validated by validateParams() before any callback.
+                        echo "App=${params.APP_NAME} Version=${params.RELEASE_VERSION} Build=${params.BUILD_TYPE}"
+                        echo "Callback=${params.CALLBACK_URL} Nexus=${params.NEXUS_URL} CodegenMR=${params.CODEGEN_MR_IID ?: 'none'}"
+                        echo "ApiBaseUrl=${params.API_BASE_URL ?: '(app default)'}"
+                        if (!hasCredential('release-callback-token') { callbackTokenBinding() }) {
+                            echo "NOTE: credential 'release-callback-token' not found; callbacks are sent WITHOUT x-callback-token. If the backend sets RELEASE_CALLBACK_TOKEN they will be rejected with 401 (see backend scripts/setup-callback-token.sh)."
+                        }
+                        sh 'flutter --version && test -f pubspec.yaml && test -f android/fastlane/Fastfile'
+                    }
+                }
+            }
+        }
+
+        stage('Native SDK mini apps') {
+            steps {
+                script {
+                    // Which Flutter & Native SDK mini apps this build includes.
+                    // Fail fast if CALLBACK_URL is invalid or any manifest endpoint fails.
+                    if (!validCallbackUrl(params.CALLBACK_URL)) {
+                        error("Invalid or missing CALLBACK_URL; cannot fetch build-miniapps or native-sdk-manifest.")
+                    }
+                    syncMiniApps()
+                    def manifestUrl = releaseAssemblyEndpoint('native-sdk-manifest')
+                    withOptionalCallbackToken {
+                        withEnv(["MANIFEST_URL=${manifestUrl}"]) {
+                            // Fails the build if the list cannot be read: never drop SDKs silently
+                            sh '''
+                                set -e
+                                curl -sSf --max-time 30 \
+                                    -H "x-callback-token: ${CALLBACK_TOKEN:-}" \
+                                    "$MANIFEST_URL" -o native_sdks.json
+                                echo "Native SDK list:"
+                                cat native_sdks.json
+                                echo
+                            '''
+                        }
+                    }
+                    // Record of which SDK versions went into this build (also uploaded next to the APK)
+                    archiveArtifacts artifacts: 'native_sdks.json', fingerprint: true
+
+                    def local = sh(returnStdout: true, script: "grep -nE 'url: *https?://(localhost|127\\.0\\.0\\.1|10\\.0\\.2\\.2|host\\.docker\\.internal)' pubspec.yaml || true").trim()
+                    if (local) {
+                        error("pubspec.yaml uses a package registry on a developer PC, which this build cannot reach:\n${local}\nPublish those packages to Nexus and point pubspec.yaml at it.")
+                    }
+                }
+            }
+        }
+
+        stage('2. Fastlane APK Packaging') {
+            steps {
+                script {
+                    runStage('compile', '2. Fastlane APK Packaging',
+                            'Assembling Flutter Super App and packaging APK with Fastlane...',
+                            "Fastlane build completed successfully for ${params.APP_NAME}.") {
+                        def lane = params.BUILD_TYPE == 'release' ? 'build_production' : 'build_test_release'
+                        withPrivateGitDeps {
+                            withOptionalNexusCredentials {
+                                withEnv([
+                                    "FASTLANE_LANE=${lane}",
+                                    "API_BASE_URL=${params.API_BASE_URL ?: ''}",
+                                    "SUPERAPP_BUILD=${buildSetType()}"
+                                ]) {
+                                    // Parameters are read from the environment by the shell, never Groovy-interpolated.
+                                    sh '''
+                                        set -e
+                                        S="$WORKSPACE/.ci-secrets"
+                                        if [ -f "$S/ssh_config" ]; then
+                                            export GIT_SSH_COMMAND="ssh -F $S/ssh_config"
+                                        fi
+                                        export FSA_PUB_TOKEN="${CALLBACK_TOKEN:-}"
+                                        cd android
+                                        bundle install
+                                        bundle exec fastlane android "$FASTLANE_LANE" \
+                                            app_name:"$APP_NAME" version:"$RELEASE_VERSION" nexus_url:"$NEXUS_URL"
+                                    '''
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        stage('3. Publish to Nexus') {
+            steps {
+                script {
+                    // The Fastlane lane uploads app-release.apk / app-debug.apk; for release builds also
+                    // upload and archive superapp-release-${RELEASE_VERSION}.apk and confirm retrieval from Nexus.
+                    runStage('publish', '3. Publish to Nexus',
+                            'Verifying APK artifact in Sonatype Nexus...',
+                            "Published ${params.BUILD_TYPE} APK to Sonatype Nexus ${nexusRepo()}/${params.APP_NAME}/${params.RELEASE_VERSION}/.") {
+                        withOptionalNexusCredentials {
+                            def sdkListUrl = apkUrl().replaceAll('/[^/]+$', '/native_sdks.json')
+                            withEnv([
+                                "APK_URL=${apkUrl()}",
+                                "VERSIONED_APK_URL=${versionedApkUrl()}",
+                                "SDK_LIST_URL=${sdkListUrl}",
+                                "BUILD_TYPE=${params.BUILD_TYPE}",
+                                "RELEASE_VERSION=${params.RELEASE_VERSION}",
+                                "VERSIONED_APK_NAME=${versionedApkFileName()}"
+                            ]) {
+                                sh '''
+                                    set -e
+                                    if [ "$BUILD_TYPE" = "release" ]; then
+                                        SRC_APK="build/app/outputs/flutter-apk/app-release.apk"
+                                        VER_APK="build/app/outputs/flutter-apk/$VERSIONED_APK_NAME"
+                                        test -s "$SRC_APK" || { echo "Release APK not found at $SRC_APK"; exit 1; }
+                                        cp -f "$SRC_APK" "$VER_APK"
+                                        if [ -n "${NEXUS_PASSWORD:-}" ]; then
+                                            printf 'user = "%s:%s"\n' "${NEXUS_USER:-admin}" "$NEXUS_PASSWORD" | curl -sSf -K - --upload-file "$VER_APK" "$VERSIONED_APK_URL" > /dev/null
+                                            printf 'user = "%s:%s"\n' "${NEXUS_USER:-admin}" "$NEXUS_PASSWORD" | curl -sSf -I -K - "$VERSIONED_APK_URL" > /dev/null
+                                        else
+                                            curl -sSf --upload-file "$VER_APK" "$VERSIONED_APK_URL" > /dev/null
+                                            curl -sSf -I "$VERSIONED_APK_URL" > /dev/null
+                                        fi
+                                        echo "Uploaded versioned release APK: $VERSIONED_APK_URL"
+                                    fi
+                                    if [ -n "${NEXUS_PASSWORD:-}" ]; then
+                                        # credentials via stdin config so the password never appears in `ps`
+                                        printf 'user = "%s:%s"\n' "${NEXUS_USER:-admin}" "$NEXUS_PASSWORD" | curl -sSf -I -K - "$APK_URL" > /dev/null
+                                    else
+                                        curl -sSf -I "$APK_URL" > /dev/null
+                                    fi
+                                    # Keep the Native SDK list beside the APK: which SDK versions this build contains
+                                    if [ -f native_sdks.json ]; then
+                                        if [ -n "${NEXUS_PASSWORD:-}" ]; then
+                                            printf 'user = "%s:%s"\n' "${NEXUS_USER:-admin}" "$NEXUS_PASSWORD" | curl -sSf -K - --upload-file native_sdks.json "$SDK_LIST_URL" > /dev/null
+                                        else
+                                            curl -sSf --upload-file native_sdks.json "$SDK_LIST_URL" > /dev/null
+                                        fi
+                                        echo "Native SDK list saved: $SDK_LIST_URL"
+                                    fi
+                                '''
+                            }
+                        }
+                        if (params.BUILD_TYPE == 'release' && fileExists("build/app/outputs/flutter-apk/${versionedApkFileName()}")) {
+                            archiveArtifacts artifacts: "build/app/outputs/flutter-apk/${versionedApkFileName()}", fingerprint: true
+                        }
+                    }
+                }
+            }
+        }
+
+        stage('4. Firebase App Distribution') {
+            when {
+                expression { params.BUILD_TYPE == 'debug' && env.FIREBASE_APP_ID }
+            }
+            steps {
+                script {
+                    // The APK is already published at this point, so a distribution failure
+                    // (FAILED stage callback is still posted) only marks the build UNSTABLE.
+                    catchError(buildResult: 'UNSTABLE', stageResult: 'FAILURE') {
+                        runStage('firebase', '4. Firebase App Distribution',
+                                'Distributing APK to Firebase App Distribution (internal-testers)...',
+                                'APK distributed to Firebase App Distribution (internal-testers).') {
+                            // Distribute the exact debug APK the compile stage built and published.
+                            // CODEGEN_MR_IID (validated digits-only) feeds the Fastfile's release notes.
+                            withEnv(["FIREBASE_APK_PATH=${env.WORKSPACE}/build/app/outputs/flutter-apk/app-debug.apk",
+                                     "CODEGEN_MR_IID=${params.CODEGEN_MR_IID}"]) {
+                                sh '''
+                                    cd android
+                                    bundle exec fastlane android distribute_firebase apk_path:"$FIREBASE_APK_PATH"
+                                '''
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    post {
+        always {
+            script {
+                echo 'Posting build status back to backend callback...'
+                // UNSTABLE = only the optional Firebase distribution failed; the APK is published.
+                def ok = currentBuild.currentResult in ['SUCCESS', 'UNSTABLE']
+                postCallback('/api/release-assembly/build-callback', [
+                    appName       : params.APP_NAME,
+                    releaseVersion: params.RELEASE_VERSION,
+                    status        : ok ? 'COMPLETED' : 'FAILED',
+                    buildType     : params.BUILD_TYPE,
+                    miniAppSet    : buildSetType(),
+                    apkUrl        : ok ? versionedApkUrl() : '',
+                    filename      : ok ? versionedApkFileName() : '',
+                ])
+            }
+        }
+    }
+}

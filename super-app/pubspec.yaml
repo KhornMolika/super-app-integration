@@ -1,0 +1,157 @@
+name: mobile_super_app
+description: "A new Flutter project."
+# The following line prevents the package from being accidentally published to
+# pub.dev using `flutter pub publish`. This is preferred for private packages.
+publish_to: "none" # Remove this line if you wish to publish to pub.dev
+
+# The following defines the version and build number for your application.
+# A version number is three numbers separated by dots, like 1.2.43
+# followed by an optional build number separated by a +.
+# Both the version and the builder number may be overridden in flutter
+# build by specifying --build-name and --build-number, respectively.
+# In Android, build-name is used as versionName while build-number used as versionCode.
+# Read more about Android versioning at https://developer.android.com/studio/publish/versioning
+# In iOS, build-name is used as CFBundleShortVersionString while build-number is used as CFBundleVersion.
+# Read more about iOS versioning at
+# https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
+# In Windows, build-name is used as the major, minor, and patch parts
+# of the product and file versions while build-number is used as the build suffix.
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.12.0
+
+# Dependencies specify other packages that your package needs in order to work.
+# To automatically upgrade your package dependencies to the latest versions
+# consider running `flutter pub upgrade --major-versions`. Alternatively,
+# dependencies can be manually updated by changing the version numbers below to
+# the latest version available on pub.dev. To see which dependencies have newer
+# versions available, run `flutter pub outdated`.
+dependencies:
+  # Auto-injected for capability: nfc_smart_card_1792429970
+  nfc_manager: ^3.3.0
+  flutter:
+    sdk: flutter
+
+  # The following adds the Cupertino Icons font to your application.
+  # Use with the CupertinoIcons class for iOS style icons.
+  cupertino_icons: ^1.0.8
+  flutter_riverpod: ^3.4.3
+  riverpod_annotation: ^4.0.7
+  go_router: ^18.0.1
+  get_it: ^9.2.1
+  injectable: ^3.0.0
+  url_launcher: ^6.3.2
+  dio: ^5.11.1
+  retrofit: ^4.10.0
+  carousel_slider: ^5.1.2
+  google_fonts: ^8.2.1
+  flutter_secure_storage: ^11.2.0
+  app_links: ^7.2.1
+  web: ^1.1.1
+  # Mini App Capabilities & Platform Bridges
+  webview_flutter: ^4.10.0
+  geolocator: ^14.0.3
+  image_picker: ^1.1.2
+  flutter_localizations:
+    sdk: flutter
+  intl: any
+  shared_preferences: ^2.5.5
+  connectivity_plus: ^7.3.1
+  package_info_plus: ^10.2.2
+  share_plus: ^13.3.1
+  gal: ^2.3.3
+  path_provider: ^2.1.6
+  mobile_scanner: ^7.4.2
+  local_auth: ^3.0.2
+  # The SDK Flutter mini apps build against; the Super App provides its context
+  # (capabilities, sign-in, navigation). Overridden below so every mini app
+  # shares this one copy, whatever version it asked for.
+  fsa_superapp_miniapp_flutter_sdk:
+    path: packages/fsa-superapp-miniapp-flutter-sdk
+  # === SUPER APP MINI-APP PACKAGES START ===
+  # Written from the backend mini app list by tool/sync_miniapps.dart: do not edit.
+  sc_public_miniapp:
+    git:
+      url: https://github.com/KhornMolika/sc-public-miniapp.git
+      ref: v1.0.0
+  # sc_private_miniapp omitted: private GitHub repo needs CALLBACK_URL credentials
+  # === SUPER APP MINI-APP PACKAGES END ===
+
+  # go_router 18 pulls in the decoupled material_ui / cupertino_ui packages. Their newest releases
+  # (material_ui 1.3.0, cupertino_ui 1.1.0) use `@awaitNotRequired`, which Flutter 3.44.9 does not
+  # provide ("Undefined name 'awaitNotRequired'"). Pin the last releases that compile on 3.44.x;
+  # remove these overrides after upgrading Flutter to a version that ships awaitNotRequired.
+dependency_overrides:
+  fsa_superapp_miniapp_flutter_sdk:
+    path: packages/fsa-superapp-miniapp-flutter-sdk
+  material_ui: 1.2.0
+  cupertino_ui: 1.0.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+  # The "flutter_lints" package below contains a set of recommended lints to
+  # encourage good coding practices. The lint set provided by the package is
+  # activated in the `analysis_options.yaml` file located at the root of your
+  # package. See that file for information about deactivating specific lint
+  # rules and activating additional ones.
+  flutter_lints: ^6.0.0
+  build_runner: ^2.15.1
+  riverpod_generator: ^4.0.9
+  injectable_generator: ^3.1.3
+  retrofit_generator: ^10.2.9
+  flutter_launcher_icons: ^0.13.1
+
+flutter_launcher_icons:
+  android: "launcher_icon"
+  ios: true
+  remove_alpha_ios: true
+  image_path: "assets/launcher/app-icon.png"
+  adaptive_icon_background: "assets/launcher/app-icon-background.png"
+  adaptive_icon_foreground: "assets/launcher/app-icon-foreground.png"
+  min_sdk_android: 21 # android min sdk min:16, default 21
+
+# For information on the generic Dart part of this file, see the
+# following page: https://dart.dev/tools/pub/pubspec
+
+# The following section is specific to Flutter packages.
+flutter:
+  # The following line ensures that the Material Icons font is
+  # included with your application, so that you can use the icons in
+  # the material Icons class.
+  uses-material-design: true
+
+  generate: true
+
+  assets:
+    - assets/images/
+    - assets/icons/
+    - assets/cards/
+  # An image asset can refer to one or more resolution-specific "variants", see
+  # https://flutter.dev/to/resolution-aware-images
+
+  # For details regarding adding assets from package dependencies, see
+  # https://flutter.dev/to/asset-from-package
+
+  # To add custom fonts to your application, add a fonts section here,
+  # in this "flutter" section. Each entry in this list should have a
+  # "family" key with the font family name, and a "fonts" key with a
+  # list giving the asset and other descriptors for the font. For
+  # example:
+  # fonts:
+  #   - family: Schyler
+  #     fonts:
+  #       - asset: fonts/Schyler-Regular.ttf
+  #       - asset: fonts/Schyler-Italic.ttf
+  #         style: italic
+  #   - family: Trajan Pro
+  #     fonts:
+  #       - asset: fonts/TrajanPro.ttf
+  #       - asset: fonts/TrajanPro_Bold.ttf
+  #         weight: 700
+  #
+  # For details regarding fonts from package dependencies,
+  # see https://flutter.dev/to/font-from-package
+

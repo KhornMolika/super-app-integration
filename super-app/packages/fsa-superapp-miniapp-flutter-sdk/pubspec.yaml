@@ -1,0 +1,19 @@
+name: fsa_superapp_miniapp_flutter_sdk
+description: Official Flutter MiniApp SDK for FSA SuperApp
+version: 1.0.0
+homepage: https://fintechcenterfsa.com
+
+environment:
+  sdk: '>=3.2.0 <4.0.0'
+  flutter: '>=3.16.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^3.0.0
+
+flutter:

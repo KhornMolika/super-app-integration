@@ -1,0 +1,21 @@
+# ==============================================================================
+# FSA SuperApp - Custom Flutter Builder Image with Pre-baked Gradle 9.1.0
+# Target Image: registry.fintechcenterfsa.com/super-app/flutter-builder:3.44.0
+# ==============================================================================
+FROM ghcr.io/cirruslabs/flutter:3.44.0
+
+# Pre-populate Gradle 9.1.0 into the Gradle Wrapper distribution cache.
+# The base36 SHA-256 hash for https://services.gradle.org/distributions/gradle-9.1.0-all.zip is 7wzd0jkjit61aq2p43wpjgij9
+ARG WRAPPER_DIST=/opt/gradle-wrapper/wrapper/dists/gradle-9.1.0-all/7wzd0jkjit61aq2p43wpjgij9
+
+RUN mkdir -p ${WRAPPER_DIST} \
+    && echo "Downloading and baking Gradle 9.1.0 into build image..." \
+    && curl -fSL --retry 3 "https://services.gradle.org/distributions/gradle-9.1.0-all.zip" -o ${WRAPPER_DIST}/gradle-9.1.0-all.zip \
+    && unzip -q ${WRAPPER_DIST}/gradle-9.1.0-all.zip -d ${WRAPPER_DIST} \
+    && touch ${WRAPPER_DIST}/gradle-9.1.0-all.zip.ok \
+    && chmod -R 777 /opt/gradle-wrapper
+
+# Add Gradle to system PATH
+ENV GRADLE_HOME=${WRAPPER_DIST}/gradle-9.1.0
+ENV PATH=${PATH}:${GRADLE_HOME}/bin
+
