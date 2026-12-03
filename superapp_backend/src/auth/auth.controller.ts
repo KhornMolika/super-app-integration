@@ -165,6 +165,19 @@ export class AuthController {
     );
   }
 
+  @Post([
+    'access-tokens/:id/rotate',
+    'personal-access-tokens/:id/rotate',
+    'developer-tokens/:id/rotate',
+  ])
+  @UseGuards(JwtAuthGuard)
+  async rotateAccessToken(@Req() req: Request, @Param('id') tokenId: string) {
+    const user = (req as any).user;
+    const userId = user?.sub || user?.id;
+    if (!userId) throw new UnauthorizedException();
+    return this.authService.rotateAccessToken(userId, tokenId);
+  }
+
   @Delete([
     'access-tokens/:id',
     'personal-access-tokens/:id',

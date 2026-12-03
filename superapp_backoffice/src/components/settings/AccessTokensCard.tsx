@@ -80,6 +80,31 @@ export function AccessTokensCard() {
     }
   };
 
+  const handleRotateToken = async (tokenId: string, name: string) => {
+    const isConfirmed = await confirm({
+      title: 'Rotate Access Token',
+      message: `Rotating "${name}" will immediately revoke the old token and generate a new one with the same scopes. Any local .npmrc or pub configs using the old token will need updating.`,
+      confirmText: 'Rotate Token',
+      cancelText: 'Cancel',
+      confirmVariant: 'warning',
+    });
+
+    if (!isConfirmed) return;
+
+    try {
+      const res = await authApi.rotateAccessToken(tokenId);
+      if (res && res.token) {
+        setRevealedToken(res.token);
+        setShowRevealedToken(false);
+        setIsRevealedModalOpen(true);
+        fetchTokens();
+        toast.success(`Token "${name}" rotated. Copy your new token now.`);
+      }
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to rotate token.');
+    }
+  };
+
   const handleRevokeToken = async (tokenId: string, name: string) => {
     const isConfirmed = await confirm({
       title: 'Revoke Access Token',
@@ -282,7 +307,14 @@ export function AccessTokensCard() {
                           ? new Date(t.expiresAt).toLocaleDateString()
                           : 'Never'}
                       </td>
-                      <td className="py-3.5 px-4 text-right">
+                      <td className="py-3.5 px-4 text-right space-x-3 whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => handleRotateToken(t.id, t.name)}
+                          className="text-xs font-semibold text-brand-600 hover:text-brand-700 dark:text-brand-400 dark:hover:text-brand-300 transition-colors cursor-pointer"
+                        >
+                          Rotate
+                        </button>
                         <button
                           type="button"
                           onClick={() => handleRevokeToken(t.id, t.name)}

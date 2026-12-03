@@ -11,7 +11,7 @@ import {
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { ConfigService } from '@nestjs/config';
-import { AuthService, BACK_OFFICE_TYP } from '../auth/auth.service';
+import { AuthService, BACK_OFFICE_TYP, DEVELOPER_PAT_TYP } from '../auth/auth.service';
 import * as crypto from 'crypto';
 import { Readable } from 'stream';
 import * as fs from 'fs';
@@ -115,6 +115,7 @@ export class PubRegistryProxyController {
   ) {
     const cleanName = this.cleanPackageName(packageName);
     this.assertPackageAllowed(cleanName, this.authenticateRequest(req));
+    await this.assertDeveloperPatActive(req);
     return this.handleMetadata(cleanName, req, res);
   }
 
@@ -131,6 +132,7 @@ export class PubRegistryProxyController {
   ) {
     const cleanName = this.cleanPackageName(packageName);
     this.assertPackageAllowed(cleanName, this.authenticateRequest(req));
+    await this.assertDeveloperPatActive(req);
     if (!/^[A-Za-z0-9._+-]+.tar.gz$/.test(versionArchive || '') || versionArchive.includes('..')) {
       throw new NotFoundException('Archive not found.');
     }
@@ -192,6 +194,7 @@ export class PubRegistryProxyController {
       try {
         const payload = this.authService.verifyToken(token);
         req['user'] = payload;
+        req['rawToken'] = token;
         const canBuild =
           payload?.typ === BACK_OFFICE_TYP &&
           Array.isArray(payload?.permissions) &&
@@ -216,6 +219,21 @@ export class PubRegistryProxyController {
       'Proceeding in dev mode without verified token for Flutter package.',
     );
     return 'sdk';
+  }
+
+  private async assertDeveloperPatActive(req: Request): Promise<void> {
+    const payload = (req as any)['user'];
+    const rawToken = (req as any)['rawToken'];
+    if (
+      payload?.typ === DEVELOPER_PAT_TYP &&
+      rawToken &&
+      typeof this.authService.verifyDeveloperPatActive === 'function'
+    ) {
+      const active = await this.authService.verifyDeveloperPatActive(rawToken);
+      if (!active) {
+        throw new UnauthorizedException('Developer token has been revoked or expired.');
+      }
+    }
   }
 
   /** The Jenkins callback token (RELEASE_CALLBACK_TOKEN), compared in constant time. */

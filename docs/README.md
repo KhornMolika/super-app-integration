@@ -1,98 +1,61 @@
 # FSA SuperApp Documentation Hub
 
-Welcome to the centralized documentation repository for the **FSA SuperApp Platform** (FinTech Center, Non-Bank Financial Services Authority).
+Welcome to the centralized documentation repository for the **FSA SuperApp Platform** (FinTech Center of General Secretariat of Non-Bank Financial Services Authority).
 
 ---
 
-## 📁 Directory Structure & Documentation Index
+## 📁 Directory Structure
 
 ```text
 docs/
-├── architecture/                   # Architecture blueprints, ADRs, and master specifications
-│   ├── SUPERAPP_MASTER_SPECIFICATION.md
-│   ├── DATABASE_SCHEMA_MASTER_PLAN.md
-│   ├── ADR-004-CAPABILITY-GENERATOR-AND-SDK-RUNTIME-CONTRACT.md
-│   └── EVALUATION-FSA-SUPERAPP-VS-ENTERPRISE-SUPERAPPS.md
+├── 01-architecture.md              # System overview, components & 2-gate CI/CD model
+├── 02-domain-model.md              # Core TypeORM entities, enums & ownership
+├── 03-workflows.md                 # MiniApp lifecycle, pendingRevision & release assembly
+├── 04-auth-and-rbac.md             # JWT, RBAC, M2M callback tokens & audience scoping
+├── 05-api-reference.md             # REST API controllers & endpoint index
+├── 06-deployment.md                # Docker, Jenkins pipelines, Nexus retention & Git remotes
+├── 07-ui-reference.md              # Backoffice & Flutter Mobile screen inventory
+├── 08-miniapp-sdk-contract.md      # Capability generator & SDK runtime contract (ADR-004)
+├── 09-qa-and-testing.md            # Manual QA guides, test files & E2E suites
+├── 10-design-system.md             # Green-Gold 60-30-10 tokens, typography & dark mode
+├── ERD.md                          # PostgreSQL Entity-Relationship Diagram
+├── SRS.md                          # Software Requirements Specification
 │
+├── architecture/                   # Deep-dive specifications & schema plans
+├── deployment/                     # Operational runbooks & build guides
+├── guides/                         # MiniApp developer onboarding & migration guides
+├── postman/                        # Postman collections & API environments
 ├── proposals/                      # RFCs and architectural proposals
-│   └── STORAGE_ARCHITECTURE_PROPOSAL.md
-│
-├── deployment/                     # Operational guides, CI/CD, and compilation instructions
-│   ├── SUPERAPP_BUILD_GUIDE.md
-│   └── docker-deployment-guide.md
-│
-├── reports/                        # Technical audit reports and performance benchmarks
-│   └── apk-size-optimization-report.md
-│
-├── qa/                             # Manual testing on production
-│   ├── TESTER_GUIDE.md
-│   ├── projects/                   # QA mini apps: WebView site, Flutter package, Native SDK (2+ versions each)
-│   └── test-files/                 # Ready-made archives and AARs used by the guide
-│
-└── postman/                        # Postman collections and API test environments
-    ├── superapp-api.postman_collection.json
-    ├── superapp-environment.postman_environment.json
-    └── superapp-local-environment.postman_environment.json
+├── qa/                             # Manual QA tester guide, flow diagram & test artifacts
+└── reports/                        # Technical audit reports & optimization benchmarks
 ```
 
 ---
 
-## 🏛️ 1. Architecture & Specifications (`architecture/`)
+## 📚 Core Platform Docs (`01`–`10`)
 
-- [**SUPERAPP_MASTER_SPECIFICATION.md**](./architecture/SUPERAPP_MASTER_SPECIFICATION.md)  
-  *The core blueprint and technical specification of the FSA SuperApp Platform.* Covers the 5 integration methods (Flutter Package Artifact/Source, WebView, Native SDK, Deep Link), dynamic capability code generator, CI Gate 1 & Gate 2 pipelines, and security architecture.
-
-- [**DATABASE_SCHEMA_MASTER_PLAN.md**](./architecture/DATABASE_SCHEMA_MASTER_PLAN.md)  
-  *Authoritative PostgreSQL database architecture and TypeORM entity schema.* Covers RBAC permissions, audit logging, mini-app lifecycle state machines, organizations, and security gates.
-
-- [**ADR-004: Capability Generator Flow & SDK Runtime Contract**](./architecture/ADR-004-CAPABILITY-GENERATOR-AND-SDK-RUNTIME-CONTRACT.md)  
-  *Architectural Decision Record 004.* Details dynamic Android XML & iOS Info.plist permission injection, host compilation flow, runtime channel security, and the capability proposal rejection protocol.
-
-- [**EVALUATION-FSA-SUPERAPP-VS-ENTERPRISE-SUPERAPPS.md**](./architecture/EVALUATION-FSA-SUPERAPP-VS-ENTERPRISE-SUPERAPPS.md)  
-  *Comprehensive enterprise comparison.* Benchmarks the FSA SuperApp against WeChat, Alipay, Grab, Gojek, and Tata Neu across security boundaries, modular packaging, dynamic capabilities, and governance models.
-
----
-
-## 💡 2. Architectural Proposals (`proposals/`)
-
-- [**STORAGE_ARCHITECTURE_PROPOSAL.md**](./proposals/STORAGE_ARCHITECTURE_PROPOSAL.md)  
-  *(SEC-OPS-2026-STORAGE-01)* Details the consolidation of MinIO storage from fragmented buckets into a single private bucket (`superapp-storage`) with a deterministic Virtual Prefix Hierarchy (`platform/`, `miniapps/`, `organizations/`, `users/`, `quarantine/`, `reports/`).
+| # | Document | Summary |
+|---|---|---|
+| 01 | [**01-architecture.md**](./01-architecture.md) | High-level system architecture, 4 MiniApp integration modes, and Gate 1 / Gate 2 model |
+| 02 | [**02-domain-model.md**](./02-domain-model.md) | Entities (`MiniApp`, `MiniAppVersion`, `Role`, `CapabilityDefinition`, etc.) and lifecycle enums |
+| 03 | [**03-workflows.md**](./03-workflows.md) | `DRAFT` → `TESTING` → `ACTIVE` transitions, `pendingRevision` isolation, and build assembly |
+| 04 | [**04-auth-and-rbac.md**](./04-auth-and-rbac.md) | Backoffice JWT, Mobile consumer auth, Jenkins `x-callback-token`, and RBAC roles |
+| 05 | [**05-api-reference.md**](./05-api-reference.md) | Complete NestJS controller & route index (links to `postman/`) |
+| 06 | [**06-deployment.md**](./06-deployment.md) | Jenkins pipelines, Nexus repositories & cleanup policies, Docker, and Store publishing |
+| 07 | [**07-ui-reference.md**](./07-ui-reference.md) | Page inventory for Next.js Backoffice and Flutter SuperApp Mobile |
+| 08 | [**08-miniapp-sdk-contract.md**](./08-miniapp-sdk-contract.md) | **ADR-004:** Capability generator, `FSASuperApp` SDK runtime contract, and rejection protocol |
+| 09 | [**09-qa-and-testing.md**](./09-qa-and-testing.md) | QA tester guide, sample MiniApp artifacts, and Jest/Playwright/Flutter test suites |
+| 10 | [**10-design-system.md**](./10-design-system.md) | Green-Gold 60-30-10 color palette, Google Sans / JetBrains Mono typography, and dark mode |
+| — | [**ERD.md**](./ERD.md) | Mermaid Entity-Relationship Diagram of core database tables |
+| — | [**SRS.md**](./SRS.md) | Full Software Requirements Specification |
 
 ---
 
-## 🚀 3. Deployment & Operational Guides (`deployment/`)
+## 📂 Supporting Folders
 
-- [**SUPERAPP_BUILD_GUIDE.md**](./deployment/SUPERAPP_BUILD_GUIDE.md)  
-  *End-to-end compilation, build, and signing guide.* Step-by-step instructions for compiling Android APKs/AABs and iOS bundles using Flutter, Fastlane, and Jenkins.
-
-- [**docker-deployment-guide.md**](./deployment/docker-deployment-guide.md)  
-  *Container infrastructure operations guide.* Covers Docker Compose service orchestration (Postgres, Nexus, MinIO, Jenkins, Backend, and Backoffice), environment variable configurations, and Harbor registry publishing.
-
----
-
-## 📊 4. Reports & Performance Benchmarks (`reports/`)
-
-- [**apk-size-optimization-report.md**](./reports/apk-size-optimization-report.md)  
-  *App binary optimization analysis.* In-depth breakdown of APK size, asset stripping, dynamic feature delivery, and tree-shaking metrics.
-
----
-
-## 🧪 5. API Testing & Postman (`postman/`)
-
-- [**superapp-api.postman_collection.json**](./postman/superapp-api.postman_collection.json)  
-  *Postman v3.0 API collection.* Contains 80+ pre-configured HTTP requests covering Auth, Access Control, MiniApp Lifecycle, Storage, Capabilities, and Mobile Catalog.
-- [**superapp-environment.postman_environment.json**](./postman/superapp-environment.postman_environment.json)  
-  *Production / Staging Postman environment variables.*
-- [**superapp-local-environment.postman_environment.json**](./postman/superapp-local-environment.postman_environment.json)  
-  *Local development Postman environment variables (`http://localhost:3000`).*
-
----
-
-## ✅ 6. QA & Manual Testing (`qa/`)
-
-- [**TESTER_GUIDE.md**](./qa/TESTER_GUIDE.md)  
-  *Step-by-step guide for testers on production.* Test accounts by role, test data for WebView, Flutter Package, Native SDK and Deep Link, the mini app lifecycle, checklists for every feature, the role matrix, known issues and how to report a bug.
-- [**projects/**](./qa/projects/)  
-  *QA mini app projects* for WebView, Flutter Package and Native SDK, each with two or more versions for update and rollback tests.
-- [**test-files/**](./qa/test-files/)  
-  *Fixtures used by the guide*, with a README of what each file is for.
+- **Architecture Deep-Dives (`architecture/`):** [SUPERAPP_MASTER_SPECIFICATION.md](./architecture/SUPERAPP_MASTER_SPECIFICATION.md), [DATABASE_SCHEMA_MASTER_PLAN.md](./architecture/DATABASE_SCHEMA_MASTER_PLAN.md), [EVALUATION-FSA-SUPERAPP-VS-ENTERPRISE-SUPERAPPS.md](./architecture/EVALUATION-FSA-SUPERAPP-VS-ENTERPRISE-SUPERAPPS.md)
+- **Developer Guides (`guides/`):** [MINIAPP_INTEGRATION_GUIDE.md](./guides/MINIAPP_INTEGRATION_GUIDE.md), [STANDALONE_TO_MINIAPP_MIGRATION_GUIDE.md](./guides/STANDALONE_TO_MINIAPP_MIGRATION_GUIDE.md)
+- **Deployment Runbooks (`deployment/`):** [docker-deployment-guide.md](./deployment/docker-deployment-guide.md), [SUPERAPP_BUILD_GUIDE.md](./deployment/SUPERAPP_BUILD_GUIDE.md), [GIT_MULTI_REMOTE_WORKFLOW.md](./deployment/GIT_MULTI_REMOTE_WORKFLOW.md), [STORE_PUBLISHING_PIPELINE_PLAN.md](./deployment/STORE_PUBLISHING_PIPELINE_PLAN.md)
+- **API Collections (`postman/`):** [superapp-api.postman_collection.json](./postman/superapp-api.postman_collection.json), [local env](./postman/superapp-local-environment.postman_environment.json), [prod env](./postman/superapp-environment.postman_environment.json)
+- **Proposals & Reports (`proposals/`, `reports/`):** [STORAGE_ARCHITECTURE_PROPOSAL.md](./proposals/STORAGE_ARCHITECTURE_PROPOSAL.md), [apk-size-optimization-report.md](./reports/apk-size-optimization-report.md), [cleanup-jenkins.md](./reports/cleanup-jenkins.md)
+- **QA Artifacts (`qa/`):** [TESTER_GUIDE.md](./qa/TESTER_GUIDE.md), [test-files/](./qa/test-files/README.md)

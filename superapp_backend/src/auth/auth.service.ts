@@ -51,7 +51,9 @@ import { OrganizationsService } from '../organizations/organizations.service';
 
 export const END_USER_TYP = 'end_user';
 export const BACK_OFFICE_TYP = 'back_office';
+export const DEVELOPER_PAT_TYP = 'developer_pat';
 export const REFRESH_TYP = 'back_office_refresh';
+export const MAX_PAT_EXPIRATION_DAYS = 90;
 /** One answer for every sign-up, new or existing email (no account enumeration). */
 export const REGISTRATION_SUBMITTED_MESSAGE =
   'Registration submitted. Please enter the 6-digit verification code sent to your email to confirm your identity.';
@@ -816,8 +818,11 @@ export class AuthService implements OnModuleInit {
     const user = await this.accessControlService.findUserById(userId);
     if (!user) throw new NotFoundException('User not found');
 
-    const expiresInSeconds =
-      expirationDays > 0 ? expirationDays * 24 * 60 * 60 : 365 * 24 * 60 * 60;
+    const safeDays = Math.min(
+      Math.max(expirationDays > 0 ? expirationDays : MAX_PAT_EXPIRATION_DAYS, 1),
+      MAX_PAT_EXPIRATION_DAYS,
+    );
+    const expiresInSeconds = safeDays * 24 * 60 * 60;
     const expiresAt = new Date(Date.now() + expiresInSeconds * 1000);
 
     // Same roles as the Backoffice session; never a developer fallback for an account
@@ -831,12 +836,11 @@ export class AuthService implements OnModuleInit {
       sub: user.id,
       email: user.email,
       name: user.name,
-      roles,
-      // JwtAuthGuard checks a SUPER_ADMIN token against the platform owner org
       organizationId: user.organizationId || user.organization?.id || null,
       organizationCode: user.organization?.code || null,
       scopes,
-      typ: BACK_OFFICE_TYP, // Permits authentication via general AuthGuards, NPM proxy, and Pub proxy
+      typ: DEVELOPER_PAT_TYP, // Strictly scoped to SDK registry proxies; rejected by JwtAuthGuard
+      jti: crypto.randomUUID(),
     };
 
     const rawToken = this.jwtService.sign(tokenPayload, {
@@ -902,6 +906,53 @@ export class AuthService implements OnModuleInit {
     token.isActive = false;
     await this.developerTokenRepo.save(token);
     return { success: true };
+  }
+
+  /**
+   * Atomically revokes an existing PAT and issues a replacement with the same name & scopes.
+   */
+  async rotateAccessToken(userId: string, tokenId: string) {
+    if (!this.developerTokenRepo) {
+      throw new NotFoundException('Token not found');
+    }
+    const existing = await this.developerTokenRepo.findOne({
+      where: { id: tokenId, userId, isActive: true },
+    });
+    if (!existing) throw new NotFoundException('Token not found');
+
+    existing.isActive = false;
+    await this.developerTokenRepo.save(existing);
+
+    const remainingDays = existing.expiresAt
+      ? Math.max(1, Math.ceil((existing.expiresAt.getTime() - Date.now()) / (24 * 60 * 60 * 1000)))
+      : MAX_PAT_EXPIRATION_DAYS;
+
+    return this.createAccessToken(
+      userId,
+      existing.name,
+      Math.min(remainingDays, MAX_PAT_EXPIRATION_DAYS),
+      existing.scopes || ['sdk:read', 'packages:read'],
+    );
+  }
+
+  /**
+   * Verifies that a Developer PAT is still active and unexpired in PostgreSQL,
+   * and records `lastUsedAt` for audit visibility.
+   */
+  async verifyDeveloperPatActive(rawToken: string): Promise<boolean> {
+    if (!this.developerTokenRepo) return true;
+    const tokenHash = sha256Hex(rawToken);
+    const record = await this.developerTokenRepo.findOne({
+      where: { tokenHash, isActive: true },
+    });
+    if (!record) return false;
+    if (record.expiresAt && record.expiresAt.getTime() <= Date.now()) {
+      return false;
+    }
+    this.developerTokenRepo
+      .update({ id: record.id }, { lastUsedAt: new Date() })
+      .catch(() => {});
+    return true;
   }
 
   // Backwards-compatible aliases for legacy callers

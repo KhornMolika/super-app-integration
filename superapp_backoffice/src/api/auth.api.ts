@@ -81,6 +81,12 @@ export const authApi = {
       method: 'DELETE',
     }),
 
+  rotateAccessToken: (id: string) =>
+    apiClient<{ success: boolean; token: string; tokenItem: AccessTokenItem }>(
+      '/api/auth/access-tokens/' + id + '/rotate',
+      { method: 'POST' },
+    ),
+
   // Backwards-compatible aliases
   getDeveloperTokens: () =>
     apiClient<{ success: boolean; tokens: AccessTokenItem[] }>('/api/auth/access-tokens', {

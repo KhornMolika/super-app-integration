@@ -367,7 +367,7 @@ A Mini App may declare a capability the Super App does not support yet. It is **
 * **Required (`required: true`)**: the Mini App registers and can be tested, but is **not launchable**: the catalog shows it with *"Unavailable until Super App vX"* and token exchange refuses it (403).
 * **One shared check** covers WebView, Flutter Package, Native SDK and Deep Link.
 
-Full policy and API fields (`launchable`, `unavailableReason`, `capabilities[]`): [ADR-004 Section 5](./ADR-004-CAPABILITY-GENERATOR-AND-SDK-RUNTIME-CONTRACT.md#5-registration-policy-for-unsupported-capabilities-graceful-degradation).
+Full policy and API fields (`launchable`, `unavailableReason`, `capabilities[]`): [ADR-004 Section 5](../08-miniapp-sdk-contract.md#5-registration-policy-for-unsupported-capabilities-graceful-degradation).
 
 ---
 
@@ -506,6 +506,6 @@ If an unwhitelisted, unsupported, or user-denied capability is invoked, the nati
 4. **`SECURITY_VIOLATION`**: Origin or domain verification failure.
 5. **`USER_CANCELLED`**: The user dismissed the native biometric dialog or camera viewfinder.
 
-*(Refer to [ADR-004: Capability Generator Flow, FSASuperApp SDK Runtime Contract & Rejection Protocol](./ADR-004-CAPABILITY-GENERATOR-AND-SDK-RUNTIME-CONTRACT.md) for full architectural specifications.)*
+*(Refer to [08-miniapp-sdk-contract.md (ADR-004): Capability Generator Flow, FSASuperApp SDK Runtime Contract & Rejection Protocol](../08-miniapp-sdk-contract.md) for full architectural specifications.)*
 
 
