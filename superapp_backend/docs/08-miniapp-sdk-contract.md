@@ -1,5 +1,5 @@
-# Architecture Decision Record (ADR-004)
-# Capability Generator Flow, FSASuperApp SDK Runtime Contract & Rejection Protocol
+# MiniApp SDK Runtime Contract
+# Capability Generator Flow, FSASuperApp SDK Contract & Rejection Protocol
 
 | Metadata | Details |
 | :--- | :--- |
@@ -77,7 +77,7 @@ sequenceDiagram
 ```
 
 ### Technical Implementation (`CapabilityCodeGeneratorService`)
-Located in `superapp_backend/src/permissions/capability-code-generator.service.ts`:
+Located in `superapp_backend/src/capabilities/capability-code-generator.service.ts`:
 * **AndroidManifest Injection**: Formats and inserts `<uses-permission android:name="..." />` without breaking XML schema.
 * **iOS Info.plist Injection**: Formats `<key>NS...UsageDescription</key>` with localized enterprise justification.
 * **Flutter `pubspec.yaml` Resolution**: Injects audited, pinned pub dependencies (e.g. `mobile_scanner: ^5.2.3`, `local_auth: ^2.2.0`).

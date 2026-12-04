@@ -1,6 +1,6 @@
 # 10 — Design System
 
-> Visual tokens, 60-30-10 color hierarchy, typography, and dark mode standards defined in [globals.css](../superapp_backoffice/src/app/globals.css).
+> Visual tokens, 60-30-10 color hierarchy, typography, and dark mode standards defined in [globals.css](../../superapp_backoffice/src/app/globals.css).
 
 ---
 

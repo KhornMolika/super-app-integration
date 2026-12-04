@@ -1,14 +1,26 @@
 # FSA SuperApp Platform: Database Schema Master Plan
 
 > [!IMPORTANT]
-> **Authoritative Specification Document**: This document outlines the reviewed database schema, entity relationships, decoupled status lifecycles, and in-house Single Sign-On (SSO) architecture for the FSA SuperApp ecosystem.
-> **Status**: Approved Architecture (Ready for phased non-destructive implementation).
+> **Architecture & Design Blueprint:** Outlines the target database schema, entity relationships, decoupled status lifecycles, and in-house Single Sign-On (SSO) architecture for the FSA SuperApp ecosystem.  
+> **Live Codebase Reference:** For the currently implemented TypeORM entities and RBAC matrix, see [02-domain-model.md](../02-domain-model.md), [04-auth-and-rbac.md](../04-auth-and-rbac.md), and [ERD.md](../ERD.md).
+
+### Table of Contents
+1. [Executive Summary & Core Design Principles](#1-executive-summary--core-design-principles)
+2. [Complete Ecosystem ERD](#2-complete-ecosystem-erd-entity-relationship-diagram)
+3. [Decoupled Status Architecture & Workflows](#3-decoupled-status-architecture--workflows)
+4. [Why Some Tables Have No Direct Foreign Keys](#4-why-some-tables-have-no-direct-foreign-keys)
+5. [Streamlined `organizations` Schema & Behavioral Matrix](#5-streamlined-organizations-schema--behavioral-matrix)
+6. [Identity, Profiles & Role Hierarchy](#6-identity-profiles--role-hierarchy)
+7. [MiniApp Governance, Ownership & Audience Distribution](#7-miniapp-governance-ownership--audience-distribution)
+8. [MiniApp Normalization: Universal Registry & Method Configs](#8-miniapp-normalization-universal-registry--method-configs)
+9. [In-House MiniApp Token Exchange (SSO) Architecture](#9-in-house-miniapp-token-exchange-sso-architecture)
+10. [Phased Implementation & Non-Destructive Migration Roadmap](#10-phased-implementation--non-destructive-migration-roadmap)
 
 ---
 
 ## 1. Executive Summary & Core Design Principles
 
-The FSA SuperApp ecosystem serves as a multi-agency digital governance and MiniApp distribution hub for the Non-Bank Financial Services Authority (FSA) of Cambodia, its 11 sector regulatory authorities, and the public. The architecture is built around **6 foundational principles**:
+The FSA SuperApp ecosystem serves as a multi-agency digital governance and MiniApp distribution hub for the Non-Bank Financial Services Authority (FSA) of Cambodia, its supervised regulatory authorities (`FSA`, `FINTC`, `IRC`, `SERC`, `SSRC`, `TRC`, `AAR`, `REBC`), authorized partners, and the public. The architecture is built around **6 foundational principles**:
 
 1. **One Identity, Decoupled Profiles & Simplified RBAC**:
    - Replaces monolithic user accounts with a central **`identities`** credential vault.
@@ -17,11 +29,11 @@ The FSA SuperApp ecosystem serves as a multi-agency digital governance and MiniA
      $$\text{SUPER\_ADMIN} \supset \text{ADMIN} \supset \text{MA\_DEVELOPER} \supset \text{STAFF}$$
      where `ADMIN` is strictly a **Sector Regulatory Authority Admin** (e.g. SERC or ACAR Admin) scoped to their agency, and `STAFF` represents general personnel (Accountants, Designers, Inspectors) who consume mobile apps (such as the FSA HR App) without backoffice administrative access.
 2. **Multi-Agency Tenancy with Strict Relational Integrity**:
-   - `organizations` is the single source of truth for the 11 FSA regulatory authorities and partner entities (`FSA`, `SERC`, `ACAR`, `IRC`, `TR`, `FTC`, etc.).
+   - `organizations` is the single source of truth for FSA's General Secretariat, FinTech Center, supervised regulators, and partner entities (`FSA`, `FINTC`, `IRC`, `SERC`, `SSRC`, `TRC`, `AAR`, `REBC`, etc.).
    - `mini_apps.organizationId` enforces legal ownership with an `ON DELETE RESTRICT` constraint.
    - `staff_profiles.organizationId` scopes employees and developers so they can collaborate on projects within their agency while remaining strictly isolated from other agencies' private apps.
 3. **Decoupled Status Dimensions (Zero-Downtime Releases)**:
-   - Separates **MiniApp Master Lifecycle** (`mini_apps.lifecycleStatus`: `DRAFT` $\rightarrow$ `SUBMITTED` $\rightarrow$ `IN_REVIEW` $\rightarrow$ `APPROVED_FOR_TESTING` $\rightarrow$ `BUILDING_STAGE_1` $\rightarrow$ `TESTING` $\rightarrow$ `TEST_PASSED` $\rightarrow$ `BUILDING_STAGE_2` $\rightarrow$ `ACTIVE` $\leftrightarrow$ `SUSPENDED` $\rightarrow$ `ARCHIVED`) from **Runtime Availability Gate** (`mini_apps.availabilityStatus`: `ENABLED`, `INACTIVE`, `SUSPENDED`), **Version Release History** (`mini_app_versions.status`: `DRAFT`, `TESTING`, `ACTIVE`, `PREVIOUS`, `DEPRECATED`), and **CI/CD Pipeline Details** (`mini_app_builds.buildStatus` & `validationStatus`).
+   - Separates **MiniApp Catalog Status** (`mini_apps.status`: `DRAFT`, `LIVE`, `SUSPENDED`, `ARCHIVED`) from **Version Release Stage** (`mini_app_versions.status`: `DRAFT` $\rightarrow$ `SUBMITTED` $\rightarrow$ `IN_REVIEW` $\rightarrow$ `APPROVED` $\rightarrow$ `TESTING` $\rightarrow$ `TEST_PASSED` $\rightarrow$ `ACTIVE` $\rightarrow$ `PREVIOUS` / `DEPRECATED`), **Availability Events** (`mini_app_status_events`), and **CI/CD Run History** (`mini_app_scans` & `mini_app_builds`).
    - Ensures an active MiniApp continues serving citizens without disruption while a new version is being compiled, scanned, or reviewed.
 4. **Regulatory Forensic Auditability**:
    - `audit_logs` records actions immutably without foreign key constraints, using snapshot strings (`actorId`, `actorName`, `actorEmail`, `actorRole`, `resourceId`) to guarantee that legal audit trails remain tamper-evident forever, even after accounts or test apps are deleted.
@@ -112,7 +124,7 @@ erDiagram
         uuid id PK
         uuid identityId FK, UK "1:1 with identities (ON DELETE CASCADE)"
         uuid organizationId FK "Mandatory Agency Tenancy (ON DELETE RESTRICT)"
-        uuid roleId FK "SUPER_ADMIN, ADMIN, MA_DEVELOPER, STAFF"
+        uuid roleId FK "SUPER_ADMIN, ADMIN, DEVELOPER, STAFF"
         varchar staffId "Unique per agency, e.g. FSA-STAFF-0301"
         varchar position "Job title, e.g. Senior Accountant, Inspector"
         varchar phoneNumber "Official work contact"
@@ -147,7 +159,7 @@ erDiagram
 
     ROLES {
         uuid id PK
-        varchar name UK "SUPER_ADMIN, ADMIN, MA_DEVELOPER, STAFF"
+        varchar name UK "SUPER_ADMIN, ADMIN, DEVELOPER, STAFF"
         text description
         boolean isActive
         timestamptz createdAt
@@ -178,8 +190,7 @@ erDiagram
         uuid organizationId FK "Agency Owner (ON DELETE RESTRICT)"
         uuid ownerId FK "Lead Maintainer (identities.id, ON DELETE SET NULL)"
         varchar integrationMethod "WEBVIEW, FLUTTER_PACKAGE, NATIVE_SDK, DEEP_LINK"
-        varchar lifecycleStatus "DRAFT, SUBMITTED, IN_REVIEW, APPROVED_FOR_TESTING, BUILDING_STAGE_1, TESTING, TEST_PASSED, BUILDING_STAGE_2, ACTIVE, SUSPENDED, ARCHIVED"
-        varchar availabilityStatus "ENABLED, INACTIVE, SUSPENDED"
+        varchar status "DRAFT, LIVE, SUSPENDED, ARCHIVED"
         varchar targetAudience "PUBLIC, ALL_FSA_STAFF, ORGANIZATION_ONLY"
         varchar supportEmail
         varchar alertTelegramChatId "CI/CD alerts channel"
@@ -572,7 +583,7 @@ In enterprise systems, omitting foreign keys is done deliberately for resilience
        - PostgreSQL cannot put a foreign key on elements inside a JSONB array.
        - `capability_proposals.capabilityKey` names a capability that does not exist yet, until it is approved and shipped.
        - The catalog is synced from the Super App source on boot and is never hard-deleted: retired capabilities get `isActive = false` / `isDeprecated = true`, so historical versions keep pointing at a real row.
-     - **Why a FK is also undesirable**: the platform policy is *disable, don't fail*. A Mini App may register with a capability the Super App does not support yet, and that capability stays disabled until a host release adds it ([ADR-004 Section 5](./ADR-004-CAPABILITY-GENERATOR-AND-SDK-RUNTIME-CONTRACT.md#5-registration-policy-for-unsupported-capabilities-graceful-degradation)). A foreign key would reject such a registration outright.
+     - **Why a FK is also undesirable**: the platform policy is *disable, don't fail*. A Mini App may register with a capability the Super App does not support yet, and that capability stays disabled until a host release adds it ([SDK Contract Section 5](../08-miniapp-sdk-contract.md#5-registration-policy-for-unsupported-capabilities-graceful-degradation)). A foreign key would reject such a registration outright.
      - **How unsupported keys are handled**: the `capability_gate` stage checks every declared key with `CapabilitiesService.findByKey()` and reports `CAP_UNSUPPORTED_<KEY>`. An optional capability gets a LOW finding and is disabled; a required one gets a MEDIUM finding and makes the Mini App not launchable ("Unavailable until Super App vX"). Supported/disabled is computed when read, never stored, so a capability switches on automatically once the catalog sync adds it.
      - **Coverage**: all four integration methods run the shared `CapabilityGateService` check (`capability_gate` is mandatory for every method).
      - **Accepted trade-off**: the database itself does not reject an unknown key; integrity depends on the gate and on the launch check in token exchange. If database enforcement is ever required, the preferred option is a `miniapp_version_capabilities` link table (`versionId`, `capabilityKey` FK to `capability_definitions.key`, `purpose`, `termsUrl`) filled at version promotion. It enforces released versions only, so drafts keep the friendly findings.
@@ -923,90 +934,15 @@ sequenceDiagram
 
 ---
 
-## 10. Phased Implementation & Non-Destructive Migration Roadmap
+## 10. Completed Migration Summary
 
-To transition safely without corrupting existing data or causing downtime, the migration is executed in structured phases:
+All six non-destructive schema migration phases have been executed and verified in `superapp_backend/src/migrations/`:
 
-```markdown
-- [x] **Phase 1: Create New Core Identity Tables (DDL Execution)**
-  - [x] Create `identities` table with lowercase email constraint, credentials, lockout, and session revocation timestamps.
-  - [x] Create `staff_profiles` table with agency tenancy, role relation, unique staff ID, and employment fields.
-  - [x] Create `consumer_profiles` table with phone number, deletionRequestedAt, and purgeAfter fields.
-  - [x] Implemented TypeORM migration: `1794200000000-CreateIdentitiesAndProfilesSchema.ts`.
-
-- [x] **Phase 2: Transactional Data Migration Script**
-  - [x] Created `scripts/migrate-to-identities-schema.mjs` with atomic PostgreSQL transaction (`BEGIN ... COMMIT`).
-  - [x] Migrate rows from `users` -> `identities` (credentials) and `staff_profiles` (employment details).
-  - [x] Migrate rows from `end_users` -> `identities` (if unique) and `consumer_profiles`.
-  - [x] Handle dual-profile resolution (if same email exists in both, link both staff & consumer profiles to one identity).
-
-- [x] **Phase 3: Foreign Key Re-Anchoring**
-  - [x] Missing `identities` columns added and all identity FKs repointed from legacy `"user"` / `end_users` to `identities(id)`, with legacy ids remapped by email: `1794300000000-AlignIdentitiesColumnsAndForeignKeys.ts`.
-  - [x] Repoint `mini_apps.ownerId` -> `identities(id)` (`ON DELETE SET NULL`).
-  - [x] Repoint `mini_app_collaborators.userId` -> `identityId REFERENCES identities(id)`.
-  - [x] Repoint `notifications.userId` -> `identityId REFERENCES identities(id)`.
-  - [x] Repoint `developer_tokens.userId` -> `identityId REFERENCES identities(id)`. Developer and personal access tokens share this table; there is no separate `access_tokens` table.
-  - [x] Repoint `end_user_refresh_tokens.endUserId` -> `refresh_tokens.identityId REFERENCES identities(id)`.
-  - [x] Repoint `capability_proposals.requestedById` -> `identities(id)` (`ON DELETE SET NULL`).
-
-- [x] **Phase 3b: Physical Schema Alignment** (`1794400000000-MatchSchemaMasterPlan.ts`)
-  - [x] Tables renamed to the documented names: `roles`, `permissions`, `notifications`, `mini_app_versions`, `mini_app_builds`, `mini_app_legal`, `mini_app_issues`, `refresh_tokens`.
-  - [x] Identity FK columns renamed to `identityId`. Entity properties keep their old names (`userId`, `endUserId`) through column mapping, so API responses are unchanged.
-  - [x] `mini_apps.organizationId` is `NOT NULL` with `ON DELETE RESTRICT`. Legacy rows were resolved by organization code, then name, then the owner's agency, then the root FSA authority.
-  - [x] `organizations.code` is `NOT NULL UNIQUE`. Missing codes were generated from name initials and duplicates suffixed (`-2`, `-3`, ...). New organizations get a generated code when none is supplied.
-  - [x] `organizations.status` gained `SUSPENDED`. It is still a PostgreSQL enum rather than `VARCHAR`; the allowed values match the doc.
-  - [x] `UQ_staff_agency_staffId` (unique `organizationId` + `staffId`). Existing duplicates were suffixed.
-  - [x] Legacy tables dropped after a final copy of legacy capability rows: `user`, `end_users`, `user_roles`, `permission_proposals`, `permission_definitions`, `miniapp_activities`. **Irreversible: take a database backup before deploying.**
-  - [x] Kept because live entities still use them: `auth_otps`, `superapp_capabilities`, `end_user_email_verification_tokens`.
-
-- [x] **Phase 3c: Remaining Differences From This Specification**
-  - [x] **Run history (`mini_app_scans`, `mini_app_builds`)**, in steps:
-    - [x] 1a Expand (migration `CreateMiniAppScans`): `mini_app_scans` holds one row per scan run (scope `APP` or `REVISION`, status, stages, report, errors, checks), so a failed revision scan no longer looks like the live version's result. `mini_app_builds` lost its unused `validation*` columns and gained `buildType`. Existing state is backfilled. Triggers `trg_mini_app_scan_sync` and `trg_mini_app_build_sync` copy every change of the legacy `mini_apps` columns (and of the scan fields in `pendingRevision`) into a run row; a trigger error only logs a WARNING. History endpoints: `GET /mini-apps/:id/scans`, `GET /mini-apps/:id/builds`.
-    - [x] 1b Writers record runs directly (with `actorId`) through `MiniAppRunsService`, and reads (build inclusion, detail page, four-eyes submitter) use the run tables.
-    - [x] 1c Contract (migration `DropRunColumnsFromMiniApps`): the `validation*` and `build*` columns and the two triggers are gone from `mini_apps`; API responses still carry those fields, filled from the latest runs. (`securityChecks` stays: it is configuration, not a run.)
-  - [x] **Capabilities per version (`mini_app_version_capabilities`)**, in steps:
-    - [x] 2a Expand (migration `CreateMiniAppVersionCapabilities`): one row per capability key per version (`required`, `purpose`, the entry as declared, `REQUESTED`/`APPROVED`, `approvedById`/`approvedAt`). `mini_app_versions` rows are written again (`MiniAppVersionsService`; nothing had written them since `versionHistory` stopped being a column): an unreleased app has one working row (DRAFT, TESTING, then ACTIVE), a live app one ACTIVE row and, while a revision is pending, one DRAFT row for it. A subscriber syncs the rows after every committed save of a mini app; approve, publish revision and rollback are explicit calls. The backfill normalized old statuses and marked surplus rows DEPRECATED (no rows deleted). `GET /mini-apps/:id/version-capabilities`.
-    - [x] 2b-i Phone reads: the mobile catalog and the token exchange serve the capabilities of the version each app is on (ACTIVE row, else its TESTING/DRAFT working row; `MiniAppVersionsService.servingCapabilities`). An app without a version row falls back to `mini_apps.capabilities`.
-    - [x] 2b-ii See below (done after step 3b).
-  - [x] **Pending revision as a version row** (step 3): the DRAFT row holds the whole revision, not only its capabilities; `pendingRevision` goes.
-    - [x] 3a Expand (migration `AddRevisionToMiniAppVersions`): `mini_app_versions.revision` (the staged revision, never serialized: it can hold integration secrets), `reviewStatus`, `submittedAt`, kept in step with `pendingRevision` by the version sync (the raw `jsonb_set` in the scanned-artifact publisher re-syncs explicitly). `GET /mini-apps/:id/versions` lists the real rows only (no more made-up history); the Version history tab shows the DRAFT row with its review state.
-    - [x] 3b Contract (migration `DropPendingRevisionFromMiniApps`): `mini_apps.pendingRevision` is gone. `MiniApp.pendingRevision` is a plain property: filled after load from the eager versions (`@AfterLoad`, same rule as `revisionRowOf`) or `attachRevisions` for query-builder lists, and written by `persistRevision` after every save in the writers (DRAFT row of a live app, made if missing; working row of an unreleased app; `null` deletes the DRAFT row). The scan publisher's atomic `jsonb_set` now patches the version row (`patchRevisionConfig`). Reads are unchanged.
-    - [x] 2b-ii Contract (migration `DropCapabilityJsonColumns`): `mini_apps.capabilities` and `mini_app_versions.permissions` are gone. `MiniAppVersion.capabilities` is an eager relation to its capability rows and `permissions` is filled from them after load; `MiniApp.capabilities` is filled from the version it serves (ACTIVE, else TESTING, else DRAFT). Writers call `persistAppVersions` (capabilities to the live or working row, then the revision); `create()` drops non-columns, so a new app's capabilities are set by hand.
-  - [x] **Integration config on the version** (step 4): `integrationConfig`, verification fields and `homeWidget` move to `mini_app_versions`; the mobile response keeps its shape.
-    - [x] 4a Expand (migration `IntegrationOnVersions`): `mini_app_versions.integrationMethod` and `homeWidget` (next to `integrationConfig`), `mini_apps.liveVersionId` (FK, SET NULL). The live or working row follows the app's integration (subscriber watches the three columns; raw `jsonb` patches re-sync explicitly), a live app's DRAFT row holds the revision's. The mobile catalog builds each item from the served version (`servingVersions`); items keep their shape.
-    - [x] 4b Contract (migration `SlimMiniAppsAndVersions`): `mini_apps.integrationConfig`, `homeWidget`, `verificationToken`, `isDomainVerified`, `domainVerifiedAt` are gone; the verification fields live inside `mini_app_versions.integrationConfig` as section 8 describes. `MiniApp` keeps them as properties filled from the version it serves (`@AfterLoad`; `attachRevisions` for query-builder lists) and written by `persistAppVersions`; atomic config patches go to that row (`patchServingConfig`). `create()`/`merge()` copy them by hand. Phones never get the verification fields. `mini_apps.integrationMethod` stays (section 8 keeps it).
-  - [x] `mini_apps` slimming (Section 8): `validation*`, `build*` (1c), `pendingRevision` (3b), `capabilities` (2b-ii), the integration and verification fields (4b) and the unused `sharingScope` are gone. Kept on purpose, beyond the section 8 DDL: `securityChecks` (which scans run: configuration, not a run), `suspension` and `archiveRequest` (governance state of the suspend and archive flows), `liveVersionId` (pointer to the ACTIVE version row, next to the `currentReleaseVersion` cache).
-  - [x] `mini_app_versions` top-level leftovers (`packageName`, `gitRef`, `sourceType`, `saVersion`, `artifactUrl`, `apkSize`, `checksum` as `archiveChecksum`, `buildNumber`, `jenkinsJobUrl`) are folded into `integrationConfig` and dropped, as is the unmapped `type` (`SlimMiniAppsAndVersions`). Build artifacts live in `mini_app_builds`; capabilities in `mini_app_version_capabilities`. Added beyond the spec: `revision`, `reviewStatus`, `submittedAt` (step 3), `integrationMethod`, `homeWidget` (step 4).
-  - [x] `organizations` keeps `domain`, `contactEmail`, `contactPhone`, `metadata`: used by the organization screens; accepted additions to the spec.
-  - [x] `identities` keeps `deletionRequestedAt`, `purgeAfter` (account deletion window, also on `consumer_profiles`) and `telegramChatId`, `telegramUsername`, `telegramConnectedAt` (Telegram alerts): used features, accepted additions to the spec.
-
-- [x] **Phase 4: NestJS Backend Entity & Service Refactor**
-  - [x] Implement `Identity`, `StaffProfile`, and `ConsumerProfile` TypeORM entities.
-  - [x] Implement `POST /api/mobile/auth/token-exchange` endpoint in `MobileAuthService` (RFC 8693 SSO with audience & agency locks).
-  - [x] Ensure `GET /api/mobile/auth/profile` preserves the exact `ProfileResponse` contract.
-  - [x] Ensure Backoffice users projection (`FormattedUserResponse`) preserves full compatibility with Next.js backoffice.
-  - [x] Refactor AccessControl, Notifications, Organizations, Audit, and Mobile modules.
-
-- [x] **Phase 5: Verification & Safety Sign-off**
-  - [x] Verify official accounts (`molikakhorn71@gmail.com`, `lymoly1122@gmail.com`) seed and authenticate properly.
-  - [x] Verify mobile sign-in returns full staff profile (`staffId`, `position`, `organizationUnit`).
-  - [x] Verified zero TypeScript compilation errors in backend (`pnpm run build`).
-  - [x] Verified zero Next.js build errors in backoffice (`pnpm --dir superapp_backoffice build` - 42/42 pages).
-  - [x] Ran backend unit tests: **72 passed, 72 total test suites; 716 passed, 716 total tests**.
-  - [x] Safely deleted legacy entities `user.entity.ts` and `end-user.entity.ts`.
-
-- [x] **Phase 6: One Status Per Question** (target model in the note at the top of section 3)
-  - [x] 6.0a `mini_app_versions` capability relation renamed `capabilityRows`; `capabilities` on both `MiniApp` and `MiniAppVersion` now means the declared list (responses unchanged: versions still send it as `permissions`). Per-method `integrationConfig` types and `integrationConfigFor()` in `miniapps/integration-config.ts`.
-  - [x] 6.0 Cleanup, no migration: `MiniAppStatus` (a copy of the lifecycle enum), the `TERMINATED` alias and the unused `MiniAppSharingScope` enum are removed; the `MiniApp` properties filled from other tables (`integrationConfig`, `capabilities`, `pendingRevision`, the scan and build fields) have real types instead of `any`.
-  - [x] 6a Expand (migration `AddAppAndVersionStatus`):
-    - [x] `mini_apps.status` varchar(20) NOT NULL DEFAULT `'DRAFT'` (entity property `appStatus`: `status` stays the API alias of the lifecycle), backfilled: `ARCHIVED` lifecycle -> `ARCHIVED`; `SUSPENDED` lifecycle or availability -> `SUSPENDED`; `ACTIVE` lifecycle or `PRODUCTION` availability -> `LIVE`; everything else -> `DRAFT`. (No "has an ACTIVE row" rule: the runtime uses the same rules as the backfill, `status/app-status.ts`.) A leftover `status` column from the first schema, unmapped since `AlignMiniAppAndPlatformSchema`, is dropped first.
-    - [x] `mini_app_versions.status` takes the stages: an unreleased app's working row from `lifecycleStatus`, a live app's revision row from `reviewStatus`. Mapping: `SUBMITTED`, `IN_REVIEW`, `CHANGES_REQUESTED`, `REJECTED`, `TESTING`, `TEST_PASSED` as they are; `APPROVED`, `APPROVED_FOR_TESTING`, `BUILDING`, `BUILDING_STAGE_1`, `BUILD_FAILED` -> `APPROVED` (building and a failed build are the build run); `BUILDING_STAGE_2` -> `TEST_PASSED`.
-    - [x] Indexes `(miniAppId, status)` on `mini_app_versions` and `status` on `mini_apps`.
-    - [x] The row being worked on is any stage (`revisionRowOf`), the served row ACTIVE else that row (`servingRowOf`); `MiniApp.versionStage` is its status.
-  - [x] 6b Writers write both: `appStatus` follows every save; raw `UPDATE`s of `lifecycleStatus` (release assembly, test build start, validation reset) go through `applyLifecycle()`, which writes the app status and the version stage together. Build tracking reads the build runs (`appIdsWithBuildInProgress`), not a `BUILDING` lifecycle.
-  - [x] 6c Reads use the new columns: `isMiniAppLive`, the mobile catalog filter and the token exchange, by phone build (`X-Super-App-Build`, from Jenkins `--dart-define=SUPERAPP_BUILD`, which follows `MINIAPP_SET`): the official build sees `LIVE` apps only, a test build (and the Backoffice sandbox) also unreleased apps whose version is `TESTING` or `TEST_PASSED`; no header counts as the official build, build inclusion (candidates by status, the stage checked in memory), the Backoffice list filters and sorting. The catalog item keeps `status` with its values (`ACTIVE` when live, else the served version's stage). In-memory reads of `lifecycleStatus` / `availabilityStatus` stay: they are worked out from the new columns.
-  - [x] 6d Backoffice: a Status badge (`Draft`, `Live`, `Suspended`, `Archived`) and a Version badge (the stage of the version being worked on, `Next:` for a live app's new version, `Building` / `Build failed` from the latest build run); the list filters are Status (with Archived) and Version stage; Version history labels every stage. Scan and build stay in the Checks column. The lifecycle banners still read the lifecycle value, which is worked out the same way.
-  - [x] 6e Contract (migration `DropLegacyAppStatus`): `mini_apps.lifecycleStatus`, `availabilityStatus`, `currentReleaseVersion`, `draftVersion` and `mini_app_versions.reviewStatus` are gone. `MiniApp.lifecycleStatus` / `availabilityStatus` are getters (from `appStatus`, `versionStage` and the latest build run) and setters (they set `appStatus` and `versionStage`; the version sync subscriber or `persistAppVersions` writes the stage to the row); `currentReleaseVersion` is filled from the served row. Responses keep all three; a version's `reviewStatus` comes from its revision. `down` restores the columns from the new ones. **Take a database backup before deploying.**
-    - Kept, unlike first planned: `mini_apps.activeTestVersion`. It is the Super App test build an app was last put in (e.g. `v0.2.1`), not a mini app version, and the Super App service looks apps up by it to decide whether a version number can be reused.
-  - [x] 6f `suspension` and `archiveRequest` move from jsonb on `mini_apps` to `mini_app_status_events` (migration `CreateMiniAppStatusEvents`): one row per suspend, resume, archive request, decline, archive and restore, with actor, reason and the availability before. The app's `suspension` / `archiveRequest` are replayed from these rows after load (`status/status-events.ts`), so responses keep their shape and the full history stays.
-```
+| Phase | Migration / Scope | Outcome |
+| :---: | :--- | :--- |
+| **1** | `CreateIdentitiesAndProfilesSchema` | Created `identities`, `staff_profiles`, and `consumer_profiles` tables |
+| **2** | `migrate-to-identities-schema.mjs` | Transactional data migration & dual-profile identity resolution |
+| **3** | `AlignIdentitiesColumnsAndForeignKeys` & `MatchSchemaMasterPlan` | Repointed FKs to `identities(id)`, normalized table names, enforced `mini_apps.organizationId NOT NULL` (`ON DELETE RESTRICT`), dropped legacy tables |
+| **3c** | `CreateMiniAppScans`, `CreateMiniAppVersionCapabilities`, `AddRevisionToMiniAppVersions`, `IntegrationOnVersions`, `SlimMiniAppsAndVersions` | Extracted run history (`mini_app_scans`, `mini_app_builds`), normalized per-version capabilities, moved staged revisions and `integrationConfig` onto `mini_app_versions` |
+| **4–5** | NestJS Entity & Service Refactor | Implemented `Identity`, `StaffProfile`, `ConsumerProfile`, RFC 8693 token exchange (`POST /api/mobile/auth/token-exchange`), and removed legacy `user.entity.ts` / `end-user.entity.ts` |
+| **6** | `AddAppAndVersionStatus`, `DropLegacyAppStatus`, `CreateMiniAppStatusEvents` | Consolidated to one status per question (`mini_apps.status`, `mini_app_versions.status`, `mini_app_status_events`) |

@@ -21,7 +21,7 @@
 
 ### Releases, Preview & Content
 - `/releases`, `/releases/compare` — SuperApp release assembly, test/release builds, and version diffing
-- `/superapp` — SuperApp host configuration & status
+- `/superapp` — Redirects to `/releases` (SuperApp ecosystem & release hub)
 - `/preview` — Embedded `superapp-web` live preview
 - `/banners` — Mobile home carousel banner manager
 - `/notifications`, `/notifications/[id]` — Notification center
