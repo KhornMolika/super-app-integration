@@ -1390,8 +1390,38 @@ export class MiniappMutationHelper {
     return updated || merged;
   }
 
+  private checkDartSdkCompatibility(sdkConstraint?: string): {
+    compatible: boolean;
+    hostDartSdk: string;
+    message?: string;
+  } {
+    const hostDartSdk = (process.env.SUPERAPP_DART_SDK_VERSION || '3.12.0').trim();
+    if (!sdkConstraint || typeof sdkConstraint !== 'string') {
+      return { compatible: true, hostDartSdk };
+    }
+    const minMatch = sdkConstraint.match(/(?:\^|>=|>)?\s*(\d+)\.(\d+)\.(\d+)/);
+    const hostMatch = hostDartSdk.match(/^(\d+)\.(\d+)\.(\d+)/);
+    if (!minMatch || !hostMatch) {
+      return { compatible: true, hostDartSdk };
+    }
+    const req = [Number(minMatch[1]), Number(minMatch[2]), Number(minMatch[3])];
+    const host = [Number(hostMatch[1]), Number(hostMatch[2]), Number(hostMatch[3])];
+    const isStrictGt = sdkConstraint.trim().startsWith('>') && !sdkConstraint.trim().startsWith('>=');
+    const cmp =
+      req[0] !== host[0] ? req[0] - host[0] : req[1] !== host[1] ? req[1] - host[1] : req[2] - host[2];
+    if (cmp > 0 || (cmp === 0 && isStrictGt)) {
+      return {
+        compatible: false,
+        hostDartSdk,
+        message: `Incompatible Dart SDK constraint "${sdkConstraint}" in pubspec.yaml: SuperApp host runs Dart ${hostDartSdk}. Please update environment.sdk to "^${hostDartSdk}".`,
+      };
+    }
+    return { compatible: true, hostDartSdk };
+  }
+
   async inspectPackageArtifact(file: Express.Multer.File) {
     const res = this.storageService.inspectPackageArchive(file);
+    const sdkCheck = this.checkDartSdkCompatibility(res.pubspec?.environment?.sdk);
     const detected =
       await this.permissionDetectorHelper.detectFromPubspecDependencies(
         res.pubspec?.dependencies || {},
@@ -1399,6 +1429,8 @@ export class MiniappMutationHelper {
       );
     return {
       ...res,
+      sdkCompatible: sdkCheck.compatible,
+      ...(sdkCheck.message ? { sdkCompatibilityError: sdkCheck.message } : {}),
       detectedPermissions: detected,
     };
   }
@@ -1408,6 +1440,7 @@ export class MiniappMutationHelper {
     miniAppId?: string,
     version?: string,
   ) {
+    let storageId = miniAppId;
     if (miniAppId && miniAppId !== 'draft') {
       try {
         const isUuid =
@@ -1419,13 +1452,16 @@ export class MiniappMutationHelper {
             ? { where: { id: miniAppId } }
             : { where: { appId: miniAppId } },
         );
+        if (app?.appId) {
+          storageId = app.appId;
+        }
         if (app?.integrationConfig?.packageStoragePath) {
           const oldPath = app.integrationConfig.packageStoragePath;
           const cleanOrigName = (file.originalname || 'package.zip').replace(
             /[^a-zA-Z0-9.-]/g,
             '_',
           );
-          const expectedNewKey = `pending/${miniAppId}/${version || '1.0.0'}/${cleanOrigName}`;
+          const expectedNewKey = `pending/${storageId}/${version || '1.0.0'}/${cleanOrigName}`;
           if (oldPath !== expectedNewKey) {
             await this.storageService.deleteObject(
               this.storageService.packageSubmissionsBucket,
@@ -1442,17 +1478,22 @@ export class MiniappMutationHelper {
 
     // Logged both ways: a submit that later reports "not found in Nexus" can then be
     // told apart from "no archive was ever sent" in the backend log
-    const label = `${file?.originalname || 'archive'} (${file?.size ?? '?'} bytes) for ${miniAppId || 'draft'} ${version || ''}`.trim();
-    let res: Awaited<ReturnType<StorageService['uploadPackageArchive']>>;
-    try {
-      res = await this.storageService.uploadPackageArchive(
-        file,
-        miniAppId,
-        version,
-      );
-    } catch (err: any) {
-      this.logger.warn(`Package archive upload to MinIO failed: ${label}: ${err?.message || err}`);
-      throw err;
+    const label = `${file?.originalname || 'archive'} (${file?.size ?? '?'} bytes) for ${storageId || 'draft'} ${version || ''}`.trim();
+    const res = await (async () => {
+      try {
+        return await this.storageService.uploadPackageArchive(
+          file,
+          storageId,
+          version,
+        );
+      } catch (err: any) {
+        this.logger.warn(`Package archive upload to MinIO failed: ${label}: ${err?.message || err}`);
+        throw err;
+      }
+    })();
+    const sdkCheck = this.checkDartSdkCompatibility(res.pubspec?.environment?.sdk);
+    if (!sdkCheck.compatible) {
+      throw new BadRequestException(sdkCheck.message);
     }
     this.logger.log(`Package archive uploaded to MinIO: ${label} -> ${res?.packageStoragePath || res?.minioKey || '?'}`);
     const detected =

@@ -80,11 +80,28 @@ export async function prepareDraftPayload(
     delete payload.integrationConfigFlutter;
   } else {
     if (pendingArchiveFile && payload.integrationConfigFlutter?.sourceType !== SourceType.GIT) {
+      // Check name/appId uniqueness before uploading the archive so duplicates fail clearly
+      if (payload.appId?.trim() || payload.name?.trim()) {
+        const existsRes = await miniappsApi.checkExists({
+          appId: payload.appId?.trim() || undefined,
+          name: payload.name?.trim() || undefined,
+        });
+        const taken = [
+          existsRes.nameExists && `name "${payload.name?.trim()}"`,
+          existsRes.appIdExists && `App ID "${payload.appId?.trim()}"`,
+        ].filter(Boolean);
+        if (taken.length > 0) {
+          throw new ArchiveUploadError(
+            `A MiniApp with this ${taken.join(' and ')} already exists.`,
+          );
+        }
+      }
       // (a Git source never uploads an archive picked before switching to Git)
       try {
         const uploadFormData = new FormData();
         uploadFormData.append('file', pendingArchiveFile);
         if (payload.appId) uploadFormData.append('miniAppId', payload.appId);
+        uploadFormData.append('isRegistration', 'true');
         const ver =
           payload.integrationConfigFlutter?.versionConstraint?.replace(/^[\^~>=<]+/, '') || '1.0.0';
         uploadFormData.append('version', ver);
@@ -152,11 +169,28 @@ export async function prepareSubmitPayload(
     delete payload.integrationConfigFlutter;
   } else {
     if (pendingArchiveFile && payload.integrationConfigFlutter?.sourceType !== SourceType.GIT) {
+      // Check name/appId uniqueness before uploading the archive so duplicates fail clearly
+      if (payload.appId?.trim() || payload.name?.trim()) {
+        const existsRes = await miniappsApi.checkExists({
+          appId: payload.appId?.trim() || undefined,
+          name: payload.name?.trim() || undefined,
+        });
+        const taken = [
+          existsRes.nameExists && `name "${payload.name?.trim()}"`,
+          existsRes.appIdExists && `App ID "${payload.appId?.trim()}"`,
+        ].filter(Boolean);
+        if (taken.length > 0) {
+          throw new ArchiveUploadError(
+            `A MiniApp with this ${taken.join(' and ')} already exists.`,
+          );
+        }
+      }
       // (a Git source never uploads an archive picked before switching to Git)
       try {
         const uploadFormData = new FormData();
         uploadFormData.append('file', pendingArchiveFile);
         if (payload.appId) uploadFormData.append('miniAppId', payload.appId);
+        uploadFormData.append('isRegistration', 'true');
         const ver =
           payload.integrationConfigFlutter?.versionConstraint?.replace(/^[\^~>=<]+/, '') || '1.0.0';
         uploadFormData.append('version', ver);
