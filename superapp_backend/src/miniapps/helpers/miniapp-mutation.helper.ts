@@ -1399,22 +1399,57 @@ export class MiniappMutationHelper {
     if (!sdkConstraint || typeof sdkConstraint !== 'string') {
       return { compatible: true, hostDartSdk };
     }
-    const minMatch = sdkConstraint.match(/(?:\^|>=|>)?\s*(\d+)\.(\d+)\.(\d+)/);
     const hostMatch = hostDartSdk.match(/^(\d+)\.(\d+)\.(\d+)/);
-    if (!minMatch || !hostMatch) {
+    if (!hostMatch) {
       return { compatible: true, hostDartSdk };
     }
-    const req = [Number(minMatch[1]), Number(minMatch[2]), Number(minMatch[3])];
     const host = [Number(hostMatch[1]), Number(hostMatch[2]), Number(hostMatch[3])];
-    const isStrictGt = sdkConstraint.trim().startsWith('>') && !sdkConstraint.trim().startsWith('>=');
-    const cmp =
-      req[0] !== host[0] ? req[0] - host[0] : req[1] !== host[1] ? req[1] - host[1] : req[2] - host[2];
-    if (cmp > 0 || (cmp === 0 && isStrictGt)) {
-      return {
-        compatible: false,
-        hostDartSdk,
-        message: `Incompatible Dart SDK constraint "${sdkConstraint}" in pubspec.yaml: SuperApp host runs Dart ${hostDartSdk}. Please update environment.sdk to "^${hostDartSdk}".`,
-      };
+    const cmpVer = (a: number[], b: number[]) =>
+      a[0] !== b[0] ? a[0] - b[0] : a[1] !== b[1] ? a[1] - b[1] : a[2] - b[2];
+    const trimmed = sdkConstraint.trim();
+    const recommendedRange = `">=${host[0]}.0.0 <${host[0] + 1}.0.0" (or "^${hostDartSdk}")`;
+
+    const caretMatch = trimmed.match(/^\^\s*(\d+)\.(\d+)\.(\d+)/);
+    if (caretMatch) {
+      const minV = [Number(caretMatch[1]), Number(caretMatch[2]), Number(caretMatch[3])];
+      const maxV = [minV[0] === 0 ? 0 : minV[0] + 1, minV[0] === 0 ? minV[1] + 1 : 0, 0];
+      if (cmpVer(host, minV) < 0 || cmpVer(host, maxV) >= 0) {
+        return {
+          compatible: false,
+          hostDartSdk,
+          message: `Incompatible Dart SDK constraint "${sdkConstraint}" in pubspec.yaml: SuperApp host runs Dart ${hostDartSdk}. Please update environment.sdk to ${recommendedRange}.`,
+        };
+      }
+      return { compatible: true, hostDartSdk };
+    }
+
+    const minMatch = trimmed.match(/(?:>=|>)\s*(\d+)\.(\d+)\.(\d+)|^(\d+)\.(\d+)\.(\d+)$/);
+    if (minMatch) {
+      const minV = minMatch[1]
+        ? [Number(minMatch[1]), Number(minMatch[2]), Number(minMatch[3])]
+        : [Number(minMatch[4]), Number(minMatch[5]), Number(minMatch[6])];
+      const isStrictGt = trimmed.startsWith('>') && !trimmed.startsWith('>=');
+      const cmp = cmpVer(host, minV);
+      if (cmp < 0 || (cmp === 0 && isStrictGt)) {
+        return {
+          compatible: false,
+          hostDartSdk,
+          message: `Incompatible Dart SDK constraint "${sdkConstraint}" in pubspec.yaml: SuperApp host runs Dart ${hostDartSdk}. Please update environment.sdk to ${recommendedRange}.`,
+        };
+      }
+    }
+
+    const maxMatch = trimmed.match(/(<=|<)\s*(\d+)\.(\d+)\.(\d+)/);
+    if (maxMatch) {
+      const maxV = [Number(maxMatch[2]), Number(maxMatch[3]), Number(maxMatch[4])];
+      const cmp = cmpVer(host, maxV);
+      if (maxMatch[1] === '<' ? cmp >= 0 : cmp > 0) {
+        return {
+          compatible: false,
+          hostDartSdk,
+          message: `Incompatible Dart SDK constraint "${sdkConstraint}" in pubspec.yaml: SuperApp host runs Dart ${hostDartSdk}. Please update environment.sdk to ${recommendedRange}.`,
+        };
+      }
     }
     return { compatible: true, hostDartSdk };
   }
