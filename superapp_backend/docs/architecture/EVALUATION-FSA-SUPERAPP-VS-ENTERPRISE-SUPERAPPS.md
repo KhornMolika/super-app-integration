@@ -1,10 +1,19 @@
 # FSA SuperApp Guidelines vs. Global Enterprise SuperApps
 ## Architectural, Security, and Governance Benchmark Evaluation
 
-**Platform:** FSA SuperApp Platform  
-**Target Domain:** Enterprise Staff Identity, HR, Attendance Kiosks, and Micro-Services  
-**Evaluation Standard:** Tier-1 Global SuperApp Architectures (WeChat/WeCom, Alipay/DingTalk, LINE Works, GrabPlatform)  
-**Date:** October 2026  
+| Metadata | Details |
+| :--- | :--- |
+| **Platform** | FSA SuperApp Platform (Non-Bank Financial Services Authority — FinTech Center) |
+| **Target Domain** | Multi-Agency Non-Bank Financial Ecosystem, Regulatory Services, Staff Identity & Micro-Services |
+| **Evaluation Standard** | Tier-1 Global SuperApp Architectures (WeChat/WeCom, Alipay/DingTalk, LINE Works, GrabPlatform) |
+| **Date** | October 2026 |
+
+### Table of Contents
+1. [Executive Summary](#1-executive-summary)
+2. [Global Benchmark Matrix](#2-global-benchmark-matrix)
+3. [Deep-Dive Pillar Analysis](#3-deep-dive-pillar-analysis)
+4. [Key Strengths of FSA SuperApp](#4-key-strengths-of-fsa-superapp)
+5. [Strategic Roadmap Recommendations for Tier-1 Parity](#5-strategic-roadmap-recommendations-for-tier-1-parity)
 
 ---
 
@@ -12,18 +21,15 @@
 
 This evaluation conducts a rigorous architectural gap analysis of the **FSA SuperApp Guidelines and Runtime Architecture** against the world's leading consumer and enterprise SuperApp platforms. 
 
-```
-+---------------------------------------------------------------------------------------------------+
-|                                  OVERALL MATURITY SCORE: 4.6 / 5.0                               |
-+---------------------------------------------------------------------------------------------------+
-|  1. Runtime Flexibility        ★★★★★ (4.8/5)  Multi-runtime: Webview, Flutter, Native, DeepLink  |
-|  2. Security & Hard Gates      ★★★★★ (4.9/5)  Gitleaks + Semgrep SAST + Trivy SCA + OWASP ZAP    |
-|  3. Capability Contract & IPC  ★★★★★ (4.7/5)  Zero-Trust ADR-004 Rejection Protocol & canIUse()   |
-|  4. Lifecycle Governance       ★★★★☆ (4.6/5)  Strict 10-State Finite State Machine & CI/CD       |
-|  5. UX/UI & Shell Ergonomics   ★★★★☆ (4.4/5)  Capsule Button Exclusion Zone (88x32pt) & Insets   |
-|  6. Developer Experience (DX)  ★★★★☆ (4.5/5)  Scoped Registries, Zero-Trust PATs, Auto-Detection  |
-+---------------------------------------------------------------------------------------------------+
-```
+| Dimension | Score | Notes |
+| :--- | :---: | :--- |
+| **1. Runtime Flexibility** | 4.8 / 5.0 | Multi-runtime: WebView, Flutter Package, Native SDK, Deep Link |
+| **2. Security & Hard Gates** | 4.9 / 5.0 | Gitleaks + Semgrep SAST + Trivy SCA + OWASP ZAP |
+| **3. Capability Contract & IPC** | 4.7 / 5.0 | Zero-Trust SDK Contract Rejection Protocol & `canIUse()` |
+| **4. Lifecycle Governance** | 4.6 / 5.0 | Versioned Lifecycle (`AppStatus` + `VersionStage`) & 2-Gate CI/CD |
+| **5. UX/UI & Shell Ergonomics** | 4.4 / 5.0 | Capsule Button Exclusion Zone (`88×32pt`) & Safe Insets |
+| **6. Developer Experience (DX)** | 4.5 / 5.0 | Scoped Nexus Registries, Developer PATs, Auto-Detection |
+| **Overall Maturity Score** | **4.6 / 5.0** | — |
 
 **Strategic Finding:**  
 FSA SuperApp **leads commercial consumer SuperApps** in multi-runtime flexibility by natively supporting **Flutter Modular Packages** and **Native AAR/XCFrameworks** in addition to Webviews. It matches Tier-1 standards in capability discovery (`canIUse`), capsule button UI safe zones, and automated CI/CD gating.
@@ -34,15 +40,15 @@ FSA SuperApp **leads commercial consumer SuperApps** in multi-runtime flexibilit
 
 | Architecture Dimension | FSA SuperApp | WeChat / WeCom (Tencent) | Alipay / DingTalk (Ant Group) | LINE / LINE Works | GrabPlatform |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Primary Domain** | Enterprise HR, Staff ID, Attendance | Social, Lifestyle, Enterprise Office | Fintech, Commerce, Enterprise Tools | Social, Enterprise Communication | Transport, Deliveries, Fintech |
+| **Primary Domain** | Non-Bank Financial Services, Regulatory & Enterprise MiniApps | Social, Lifestyle, Enterprise Office | Fintech, Commerce, Enterprise Tools | Social, Enterprise Communication | Transport, Deliveries, Fintech |
 | **Supported Runtimes** | **4 Runtimes**: Webview, Flutter, Native AAR/XCFramework, DeepLink | Double-Thread WebView/Canvas (WXML/WXSS) | Double-Thread Mini Program (AXML/ACSS) | LIFF (Single-page Webview) | GrabJS Webview Sandbox |
-| **Bridge Protocol** | `window.FSASuperAppChannel` / Flutter `MethodChannel` | `WeixinJSBridge` | `AlipayJSBridge` | `liff.*` API client | `GrabJS` Bridge |
+| **Bridge Protocol** | `window.FSASuperApp` / Flutter `MethodChannel` | `WeixinJSBridge` | `AlipayJSBridge` | `liff.*` API client | `GrabJS` Bridge |
 | **Capability Discovery** | `FSASuperApp.canIUse(cap)` | `wx.canIUse(api)` | `my.canIUse(api)` | `liff.isApiAvailable(api)` | Capability feature flags |
-| **Error Handling** | Standardized Rejection Payload (`code`, `capability`, `remedy`) | Callback error code (`fail: ...`) | Callback error code | Promise rejection | HTTP status codes |
+| **Error Handling** | Standardized SDK Contract Rejection Envelope (`code`, `message`, `supportedCapabilities`) | Callback error code (`fail: ...`) | Callback error code | Promise rejection | HTTP status codes |
 | **Security Scanning** | **Gitleaks, Semgrep, Trivy, OWASP ZAP** | Proprietary Static Analyzer | Ant ThreatVision & AST parser | Static HTTPS & Domain Whitelist | Dynamic AppSec audits |
 | **Container UI Controls**| Top-Right Capsule `[•••|⨀]` (88×32pt) | Top-Right Capsule `[•••|⨀]` | Top-Right Capsule `[•••|⨀]` | Navigation bar header | Top Bar Close / Share |
 | **Package Registries** | Private Nexus (NPM, Pub, Maven, CocoaPods) | Proprietary WPKG Package CDN | Proprietary AMR/TAR CDN | External Web CDN | Partner Sandbox CDN |
-| **Developer Auth** | Scoped Personal Access Tokens (PAT, 7-day default) | WeChat AppID + AppSecret | Alipay AppID + Private RSA Key | Channel ID + Channel Secret | Partner API Keys |
+| **Developer Auth** | Scoped Personal Access Tokens (PAT) | WeChat AppID + AppSecret | Alipay AppID + Private RSA Key | Channel ID + Channel Secret | Partner API Keys |
 
 ---
 
@@ -55,13 +61,9 @@ FSA SuperApp **leads commercial consumer SuperApps** in multi-runtime flexibilit
 
 ### Pillar 2: Capability Negotiation & Rejection Protocol
 * **Industry Standard (WeChat `wx.canIUse`):** Allows mini programs to query if a host shell supports a given API before invoking it.
-* **FSA SuperApp Approach (ADR-004):**
+* **FSA SuperApp Approach (SDK Contract):**
   * Implements `FSASuperApp.canIUse(capabilityKey)`.
-  * Emits typed rejection payloads with structured remedies:
-    * `CAPABILITY_UNSUPPORTED`: Host shell build lacks the requested capability.
-    * `UNREGISTERED_SCOPE`: MiniApp failed to declare the capability in its manifest.
-    * `PERMISSION_DENIED`: Host platform policy or admin denied access.
-    * `USER_REJECTED`: Staff member rejected the JIT biometric/camera prompt.
+  * Emits typed rejection envelopes (`CAPABILITY_UNSUPPORTED`, `CAPABILITY_NOT_APPROVED`, `PERMISSION_DENIED`, `USER_CANCELLED`) with `supportedCapabilities` and actionable guidance.
 * **Verdict:** Meets and exceeds commercial benchmarks by providing actionable remedy strings directly to the developer at runtime.
 
 ### Pillar 3: Automated Security Checkpoints
@@ -87,7 +89,7 @@ FSA SuperApp **leads commercial consumer SuperApps** in multi-runtime flexibilit
 ## 4. Key Strengths of FSA SuperApp
 
 1. **Polyglot Freedom:** Unlike WeChat and Alipay which restrict developers to custom web DSLs, FSA SuperApp supports React, Vue, Next.js, Flutter, Kotlin, and Swift.
-2. **Zero-Trust Developer Distribution:** Developers acquire SDKs using personal access tokens (PAT) via a secure scoped gateway (`/api/sdk/@fsasuperapp/*`), preventing internal supply-chain attacks.
+2. **Zero-Trust Developer Distribution:** Developers acquire SDKs using scoped Personal Access Tokens (PAT) via protected registry proxies (`/api/pub` and `/api/sdk`), preventing supply-chain exposure.
 3. **Automated Registration Bridge:** Eliminates registration deadlock by auto-detecting `app_id` and metadata directly from uploaded package manifests (`pubspec.yaml`, Android manifests, etc.).
 
 ---

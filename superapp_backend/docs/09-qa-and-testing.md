@@ -4,11 +4,11 @@
 
 ---
 
-## 1. Manual QA Resources (`docs/qa/`)
+## 1. Manual QA Resources (`../../docs/qa/` at monorepo root)
 
-- **[TESTER_GUIDE.md](./qa/TESTER_GUIDE.md)** (also [TESTER_GUIDE.pdf](./qa/TESTER_GUIDE.pdf)) — Step-by-step manual QA walkthrough on production/staging.
-- **[superapp-qa-flow.jpg](./qa/superapp-qa-flow.jpg)** — Visual end-to-end QA flow diagram.
-- **[qa/test-files/](./qa/test-files/README.md)** — Ready-to-upload sample archives and binaries (`ma_flutter_trust_regulator-*.zip`, `qa-native-sdk-*.aar`, `qa-native-sdk-1.0.0.xcframework.zip`, `app-release.apk`, `sample-icon.png`).
+- **[TESTER_GUIDE.md](../../docs/qa/TESTER_GUIDE.md)** (also [TESTER_GUIDE.pdf](../../docs/qa/TESTER_GUIDE.pdf)) — Step-by-step manual QA walkthrough on production/staging.
+- **[superapp-qa-flow.jpg](../../docs/qa/superapp-qa-flow.jpg)** — Visual end-to-end QA flow diagram.
+- **[qa/test-files/](../../docs/qa/test-files/README.md)** — Ready-to-upload sample archives and binaries (`ma_flutter_trust_regulator-*.zip`, `qa-native-sdk-*.aar`, `qa-native-sdk-1.0.0.xcframework.zip`, `app-release.apk`, `sample-icon.png`).
 
 ---
 

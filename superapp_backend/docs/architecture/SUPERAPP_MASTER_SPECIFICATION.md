@@ -1,8 +1,9 @@
 # FSA Super App Integration Platform — Unified Master Specification
 
-> **Document Type:** Consolidated Single Source of Truth  
-> **Platform Name:** FSA Super App Integration Platform  
-> **Target Systems:** NestJS Backend (`superapp_backend`), Next.js 16 Back-Office (`superapp_backoffice`), Flutter Super App (`super-app`), Jenkins CI/CD, Sonatype Nexus Registry, MinIO Object Storage, Self-Hosted GitLab.
+> **Document Type:** Consolidated Deep-Dive Architecture Specification  
+> **Platform Name:** FSA Super App Integration Platform (Non-Bank Financial Services Authority — FinTech Center)  
+> **Target Systems:** NestJS Backend (`superapp_backend`), Next.js 16 Back-Office (`superapp_backoffice`), Flutter Super App (`super-app`), Jenkins CI/CD, Sonatype Nexus Registry, MinIO Object Storage, Self-Hosted GitLab.  
+> **Companion Docs:** [01-architecture.md](../01-architecture.md) · [03-workflows.md](../03-workflows.md) · [08-miniapp-sdk-contract.md](../08-miniapp-sdk-contract.md)
 
 ---
 
@@ -10,12 +11,12 @@
 1. [Executive Overview & Architecture Boundaries](#1-executive-overview--architecture-boundaries)
 2. [Four Supported Integration Methodologies](#2-four-supported-integration-methodologies)
 3. [Normalized Lifecycle State Machine & The `TEST_PASSED` Milestone](#3-normalized-lifecycle-state-machine--the-test_passed-milestone)
-4. [Real CI/CD Security Validation Pipeline & 12 Security Scanner Profiles](#4-real-cicd-security-validation-pipeline)
+4. [Real CI/CD Security Validation Pipeline](#4-real-cicd-security-validation-pipeline)
    * [Group A: The 8 Automated Package & Native SDK Scanners](#group-a-the-8-automated-package--native-sdk-scanners)
    * [Group B: The 4 Web & Network Security Scanners](#group-b-the-4-web--network-security-scanners)
 5. [Two-Tier Quarantine & Package Size Optimization](#5-two-tier-quarantine--package-size-optimization)
 6. [Two-Stage Mobile Build & Multi-Platform Architecture](#6-two-stage-mobile-build--multi-platform-architecture)
-7. [Capability Catalog & Rule-Based Configuration Engine (DAG)](#7-capability-catalog--rule-based-configuration-engine-dag)
+7. [Capability Catalog, Permission Detection & Native SDK Codegen](#7-capability-catalog-permission-detection--native-sdk-codegen)
 8. [Role-Based Access Control (RBAC) & Shared UI](#8-role-based-access-control-rbac--shared-ui)
 9. [Capability Code Generator Architecture](#9-capability-code-generator-architecture)
 10. [FSASuperApp SDK Runtime Contract & Rejection Protocol](#10-fsasuperapp-sdk-runtime-contract--rejection-protocol)
@@ -176,12 +177,11 @@ stateDiagram-v2
     GATE1_FAILED --> DRAFT: CI Auto-reset with error logs
     GATE1_PASSED --> IN_REVIEW: Escalated to SA Admin
     
-    IN_REVIEW --> APPROVED_FOR_TESTING: SA Admin approves
-    IN_REVIEW --> DRAFT: Changes requested
+    IN_REVIEW --> APPROVED: SA Admin approves
+    IN_REVIEW --> CHANGES_REQUESTED: Changes requested
     IN_REVIEW --> REJECTED: SA Admin terminal reject
     
-    APPROVED_FOR_TESTING --> BUILDING_STAGE_1: Trigger Test Build Pipeline
-    BUILDING_STAGE_1 --> TESTING: Published to Nexus test builds and Web Sandbox
+    APPROVED --> TESTING: Included in Stage 1 Test Build (mini_app_builds)
     
     state TESTING {
         [*] --> MANUAL_SANDBOX_TESTING
@@ -192,8 +192,7 @@ stateDiagram-v2
     DEFECTS_FOUND --> DRAFT: MA Developer fixes issues
     VERIFIED --> TEST_PASSED: SA Admin signs off testing
     
-    TEST_PASSED --> BUILDING_STAGE_2: Trigger Official Release Build
-    BUILDING_STAGE_2 --> ACTIVE: Signed Production Build Live in Catalog
+    TEST_PASSED --> ACTIVE: Stage 2 Release Build & Activate
     
     ACTIVE --> SUSPENDED: SA Admin suspends
     SUSPENDED --> ACTIVE: SA Admin restores
@@ -238,7 +237,7 @@ flowchart TD
 1. **Stage 1 (Ingestion & Integrity):** Ingests submission from MinIO or locks Git repo to exact commit SHA; computes SHA-256 integrity hash.
 2. **Stage 2 (Network & Web Security):** Enforces SSRF defense (blocking `localhost`, `127.0.0.1`, `192.168.x`, `10.x`), verifies HTTPS TLS configuration and allowed navigation domains.
 3. **Stage 3 (Static Code & Secret Scans):** Scans for high-entropy API keys, private keys, database credentials, and deprecated packages.
-4. **Stage 4 (Capability Gatekeeper):** Validates requested native permissions against the Super App capability catalog for **all four integration methods**. Unsupported capabilities follow the graceful-degradation policy in [ADR-004 Section 5](./ADR-004-CAPABILITY-GENERATOR-AND-SDK-RUNTIME-CONTRACT.md#5-registration-policy-for-unsupported-capabilities-graceful-degradation): an **optional** unsupported capability passes and is disabled until the host supports it; a **required** one passes but makes the Mini App **not launchable** (*"Unavailable until Super App vX"*). The gate never fails a scan.
+4. **Stage 4 (Capability Gatekeeper):** Validates requested native permissions against the Super App capability catalog for **all four integration methods**. Unsupported capabilities follow the graceful-degradation policy in [SDK Contract Section 5](../08-miniapp-sdk-contract.md#5-registration-policy-for-unsupported-capabilities-graceful-degradation): an **optional** unsupported capability passes and is disabled until the host supports it; a **required** one passes but makes the Mini App **not launchable** (*"Unavailable until Super App vX"*). The gate never fails a scan.
 5. **Stage 5 (Malware & License Compliance):** Executes ClamAV binary signature analysis and ensures open-source license compliance.
 6. **Stage 6 (Backend Callback):** Aggregates all JSON reports into a single normalized payload, calculates a Security Score (0–100), and posts results to NestJS backend for real-time display in the Back-Office.
 
@@ -255,7 +254,7 @@ Executed automatically by Jenkins on every **Flutter Package** (`FLUTTER_PACKAGE
 | **02** | **Secret & API Key Leak Detection** | `secret_scan` | `Gitleaks` / `TruffleHog` | Scans source code and configs for leaked private keys, JWT secrets, and hardcoded API tokens. |
 | **03** | **Static Analysis (SAST)** | `sast` | `Semgrep` / `SonarQube` / AST Guard | Analyzes source code for security flaws, unsafe memory operations, and forbidden platform APIs. |
 | **04** | **Dependency Vulnerability Scan (SCA)** | `dependency_scan` | `Trivy` / `OSV Audit` (CVE Database) | Audits direct and transitive dependencies against known CVE security vulnerability databases. |
-| **05** | **Super App Capability Gatekeeper** | `capability_gate` | Super App Container Policy Engine | Enforces container boundary, verifying declared host capabilities against the capability catalog. Unsupported capabilities are disabled (optional) or make the app not launchable (required), never rejected ([ADR-004 §5](./ADR-004-CAPABILITY-GENERATOR-AND-SDK-RUNTIME-CONTRACT.md#5-registration-policy-for-unsupported-capabilities-graceful-degradation)). |
+| **05** | **Super App Capability Gatekeeper** | `capability_gate` | Super App Container Policy Engine | Enforces container boundary, verifying declared host capabilities against the capability catalog. Unsupported capabilities are disabled (optional) or make the app not launchable (required), never rejected ([SDK Contract §5](../08-miniapp-sdk-contract.md#5-registration-policy-for-unsupported-capabilities-graceful-degradation)). |
 | **06** | **Software Bill of Materials (SBOM)** | `sbom` | `Syft` / CycloneDX 1.5 & SPDX | Generates cryptographic CycloneDX & SPDX manifests tracking all packages and sub-dependencies. |
 | **07** | **Open Source License Compliance** | `license_compliance` | `FOSSA` / License-Checker | Audits dependency licenses to prevent copyleft contamination and legal IP infringements. |
 | **08** | **Malware & Binary Signature Scan** | `malware_scan` | `ClamAV` / `YARA` Rules Engine | Deep signature inspection of compiled platform binaries (`.aar`, `.xcframework`) for malware payloads. |
@@ -367,7 +366,7 @@ A Mini App may declare a capability the Super App does not support yet. It is **
 * **Required (`required: true`)**: the Mini App registers and can be tested, but is **not launchable**: the catalog shows it with *"Unavailable until Super App vX"* and token exchange refuses it (403).
 * **One shared check** covers WebView, Flutter Package, Native SDK and Deep Link.
 
-Full policy and API fields (`launchable`, `unavailableReason`, `capabilities[]`): [ADR-004 Section 5](../08-miniapp-sdk-contract.md#5-registration-policy-for-unsupported-capabilities-graceful-degradation).
+Full policy and API fields (`launchable`, `unavailableReason`, `capabilities[]`): [SDK Contract Section 5](../08-miniapp-sdk-contract.md#5-registration-policy-for-unsupported-capabilities-graceful-degradation).
 
 ---
 
@@ -462,12 +461,12 @@ The Back-Office (`superapp_backoffice/src/app/miniapps/[id]/page.tsx` & `MiniApp
 ## 9. Capability Code Generator Architecture
 
 ### 1. Distinction: Capability vs. FSASuperApp SDK
-* **Capability (`Permission` entity):** A native host OS permission or hardware entitlement (e.g., `camera`, `biometrics`, `location`, `storage:secure`, `notification:push`). It represents platform security boundaries and must be governed through the BackOffice Capability Catalog and verified during CI/CD security scanning.
-* **FSASuperApp SDK (`@fsasuperapp/miniapp-web-sdk`, `fsa_superapp_miniapp_flutter_sdk`, Native `.aar`):** The versioned client-side bridge library imported by MiniApp developers. It wraps raw inter-process communication (`window.FSASuperAppChannel` on Web, `MethodChannel` on Flutter/Native) into typed, asynchronous helper functions (`FSASuperApp.canIUse()`, `FSASuperApp.getUserProfile()`, etc.).
+* **Capability (`CapabilityDefinition` entity):** A native host OS permission or hardware entitlement (e.g., `take_photo`, `scan_qr_code`, `biometric_auth`, `get_location`, `secure_storage`, `nfc`, `photo_library`). It represents platform security boundaries and must be governed through the BackOffice Capability Catalog and verified during CI/CD security scanning.
+* **FSASuperApp SDK (`@fsasuperapp/miniapp-web-sdk`, `fsa_superapp_miniapp_flutter_sdk`, Native `.aar`):** The versioned client-side bridge library imported by MiniApp developers. It wraps raw inter-process communication (`window.FSASuperApp` on Web, `MethodChannel` on Flutter/Native) into typed, asynchronous helper functions (`FSASuperApp.canIUse()`, `FSASuperApp.getUserProfile()`, etc.).
 
 ### 2. End-to-End Capability Proposal & Codegen Flow
 When a partner engineer requires an uncatalogued device capability:
-1. **Proposal:** Developer submits a `PermissionProposal` in BackOffice.
+1. **Proposal:** Developer submits a `CapabilityProposal` (`/capability-proposals`) in BackOffice.
 2. **Review & Approval:** SuperApp Admins audit the security implications and approve the proposal.
 3. **Automated Code Generator (`CapabilityCodeGeneratorService`):**
    * Automatically resolves Android permissions and injects `<uses-permission android:name="..." />` into `android/app/src/main/AndroidManifest.xml`.
@@ -501,11 +500,11 @@ If an unwhitelisted, unsupported, or user-denied capability is invoked, the nati
 
 #### Rejection Codes & Error Hierarchy:
 1. **`CAPABILITY_UNSUPPORTED`**: The host mobile shell version lacks the driver or plugin. In client SDKs, this throws `CapabilityUnsupportedError` (Web) or `CapabilityUnsupportedException` (Flutter), providing `supportedCapabilities` for graceful software fallbacks.
-2. **`UNREGISTERED_SCOPE`**: The MiniApp attempted to call a capability it did not declare in its BackOffice registration manifest.
+2. **`CAPABILITY_NOT_APPROVED`**: The MiniApp attempted to call a capability it did not declare or that was not approved in BackOffice.
 3. **`PERMISSION_DENIED`**: The staff user explicitly denied the OS permission dialog.
 4. **`SECURITY_VIOLATION`**: Origin or domain verification failure.
 5. **`USER_CANCELLED`**: The user dismissed the native biometric dialog or camera viewfinder.
 
-*(Refer to [08-miniapp-sdk-contract.md (ADR-004): Capability Generator Flow, FSASuperApp SDK Runtime Contract & Rejection Protocol](../08-miniapp-sdk-contract.md) for full architectural specifications.)*
+*(Refer to [08-miniapp-sdk-contract.md (SDK Contract): Capability Generator Flow, FSASuperApp SDK Runtime Contract & Rejection Protocol](../08-miniapp-sdk-contract.md) for full architectural specifications.)*
 
 
