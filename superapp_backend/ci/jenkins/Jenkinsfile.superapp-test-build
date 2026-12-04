@@ -387,7 +387,7 @@ def runStage(String stageId, String stageName, String startDetails, String doneD
                         def lines = readFile(f).split('\n').collect { it.trim() }.findAll { it }
                         if (lines) {
                             def errorMatches = lines.findAll { l ->
-                                l =~ /(?i)(HTTP\s*(429|401|403|404|500|502|503)|Too many failed login|flutter:\s*Error|Dart\s*Error|Compilation error|Failure|Exception|Cannot find|pub get failed|OutOfMemoryError|BUILD FAILED|Could not download)/
+                                l =~ /(?i)(HTTP\s*(429|401|403|404|500|502|503)|Too many failed login|version solving failed|requires SDK version|Because .* depends on|flutter:\s*Error|Dart\s*Error|Compilation error|Failure|Exception|Cannot find|pub get failed|OutOfMemoryError|BUILD FAILED|Could not download)/
                             }
                             if (errorMatches) {
                                 realError = errorMatches.takeRight(2).join(' | ')
@@ -579,7 +579,9 @@ pipeline {
                                         if [ "$BUILD_WEB" = "true" ]; then
                                             flutter build web --release --base-href /superapp-sandbox/ $DEFINES
                                         fi
-                                    '
+                                    ' 2>&1 | tee "$WORKSPACE/stage-error-compile.log"
+                                rc=${PIPESTATUS[0]}
+                                if [ "$rc" -ne 0 ]; then exit "$rc"; fi
                                 if [ "$TOOLCHAIN_CHECK_ONLY" = "true" ]; then echo "Toolchain check done"; exit 0; fi
                                 APK="$MOBILE_DIR/build/app/outputs/flutter-apk/app-$BUILD_TYPE.apk"
                                 test -s "$APK" || { echo "No APK at $APK"; exit 1; }

@@ -329,6 +329,27 @@ def runStage(String stageId, String stageName, String startDetails, String doneD
         postStage(stageId, stageName, 'COMPLETED', doneDetails)
     } catch (e) {
         def realError = e.message ?: e.toString()
+        if (realError.contains('script returned exit code') || realError.contains('exit code 1')) {
+            def candidateFiles = ["stage-error-${stageId}.log", "${stageId}-error.log", "stage-error-compile.log", "compile-error.log"]
+            for (f in candidateFiles) {
+                if (fileExists(f)) {
+                    try {
+                        def lines = readFile(f).split('\n').collect { it.trim() }.findAll { it }
+                        if (lines) {
+                            def errorMatches = lines.findAll { l ->
+                                l =~ /(?i)(HTTP\s*(429|401|403|404|500|502|503)|Too many failed login|version solving failed|requires SDK version|Because .* depends on|flutter:\s*Error|Dart\s*Error|Compilation error|Failure|Exception|Cannot find|pub get failed|OutOfMemoryError|BUILD FAILED|Could not download)/
+                            }
+                            if (errorMatches) {
+                                realError = errorMatches.takeRight(2).join(' | ')
+                            } else {
+                                realError = lines.takeRight(3).join(' | ')
+                            }
+                            break
+                        }
+                    } catch (ignored) {}
+                }
+            }
+        }
         env.FAILURE_REASON = "${stageName}: ${realError}".take(500)
         postStage(stageId, stageName, 'FAILED', env.FAILURE_REASON)
         throw e
@@ -497,7 +518,9 @@ pipeline {
                                             echo "Building Production Web App..."
                                             flutter build web --release --base-href /superapp-sandbox/ $DEFINES
                                         fi
-                                    '
+                                    ' 2>&1 | tee "$WORKSPACE/stage-error-compile.log"
+                                rc=${PIPESTATUS[0]}
+                                if [ "$rc" -ne 0 ]; then exit "$rc"; fi
 
                                 APK="$MOBILE_DIR/build/app/outputs/flutter-apk/app-release.apk"
                                 test -s "$APK" || { echo "Universal release APK not generated!"; exit 1; }

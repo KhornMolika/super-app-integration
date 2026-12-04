@@ -409,15 +409,25 @@ export class MiniappsController {
     @Req() req: any,
     @Body('miniAppId') miniAppId?: string,
     @Body('version') version?: string,
+    @Body('isRegistration') isRegistration?: string,
   ) {
     // An upload for an existing app needs EDIT on it. Registration uploads the
-    // archive before the app exists (miniAppId is then the new appId): no app
-    // to check yet, the same as a draft upload.
+    // archive before the app exists: if an app with that appId already exists,
+    // fail clearly with 409 Conflict instead of falling through to 404 Not Found.
     if (
       miniAppId &&
       miniAppId !== 'draft' &&
       (await this.access.exists(miniAppId))
     ) {
+      const isUuid =
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+          miniAppId,
+        );
+      if (isRegistration === 'true' || !isUuid) {
+        throw new ConflictException(
+          `A MiniApp with App ID "${miniAppId}" already exists. Please choose a different App ID.`,
+        );
+      }
       await this.require(miniAppId, req, MiniAppAccess.EDIT);
     }
     if (!file) {
