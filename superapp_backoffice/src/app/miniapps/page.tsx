@@ -31,7 +31,7 @@ import {
   unwrapMeta,
   PaginationMeta,
 } from '@/api';
-import { getMiniAppPhase } from '@/components/miniapp-detail/miniappActions';
+import { canPreviewSandbox, getMiniAppPhase } from '@/components/miniapp-detail/miniappActions';
 import { AppStatusBadge, VersionStageBadge } from '@/components/miniapp-detail/MiniAppStatusBadges';
 import { useAuth } from '@/lib/auth';
 import { toast } from '@/components/ui/Toast';
@@ -535,7 +535,7 @@ function MiniAppsContent() {
         },
         {
           label: 'Sandbox Preview',
-          hidden: phase === 'archived' || phase === 'draft',
+          hidden: !canPreviewSandbox(app as any, phase),
           icon: <Smartphone className="w-4 h-4 text-slate-400" />,
           onClick: () => setPreviewApp(app),
         },
@@ -1096,12 +1096,19 @@ function MiniAppsContent() {
           apkUrl={`/api/download-apk?type=test&version=${encodeURIComponent((previewApp as any).activeTestVersion || previewApp.integrationConfig?.superAppTestVersion || 'v0.0.1')}`}
           appId={previewApp.appId || previewApp.id}
           status={previewApp.status}
+          buildCompletedAt={
+            (previewApp as any).validationReport?.completedAt ||
+            (previewApp as any).validationStages?.RELEASE_ASSEMBLY?.completedAt ||
+            (previewApp as any).validationStages?.BUILD?.completedAt ||
+            (previewApp as any).updatedAt
+          }
           isFlutter={previewApp.integrationMethod === 'FLUTTER_PACKAGE'}
           packageName={
             (previewApp as any).integrationConfigFlutter?.packageName ||
             (previewApp as any).integrationConfig?.packageName ||
             previewApp.name
           }
+          integrationMethod={previewApp.integrationMethod}
         />
       )}
     </div>

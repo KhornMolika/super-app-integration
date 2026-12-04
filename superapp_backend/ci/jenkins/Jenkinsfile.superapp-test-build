@@ -501,7 +501,11 @@ pipeline {
                                 if docker inspect "$SELF" >/dev/null 2>&1; then MOUNT="--volumes-from $SELF"
                                 else MOUNT="-v $WORKSPACE:$WORKSPACE"; fi
 
-                                docker run --rm $MOUNT -w "$WORKSPACE/$MOBILE_DIR" \
+                                RC_FILE="$WORKSPACE/.compile-rc"
+                                rm -f "$RC_FILE"
+                                (
+                                    set +e
+                                    docker run --rm $MOUNT -w "$WORKSPACE/$MOBILE_DIR" \
                                     --memory 6g --cpus 2 \
                                     -e PUB_CACHE="$CACHE_DIR/pub" -e GRADLE_USER_HOME="$CACHE_DIR/gradle" \
                                     -e GRADLE_OPTS="-Dorg.gradle.daemon=false -Dorg.gradle.jvmargs=-Xmx3g -Djava.net.preferIPv4Stack=true" \
@@ -579,8 +583,11 @@ pipeline {
                                         if [ "$BUILD_WEB" = "true" ]; then
                                             flutter build web --release --base-href /superapp-sandbox/ $DEFINES
                                         fi
-                                    ' 2>&1 | tee "$WORKSPACE/stage-error-compile.log"
-                                rc=${PIPESTATUS[0]}
+                                    '
+                                    echo $? > "$RC_FILE"
+                                ) 2>&1 | tee "$WORKSPACE/stage-error-compile.log"
+                                rc=$(cat "$RC_FILE" 2>/dev/null || echo 1)
+                                rm -f "$RC_FILE"
                                 if [ "$rc" -ne 0 ]; then exit "$rc"; fi
                                 if [ "$TOOLCHAIN_CHECK_ONLY" = "true" ]; then echo "Toolchain check done"; exit 0; fi
                                 APK="$MOBILE_DIR/build/app/outputs/flutter-apk/app-$BUILD_TYPE.apk"

@@ -657,7 +657,7 @@ export default function MiniAppLifecycleBanners({
             </div>
 
             {/* Technical Failure Log / Raw Diagnostic */}
-            <div className="p-3 rounded-xl bg-slate-900 text-slate-200 font-mono text-xs space-y-1">
+            <div className="p-3 rounded-xl bg-slate-900 text-slate-200 font-mono text-xs space-y-1 selection:bg-sky-500/35 selection:text-white">
               <div className="flex items-center justify-between text-xs text-slate-400 pb-1 border-b border-slate-800">
                 <span className="uppercase tracking-wider font-semibold">Technical Console Diagnostic</span>
                 <span>Jenkins Fastlane Pipeline</span>

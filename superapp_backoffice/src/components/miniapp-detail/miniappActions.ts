@@ -115,6 +115,22 @@ export function getMiniAppPhase(app: MiniAppActionSubject): MiniAppPhase {
   return 'approved';
 }
 
+/**
+ * Compiled methods (FLUTTER_PACKAGE, NATIVE_SDK) have no runnable sandbox preview
+ * until a SuperApp test build has been produced (testing / test-passed / live).
+ */
+export function canPreviewSandbox(
+  app: MiniAppActionSubject,
+  phase: MiniAppPhase = getMiniAppPhase(app),
+): boolean {
+  if (phase === 'archived' || phase === 'draft') return false;
+  const method = (app.integrationMethod || '').toUpperCase();
+  if (method === 'FLUTTER_PACKAGE' || method === 'NATIVE_SDK') {
+    return phase === 'testing' || phase === 'test-passed' || phase === 'live';
+  }
+  return true;
+}
+
 export function getAllowedActions(
   app: MiniAppActionSubject,
   user: MiniAppActionUser,
@@ -195,7 +211,7 @@ export function getAllowedActions(
     decideArchive: isSuper && archiveRequested && phase !== 'archived',
     restore: phase === 'archived' && isSuper,
     edit: canUpdate && !NOT_EDITABLE.includes(status),
-    sandbox: phase !== 'archived' && phase !== 'draft',
+    sandbox: canPreviewSandbox(app, phase),
     suspend:
       canSuspend &&
       (phase === 'live' || phase === 'testing' || phase === 'test-passed' || (phase === 'approved' && status === 'APPROVED') ||

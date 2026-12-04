@@ -40,7 +40,7 @@ export default function RootLayout({
     >
       <body
         suppressHydrationWarning
-        className={`${googleSans.className} font-sans antialiased h-screen overflow-hidden selection:bg-brand-500/30 selection:text-brand-900 dark:selection:text-brand-100`}
+        className={`${googleSans.className} font-sans antialiased h-screen overflow-hidden selection:bg-brand-500/30`}
       >
         <AuthProvider>
           <RealtimeProvider>
