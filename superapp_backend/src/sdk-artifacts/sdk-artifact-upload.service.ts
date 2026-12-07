@@ -1,4 +1,4 @@
-﻿import {
+import {
   BadGatewayException,
   BadRequestException,
   HttpException,
@@ -17,6 +17,10 @@ import {
   ArtifactScannerService,
   ScannedNativeSdkResult,
 } from './artifact-scanner.service';
+import {
+  checkNativeSdkCompatibility,
+  type NativeSdkCompatibilityResult,
+} from './native-sdk-compatibility.util';
 import { StorageService } from '../storage/storage.service';
 import { versionsServiceFor } from '../miniapps/versions/miniapp-versions.service';
 
@@ -39,6 +43,7 @@ export interface SdkUploadResult {
   minioKey: string;
   sha256: string;
   detectedPermissions?: string[];
+  compatibility?: NativeSdkCompatibilityResult;
 }
 
 /** What the registration form learns from an SDK file before anything is stored. */
@@ -48,6 +53,7 @@ export interface SdkInspectResult {
   filename: string;
   size: number;
   detectedPermissions?: string[];
+  compatibility?: NativeSdkCompatibilityResult;
 }
 
 export const DEFAULT_IOS_VERSION = '1.0.0';
@@ -79,12 +85,17 @@ export class SdkArtifactUploadService {
       platform === 'IOS'
         ? await this.scanner.scanXcframework(buffer, filename)
         : await this.scanner.scanAar(buffer, filename);
+    const compatibility = checkNativeSdkCompatibility({
+      ...scannedFields,
+      platform,
+    });
     return {
       scannedFields,
       sha256: createHash('sha256').update(buffer).digest('hex'),
       filename,
       size: buffer.length,
       detectedPermissions: scannedFields.detectedPermissions,
+      compatibility,
     };
   }
 
@@ -159,12 +170,18 @@ export class SdkArtifactUploadService {
       }
     }
 
+    const compatibility = checkNativeSdkCompatibility({
+      ...scannedFields,
+      platform: req.platform,
+    });
+
     return {
       scannedFields,
       minioUrl: minioResult.minioUrl,
       minioKey: minioResult.minioKey,
       sha256,
       detectedPermissions: scannedFields.detectedPermissions,
+      compatibility,
     };
   }
 
