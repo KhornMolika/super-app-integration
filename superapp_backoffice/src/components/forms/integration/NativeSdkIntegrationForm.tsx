@@ -286,6 +286,15 @@ export default function NativeSdkIntegrationForm({
         iosTypeName: derivedTypeName,
       };
 
+      if (res.compatibility && res.compatibility.compatible === false) {
+        const failed = (res.compatibility.checks || []).find((c: any) => !c.passed);
+        setIosUploadError(
+          failed?.suggestion
+            ? `${failed.message} ${failed.suggestion}`
+            : res.compatibility.message || 'iOS SDK is incompatible with the SuperApp host.',
+        );
+      }
+
       if (onUpdateNativeSdkConfig) {
         onUpdateNativeSdkConfig(updates, {
           iosFile: file,
@@ -397,6 +406,15 @@ export default function NativeSdkIntegrationForm({
         androidPackageName: finalPackageName,
         androidObjectName: finalObjectName,
       };
+
+      if (res.compatibility && res.compatibility.compatible === false) {
+        const failed = (res.compatibility.checks || []).find((c: any) => !c.passed);
+        setAndroidUploadError(
+          failed?.suggestion
+            ? `${failed.message} ${failed.suggestion}`
+            : res.compatibility.message || 'Android AAR is incompatible with the SuperApp host.',
+        );
+      }
 
       if (onUpdateNativeSdkConfig) {
         onUpdateNativeSdkConfig(updates, {

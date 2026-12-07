@@ -22,10 +22,15 @@ export default function SandboxBuildStatusIndicator() {
   const { hasRole } = useAuth();
   // Rebuilding the web Super App is super_app:manage: Super Admin only
   const isSuperAdmin = hasRole('SUPER_ADMIN');
+  const canViewSandboxBuild =
+    hasRole('SUPER_ADMIN') ||
+    hasRole('PLATFORM_ADMIN') ||
+    hasRole('APP_REVIEWER');
 
   const [mounted, setMounted] = useState(false);
   const [status, setStatus] = useState<SandboxBuildStatus | null>(null);
   const [showModal, setShowModal] = useState(false);
+  const [showRawLogs, setShowRawLogs] = useState(false);
   const [isTriggering, setIsTriggering] = useState(false);
   const [copied, setCopied] = useState(false);
   const terminalEndRef = useRef<HTMLDivElement>(null);
@@ -50,8 +55,10 @@ export default function SandboxBuildStatusIndicator() {
 
   useEffect(() => {
     setMounted(true);
-    fetchStatus();
-  }, []);
+    if (canViewSandboxBuild) {
+      fetchStatus();
+    }
+  }, [canViewSandboxBuild]);
 
   // Pushed by the backend as the sandbox build runs; re-read after a reconnect
   const applyStatus = useCallback((data: any) => {
@@ -106,7 +113,36 @@ export default function SandboxBuildStatusIndicator() {
     });
   };
 
-  if (!status || !status.state || status.state === 'IDLE') return null;
+  if (!canViewSandboxBuild || !status || !status.state || status.state === 'IDLE') return null;
+
+  const diagnoseFailure = (logs: string[]) => {
+    const joined = logs.join('\n');
+    if (/Resolving dependencies/i.test(joined) && /exit code 1|FAILURE/i.test(joined)) {
+      return {
+        reason: 'Flutter dependency resolution (flutter pub get) failed during the Jenkins build.',
+        fix: 'Check the recently approved mini-app pubspec.yaml constraints and Dart SDK compatibility, or open Jenkins Console to inspect the exact pub solver conflict.',
+      };
+    }
+    if (/minSdkVersion|Manifest merger failed|Gradle/i.test(joined)) {
+      return {
+        reason: 'Android Gradle or Manifest merger failed while assembling the SuperApp.',
+        fix: 'Verify native SDK minSdkVersion, permissions, and Android namespace conflicts in the newly included mini-app.',
+      };
+    }
+    if (/timed out/i.test(joined)) {
+      return {
+        reason: 'Jenkins pipeline failed and the local fallback build timed out.',
+        fix: 'Check Jenkins runner availability and retry the build with the Rebuild button.',
+      };
+    }
+    return {
+      reason: 'The Jenkins SuperApp sandbox build exited with an error.',
+      fix: 'Expand Raw Logs below or open Jenkins Console to inspect the failing step, then retry Rebuild.',
+    };
+  };
+
+  const failureDiagnosis =
+    status.state === 'FAILED' ? diagnoseFailure(status.recentLogs || []) : null;
 
   return (
     <>
@@ -285,51 +321,95 @@ export default function SandboxBuildStatusIndicator() {
               </div>
             </div>
 
-            {/* Terminal Screen & Log Viewer */}
-            <div className="flex-1 p-4 bg-[#0a0d14] font-mono text-xs text-slate-200 overflow-y-auto max-h-[60vh] space-y-1.5 select-text scrollbar-thin scrollbar-thumb-slate-700 scrollbar-track-transparent">
-              {(!status?.recentLogs || status.recentLogs.length === 0) ? (
-                <div className="text-slate-500 py-12 text-center flex flex-col items-center gap-2">
-                  <GlobeIcon className="w-6 h-6 text-slate-600 animate-pulse" />
-                  <span>No compilation logs buffered yet. Build is standing by.</span>
+            {/* Summary Card + Collapsible Raw Terminal Logs */}
+            <div className="flex-1 p-4 bg-[#0a0d14] text-xs text-slate-200 overflow-y-auto max-h-[60vh] space-y-3 select-text scrollbar-thin scrollbar-thumb-slate-700 scrollbar-track-transparent">
+              {status.state === 'FAILED' && failureDiagnosis && (
+                <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3.5 space-y-2">
+                  <div className="flex items-start gap-2 text-rose-300 font-semibold">
+                    <AlertTriangleIcon className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" />
+                    <span>Why it failed: {failureDiagnosis.reason}</span>
+                  </div>
+                  <p className="text-slate-300 leading-relaxed pl-6">
+                    <span className="font-semibold text-slate-100">How to fix: </span>
+                    {failureDiagnosis.fix}
+                  </p>
                 </div>
-              ) : (
-                (status.recentLogs || []).map((line, idx) => {
-                  const isError =
-                    line.includes('ERROR') ||
-                    line.includes('[WARN/ERR]') ||
-                    line.includes('❌') ||
-                    line.includes('failed');
-                  const isSuccess =
-                    line.includes('✅') ||
-                    line.includes('[OK]') ||
-                    line.includes('SUCCESS') ||
-                    line.includes('successfully');
-                  const isHeader = line.includes('===');
-
-                  return (
-                    <div
-                      key={idx}
-                      className={`flex items-start gap-3 px-2 py-0.5 rounded transition-colors hover:bg-white/5 font-mono ${
-                        isError
-                          ? 'text-rose-400 bg-rose-500/10 font-semibold'
-                          : isSuccess
-                          ? 'text-emerald-400 bg-emerald-500/10 font-medium'
-                          : isHeader
-                          ? 'text-sky-300 font-bold bg-sky-500/10 py-1'
-                          : 'text-slate-300'
-                      }`}
-                    >
-                      <span className="text-xs text-slate-600 select-none w-7 text-right flex-shrink-0 pt-0.5">
-                        {idx + 1}
-                      </span>
-                      <span className="leading-relaxed break-all flex-1">
-                        {line}
-                      </span>
-                    </div>
-                  );
-                })
               )}
-              <div ref={terminalEndRef} />
+
+              {status.state === 'SUCCESS' && (
+                <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3.5 flex items-center gap-2.5 text-emerald-300">
+                  <CheckCircleIcon className="w-4 h-4 shrink-0 text-emerald-400" />
+                  <span>
+                    Web SuperApp sandbox built and synced successfully
+                    {status.durationMs ? ` in ${(status.durationMs / 1000).toFixed(1)}s` : ''}.
+                  </span>
+                </div>
+              )}
+
+              {status.state === 'BUILDING' && (
+                <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 flex items-center gap-2.5 text-amber-300">
+                  <ClockIcon className="w-4 h-4 shrink-0 text-amber-400 animate-spin" />
+                  <span>Building Web SuperApp sandbox on Jenkins CI...</span>
+                </div>
+              )}
+
+              <div className="flex items-center justify-between pt-1">
+                <button
+                  type="button"
+                  onClick={() => setShowRawLogs((prev) => !prev)}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium text-slate-300 hover:text-white bg-slate-800/80 hover:bg-slate-800 border border-slate-700 transition-colors cursor-pointer"
+                >
+                  <span>{showRawLogs ? 'Hide Raw Logs' : `Show Raw Logs (${status.recentLogs?.length || 0})`}</span>
+                </button>
+              </div>
+
+              {showRawLogs && (
+                <div className="font-mono space-y-1.5 rounded-xl border border-slate-800 bg-slate-950/60 p-3">
+                  {(!status?.recentLogs || status.recentLogs.length === 0) ? (
+                    <div className="text-slate-500 py-8 text-center flex flex-col items-center gap-2">
+                      <GlobeIcon className="w-5 h-5 text-slate-600 animate-pulse" />
+                      <span>No compilation logs buffered yet. Build is standing by.</span>
+                    </div>
+                  ) : (
+                    (status.recentLogs || []).map((line, idx) => {
+                      const isError =
+                        line.includes('ERROR') ||
+                        line.includes('[WARN/ERR]') ||
+                        line.includes('❌') ||
+                        line.includes('failed');
+                      const isSuccess =
+                        line.includes('✅') ||
+                        line.includes('[OK]') ||
+                        line.includes('SUCCESS') ||
+                        line.includes('successfully');
+                      const isHeader = line.includes('===');
+
+                      return (
+                        <div
+                          key={idx}
+                          className={`flex items-start gap-3 px-2 py-0.5 rounded transition-colors hover:bg-white/5 font-mono ${
+                            isError
+                              ? 'text-rose-400 bg-rose-500/10 font-semibold'
+                              : isSuccess
+                              ? 'text-emerald-400 bg-emerald-500/10 font-medium'
+                              : isHeader
+                              ? 'text-sky-300 font-bold bg-sky-500/10 py-1'
+                              : 'text-slate-300'
+                          }`}
+                        >
+                          <span className="text-xs text-slate-600 select-none w-7 text-right flex-shrink-0 pt-0.5">
+                            {idx + 1}
+                          </span>
+                          <span className="leading-relaxed break-all flex-1">
+                            {line}
+                          </span>
+                        </div>
+                      );
+                    })
+                  )}
+                  <div ref={terminalEndRef} />
+                </div>
+              )}
             </div>
 
             {/* Dark Styled Footer with Rich Metadata */}

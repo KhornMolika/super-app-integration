@@ -22,6 +22,7 @@ import {
   getDefaultChecksForMethod,
 } from '../../integrations/validation/local-security-scanner.service';
 import { applyLifecycle, persistAppVersions } from '../versions/miniapp-versions.service';
+import { checkNativeSdkCompatibility } from '../../sdk-artifacts/native-sdk-compatibility.util';
 import {
   scanWaitReason,
   waitingForExecutor,
@@ -489,6 +490,32 @@ export class MiniappValidationHelper {
       if (hasIos && !String(cfg.iosTypeName || '').trim()) {
         errors['integrationConfigNativeSdk.iosTypeName'] =
           'iOS entry type name (iosTypeName) is required.';
+      }
+      const nativeCompat = checkNativeSdkCompatibility({
+        androidPackageName: cfg.androidPackageName,
+        minSdkVersion: cfg.minSdkVersion ?? cfg.androidMinSdkVersion,
+        iosModuleName: cfg.iosModuleName,
+        minIosVersion: cfg.minIosVersion ?? cfg.iosMinVersion,
+      });
+      if (!nativeCompat.compatible) {
+        const androidFail = nativeCompat.checks.find(
+          (c) => !c.passed && c.platform === 'ANDROID',
+        );
+        const iosFail = nativeCompat.checks.find(
+          (c) => !c.passed && c.platform === 'IOS',
+        );
+        if (androidFail) {
+          errors['integrationConfigNativeSdk.androidPackageName'] =
+            androidFail.suggestion
+              ? `${androidFail.message} ${androidFail.suggestion}`
+              : androidFail.message;
+        }
+        if (iosFail) {
+          errors['integrationConfigNativeSdk.iosModuleName'] =
+            iosFail.suggestion
+              ? `${iosFail.message} ${iosFail.suggestion}`
+              : iosFail.message;
+        }
       }
     }
 
