@@ -405,5 +405,36 @@ describe('TelegramService & Helper Modules', () => {
         'test',
       );
     });
+
+    it('mutes noisy intermediate progress notifications on Telegram by default', async () => {
+      const sendMsgSpy = jest.spyOn(service, 'sendMessage').mockResolvedValue(true as any);
+      (service as any).defaultChatId = '-100999';
+
+      for (const noisyType of [
+        'VALIDATION_RUNNING',
+        'SCAN_STARTED',
+        'SECURITY_SCAN_STARTED',
+        'BUILD_STARTED',
+        'BUILDING',
+      ]) {
+        await service.notifyNotificationCreated(
+          'Progress update',
+          'In progress',
+          noisyType,
+          'Demo App',
+        );
+      }
+
+      expect(sendMsgSpy).not.toHaveBeenCalled();
+
+      await service.notifyNotificationCreated(
+        'Build Failed',
+        'Compile failed',
+        'BUILD_FAILED',
+        'Demo App',
+      );
+
+      expect(sendMsgSpy).toHaveBeenCalledTimes(1);
+    });
   });
 });

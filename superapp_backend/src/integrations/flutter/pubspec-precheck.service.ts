@@ -62,8 +62,14 @@ export class PubspecPrecheckService {
 
       if (deps && deps.items) {
         for (const item of deps.items) {
-          const key = String(item.key);
-          const val = item.value;
+          const key = String((item.key as any)?.value ?? item.key);
+          const rawVal = item.value as any;
+          const val =
+            rawVal && typeof rawVal.toJSON === 'function'
+              ? rawVal.toJSON()
+              : rawVal && 'value' in rawVal
+                ? rawVal.value
+                : rawVal;
           if (typeof val === 'string') {
             constraints[key] = val;
           } else if (val && typeof val === 'object') {
@@ -322,11 +328,13 @@ export class PubspecPrecheckService {
 
     const flutterBin = process.platform === 'win32' ? 'flutter.bat' : 'flutter';
     const dartBin = process.platform === 'win32' ? 'dart.bat' : 'dart';
+    const useShell = process.platform === 'win32';
 
     try {
       await execFileAsync(flutterBin, ['--version'], {
         timeout: 15000,
         windowsHide: true,
+        shell: useShell,
       });
     } catch {
       return {
@@ -418,46 +426,77 @@ export class PubspecPrecheckService {
           timeout: 90000,
           maxBuffer: 4 * 1024 * 1024,
           windowsHide: true,
+          shell: useShell,
         });
       } catch (err: any) {
         const rawOut = `${err.stdout || ''}\n${err.stderr || ''}`.trim();
-        const snippet = rawOut.split('\n').slice(-12).join('\n');
+        const snippet = rawOut.split('\n').slice(-8).join(' | ');
+        const isPlatformAuthOrNetwork =
+          /Permission denied|Could not read from remote|timed out|Connection refused/i.test(
+            rawOut,
+          );
+        const ownerNote = isPlatformAuthOrNetwork
+          ? 'Responsible: SuperApp Platform / CI (host or private registry access failed).'
+          : `Responsible: MiniApp Developer — update "${pkgName}" pubspec.yaml dependency constraints to match the SuperApp host, run "flutter pub get" locally, and re-upload.`;
         return {
           executed: true,
           compatible: false,
           stage: 'pub_get',
-          message: `Host-merged "flutter pub get" failed for "${pkgName}": ${snippet || err.message}`,
+          message: `Dependency resolution failed for MiniApp "${pkgName}" when merged with SuperApp host. ${ownerNote} Details: ${snippet || err.message}`,
           rawOutput: rawOut,
         };
       }
 
-      // 2. Copy resolved .dart_tool/package_config.json into mini-app and run `dart analyze`
-      const hostPkgConfig = path.join(hostDir, '.dart_tool', 'package_config.json');
-      if (fs.existsSync(hostPkgConfig)) {
-        const miniDartTool = path.join(packageRoot, '.dart_tool');
-        fs.mkdirSync(miniDartTool, { recursive: true });
-        fs.copyFileSync(hostPkgConfig, path.join(miniDartTool, 'package_config.json'));
+      // 2. Create a minimal entrypoint importing the mini-app and run `flutter build bundle --no-pub`
+      //    so Dart kernel compilation catches transitive pub dependency errors (e.g. flutter_html/csslib).
+      const hostLibDir = path.join(hostDir, 'lib');
+      fs.mkdirSync(hostLibDir, { recursive: true });
+      const pkgLibDir = path.join(packageRoot, 'lib');
+      let entryImport = `package:${pkgName}/${pkgName}.dart`;
+      if (fs.existsSync(pkgLibDir)) {
+        const dartFiles = fs
+          .readdirSync(pkgLibDir)
+          .filter((f) => f.endsWith('.dart'))
+          .sort();
+        if (dartFiles.includes(`${pkgName}.dart`)) {
+          entryImport = `package:${pkgName}/${pkgName}.dart`;
+        } else if (dartFiles.includes('main.dart')) {
+          entryImport = `package:${pkgName}/main.dart`;
+        } else if (dartFiles.length > 0) {
+          entryImport = `package:${pkgName}/${dartFiles[0]}`;
+        }
       }
+      fs.writeFileSync(
+        path.join(hostLibDir, 'main.dart'),
+        `// ignore_for_file: unused_import\nimport '${entryImport}';\nvoid main() {}\n`,
+        'utf-8',
+      );
 
       try {
-        await execFileAsync(dartBin, ['analyze', '--no-fatal-warnings', '.'], {
-          cwd: packageRoot,
+        await execFileAsync(flutterBin, ['build', 'bundle', '--no-pub'], {
+          cwd: hostDir,
           timeout: 90000,
           maxBuffer: 4 * 1024 * 1024,
           windowsHide: true,
+          shell: useShell,
         });
       } catch (err: any) {
         const rawOut = `${err.stdout || ''}\n${err.stderr || ''}`.trim();
         const errorLines = rawOut
           .split('\n')
           .filter((l) => /\berror\b/i.test(l))
-          .slice(0, 8)
+          .slice(0, 6)
           .join('\n');
+        const pkgMatch = rawOut.match(/hosted\/pub\.dev\/([a-zA-Z0-9_-]+)-([0-9][^/\\]+)/);
+        const offendingPkg = pkgMatch ? `${pkgMatch[1]} (${pkgMatch[2]})` : null;
+        const fixHint = offendingPkg
+          ? `Responsible: MiniApp Developer — your package "${pkgName}" pulls in incompatible transitive package "${offendingPkg}". Upgrade or replace "${pkgMatch![1]}" in your pubspec.yaml, verify with "flutter build bundle" locally, and re-upload.`
+          : `Responsible: MiniApp Developer — fix the Dart compile errors in "${pkgName}" (or its dependencies), verify with "flutter build bundle" locally, and re-upload.`;
         return {
           executed: true,
           compatible: false,
           stage: 'analyze',
-          message: `Host-merged "dart analyze" failed for "${pkgName}": ${errorLines || rawOut.split('\n').slice(-10).join('\n') || err.message}`,
+          message: `Compile compatibility check failed for MiniApp "${pkgName}" against SuperApp host. ${fixHint} Details: ${errorLines || rawOut.split('\n').slice(-8).join('\n') || err.message}`,
           rawOutput: rawOut,
         };
       }
@@ -465,7 +504,7 @@ export class PubspecPrecheckService {
       return {
         executed: true,
         compatible: true,
-        message: `Host-merged "flutter pub get" and "dart analyze" passed for "${pkgName}".`,
+        message: `Compatible with SuperApp host: MiniApp "${pkgName}" resolved all dependencies and compiled cleanly.`,
       };
     } finally {
       try {
