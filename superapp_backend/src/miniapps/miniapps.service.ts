@@ -1384,8 +1384,12 @@ export class MiniappsService implements OnApplicationBootstrap {
     );
   }
 
-  generateVerificationToken(): string {
-    return this.domainAssociationHelper.generateVerificationToken();
+  generateVerificationToken(opts?: {
+    orgOrUserId?: string;
+    appId?: string;
+    domain?: string;
+  }): string {
+    return this.domainAssociationHelper.generateVerificationToken(opts);
   }
 
   async detectPermissions(body: {

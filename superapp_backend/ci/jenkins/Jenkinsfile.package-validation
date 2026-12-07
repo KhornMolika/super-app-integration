@@ -254,6 +254,8 @@ pipeline {
         string(name: 'SEMGREP_IMAGE', defaultValue: 'semgrep/semgrep:1.85.0', description: 'Static analysis')
         string(name: 'TRIVY_IMAGE', defaultValue: 'aquasec/trivy:0.56.2', description: 'Dependency CVEs, licenses, SBOM')
         string(name: 'FLUTTER_IMAGE', defaultValue: 'ghcr.io/cirruslabs/flutter:stable', description: 'Resolves pubspec.lock when the package has none')
+        string(name: 'MOBILE_REPO_URL', defaultValue: 'https://git.fintechcenterfsa.com/frontend/super-app.git', description: 'Super App host repository for merged pub get + bundle check')
+        string(name: 'MOBILE_GIT_BRANCH', defaultValue: 'development', description: 'Super App host branch')
     }
 
     stages {
@@ -274,6 +276,8 @@ pipeline {
                     env.SEMGREP_IMAGE = (params.SEMGREP_IMAGE ?: 'semgrep/semgrep:1.85.0').trim()
                     env.TRIVY_IMAGE = (params.TRIVY_IMAGE ?: 'aquasec/trivy:0.56.2').trim()
                     env.FLUTTER_IMAGE = (params.FLUTTER_IMAGE ?: 'ghcr.io/cirruslabs/flutter:stable').trim()
+                    env.MOBILE_REPO_URL = (params.MOBILE_REPO_URL ?: 'https://git.fintechcenterfsa.com/frontend/super-app.git').trim()
+                    env.MOBILE_GIT_BRANCH = (params.MOBILE_GIT_BRANCH ?: 'development').trim()
                     sh(prelude() + '''
                         if [ -d "$S" ]; then rm -rf "$S" 2>/dev/null || docker run --rm $MOUNT --entrypoint rm "${GIT_IMAGE:-alpine/git:2.45.2}" -rf "$S"; fi
                         mkdir -p "$S/src" "$R" "$S/home" "$CACHE/trivy"
@@ -414,6 +418,41 @@ pipeline {
                                     flutter pub get --no-example || flutter pub get
                                 ' > "$S/pub-get.log" 2>&1 || tail -n 15 "$S/pub-get.log" > "$S/deps-unresolved.txt"
                             [ -f "$S/deps-unresolved.txt" ] && { echo "flutter pub get failed:"; cat "$S/deps-unresolved.txt"; }
+                        fi
+
+                        # Host-merged dry-run: inject mini-app into super-app host pubspec.yaml and run flutter pub get + flutter build bundle
+                        if [ -n "${MOBILE_REPO_URL:-}" ]; then
+                            HOST_DIR="$S/super-app-host"
+                            rm -rf "$HOST_DIR"
+                            if docker run --rm $MOUNT "${GIT_IMAGE:-alpine/git:2.45.2}" clone --depth 1 --branch "${MOBILE_GIT_BRANCH:-development}" "$MOBILE_REPO_URL" "$HOST_DIR" > "$S/host-clone.log" 2>&1; then
+                                PKG_NAME=$(python3 -c 'import re,sys; txt=open(sys.argv[1]).read(); m=re.search(r"^name:\s*([A-Za-z0-9_]+)",txt,re.M); print(m.group(1) if m else "")' "$PKG/pubspec.yaml" 2>/dev/null || true)
+                                if [ -n "$PKG_NAME" ]; then
+                                    node -e '
+                                        const fs = require("fs");
+                                        const p = process.argv[1], pkgName = process.argv[2], pkgPath = process.argv[3];
+                                        let y = fs.readFileSync(p, "utf8");
+                                        const entry = `  ${pkgName}:\n    path: ${pkgPath}\n`;
+                                        if (y.includes("dependencies:")) {
+                                            y = y.replace(/dependencies:\r?\n/, "dependencies:\n" + entry);
+                                            fs.writeFileSync(p, y, "utf8");
+                                        }
+                                    ' "$HOST_DIR/pubspec.yaml" "$PKG_NAME" "$PKG"
+                                    export FSA_PUB_TOKEN="${CALLBACK_TOKEN:-}"
+                                    if ! docker run --rm $MOUNT -w "$HOST_DIR" -e PUB_CACHE="$S/pub-cache" -e FSA_PUB_TOKEN -e PUB_GATEWAY_URL \
+                                        -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" "${FLUTTER_IMAGE:-ghcr.io/cirruslabs/flutter:stable}" bash -c '
+                                            trap "chown -R $HOST_UID:$HOST_GID . $PUB_CACHE 2>/dev/null || true" EXIT
+                                            dart pub token add "$PUB_GATEWAY_URL" --env-var FSA_PUB_TOKEN >/dev/null 2>&1 || true
+                                            flutter pub get && flutter build bundle --no-pub
+                                        ' > "$S/host-bundle.log" 2>&1; then
+                                        echo "Host-merged flutter pub get / build bundle failed:"
+                                        tail -n 25 "$S/host-bundle.log" | tee "$S/deps-unresolved.txt" > "$R/error-dependency_scan.txt"
+                                    else
+                                        echo "Host-merged flutter pub get + flutter build bundle passed for $PKG_NAME."
+                                    fi
+                                fi
+                            else
+                                echo "Host super-app clone skipped (see host-clone.log)."
+                            fi
                         fi
                         docker run --rm $MOUNT --user "$ME" -e HOME="$S/home" -e TRIVY_CACHE_DIR="$CACHE/trivy" "${TRIVY_IMAGE:-aquasec/trivy:0.56.2}" \
                             fs --scanners vuln,license --license-full --format json --output "$R/trivy.json" \

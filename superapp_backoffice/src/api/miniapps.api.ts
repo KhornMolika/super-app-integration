@@ -123,8 +123,11 @@ export const miniappsApi = {
   checkUrl: (url: string) =>
     apiClient<{ reachable: boolean; error?: string }>('/api/mini-apps/check-url', { params: { url } }),
 
-  generateToken: () =>
-    apiClient<{ token: string }>('/api/mini-apps/generate-token'),
+  generateToken: (params?: { appId?: string; domain?: string }) =>
+    apiClient<{ token: string }>(
+      '/api/mini-apps/generate-token',
+      params ? { params } : undefined,
+    ),
 
   verifyDomain: (data: {
     id?: string;

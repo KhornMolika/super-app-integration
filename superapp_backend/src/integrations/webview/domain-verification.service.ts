@@ -16,9 +16,47 @@ export class DomainVerificationService {
   private readonly logger = new Logger(DomainVerificationService.name);
 
   /**
-   * Generates a cryptographically strong, non-secret public domain association token.
+   * Generates a public domain association token.
+   * When `appId` or `domain` is provided, derives a deterministic HMAC token
+   * scoped to the organization/user so re-entering the same App Name + Domain
+   * on any browser or device produces the same `tok_live_...` challenge.
    */
-  generateVerificationToken(): string {
+  generateVerificationToken(opts?: {
+    orgOrUserId?: string;
+    appId?: string;
+    domain?: string;
+  }): string {
+    const rawAppId = (opts?.appId || '').trim().toLowerCase();
+    const rawDomain = (opts?.domain || '').trim().toLowerCase();
+    if (rawAppId || rawDomain) {
+      const normalizedAppId = rawAppId
+        .replace(/^com\.fsa\./, '')
+        .replace(/_/g, '-');
+      let normalizedHost = rawDomain;
+      if (rawDomain) {
+        try {
+          const u = new URL(
+            rawDomain.startsWith('http://') || rawDomain.startsWith('https://')
+              ? rawDomain
+              : `https://${rawDomain}`,
+          );
+          normalizedHost = u.hostname;
+        } catch {
+          normalizedHost = rawDomain.replace(/^https?:\/\//, '').split(/[:/]/)[0] || rawDomain;
+        }
+      }
+      const scope = (opts?.orgOrUserId || 'global').trim();
+      const secret =
+        process.env.DOMAIN_VERIFICATION_SECRET ||
+        process.env.JWT_SECRET ||
+        'superapp-domain-verification-hmac-secret';
+      const digest = crypto
+        .createHmac('sha256', secret)
+        .update(`${scope}:${normalizedAppId}:${normalizedHost}`)
+        .digest('hex')
+        .slice(0, 32);
+      return `tok_live_${digest}`;
+    }
     return `tok_live_${crypto.randomBytes(16).toString('hex')}`;
   }
 

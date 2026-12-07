@@ -33,6 +33,34 @@ describe('DomainVerificationService', () => {
       const tokens = new Set(Array.from({ length: 50 }, () => service.generateVerificationToken()));
       expect(tokens.size).toBe(50);
     });
+
+    it('derives deterministic HMAC token when orgOrUserId, appId, and domain are provided', () => {
+      const t1 = service.generateVerificationToken({
+        orgOrUserId: 'org-1',
+        appId: 'com.fsa.insurance_portal',
+        domain: 'https://insurance.example.com/app',
+      });
+      const t2 = service.generateVerificationToken({
+        orgOrUserId: 'org-1',
+        appId: 'insurance-portal',
+        domain: 'insurance.example.com',
+      });
+      const tOtherOrg = service.generateVerificationToken({
+        orgOrUserId: 'org-2',
+        appId: 'insurance-portal',
+        domain: 'insurance.example.com',
+      });
+      const tOtherDomain = service.generateVerificationToken({
+        orgOrUserId: 'org-1',
+        appId: 'insurance-portal',
+        domain: 'other.example.com',
+      });
+
+      expect(t1).toMatch(/^tok_live_[0-9a-f]{32}$/);
+      expect(t1).toBe(t2);
+      expect(t1).not.toBe(tOtherOrg);
+      expect(t1).not.toBe(tOtherDomain);
+    });
   });
 
   describe('isPrivateOrRestrictedIp (SSRF Protection)', () => {

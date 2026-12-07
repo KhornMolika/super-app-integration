@@ -165,7 +165,11 @@ export class DomainAssociationHelper {
     }
   }
 
-  generateVerificationToken(): string {
-    return this.domainVerificationService.generateVerificationToken();
+  generateVerificationToken(opts?: {
+    orgOrUserId?: string;
+    appId?: string;
+    domain?: string;
+  }): string {
+    return this.domainVerificationService.generateVerificationToken(opts);
   }
 }
