@@ -470,6 +470,26 @@ export class MiniappValidationHelper {
             'iOS Bundle Identifier contains invalid characters (must use reverse-DNS alphanumeric syntax, e.g., com.example.app).';
         }
       }
+    } else if (app.integrationMethod === 'NATIVE_SDK') {
+      const cfg = app.integrationConfig || {};
+      const hasAndroid = Boolean(
+        cfg.androidPackageName || cfg.androidNexusMavenUrl || cfg.androidMinioKey,
+      );
+      const hasIos = Boolean(
+        cfg.iosModuleName || cfg.iosNexusZipUrl || cfg.iosMinioKey,
+      );
+      if (!hasAndroid && !hasIos) {
+        errors['integrationConfigNativeSdk.androidPackageName'] =
+          'At least one Android (.aar) or iOS (.xcframework) SDK artifact must be configured.';
+      }
+      if (hasAndroid && !String(cfg.androidObjectName || '').trim()) {
+        errors['integrationConfigNativeSdk.androidObjectName'] =
+          'Android entry object class (androidObjectName) is required.';
+      }
+      if (hasIos && !String(cfg.iosTypeName || '').trim()) {
+        errors['integrationConfigNativeSdk.iosTypeName'] =
+          'iOS entry type name (iosTypeName) is required.';
+      }
     }
 
     const termsUrl = app.legal?.termsUrl || (app as any).termsUrl;

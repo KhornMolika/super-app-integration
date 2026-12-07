@@ -7,7 +7,6 @@ import {
   WrenchIcon,
   LinkIcon,
   TagIcon,
-  HashIcon,
   FolderIcon,
   CheckCircleIcon,
   KeyIcon,
@@ -53,36 +52,22 @@ export function Section03Methods({
               </span>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 text-sm">
-              <div className="space-y-2.5">
-                <strong className="font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
-                  <TagIcon className="w-4 h-4 text-brand-500" />
-                  Method A: DNS TXT Record (Recommended)
-                </strong>
-                <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
-                  Add a TXT record to your root or subdomain DNS zone. Verification is cached and automatically checked during pre-flight.
-                </p>
-                <div className="p-3.5 bg-slate-900 text-slate-100 font-mono rounded-xl text-xs space-y-1 border border-slate-800">
-                  <p className="text-slate-400"># Host / Name:</p>
-                  <p className="text-brand-300">_superapp-challenge.yourdomain.com</p>
-                  <p className="text-slate-400 mt-2"># Value / Content:</p>
-                  <p className="text-brand-300">superapp-site-verification=&lt;token&gt;</p>
-                </div>
-              </div>
-
-              <div className="space-y-2.5">
-                <strong className="font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
-                  <HashIcon className="w-4 h-4 text-brand-500" />
-                  Method B: HTML Meta Tag
-                </strong>
-                <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
-                  Place a verification meta tag in the <code className="font-mono text-xs">&lt;head&gt;</code> section of your production URL homepage.
-                </p>
-                <div className="p-3.5 bg-slate-900 text-slate-100 font-mono rounded-xl text-xs space-y-1 border border-slate-800">
-                  <p className="text-slate-400">&lt;!-- Inside &lt;head&gt; of index.html --&gt;</p>
-                  <p className="text-brand-300 break-all">&lt;meta name=&quot;superapp-site-verification&quot; content=&quot;&lt;token&gt;&quot; /&gt;</p>
-                </div>
-              </div>
+            <div className="space-y-2.5 text-sm">
+              <strong className="font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                <TagIcon className="w-4 h-4 text-brand-500" />
+                Host Association File (<code className="font-mono text-xs">/.well-known/superapp-miniapp-association.json</code>)
+              </strong>
+              <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                Serve a static JSON manifest at <code className="font-mono text-xs">https://yourdomain.com/.well-known/superapp-miniapp-association.json</code>. It proves domain ownership and declares <code className="font-mono text-xs">allowedDomains</code> and <code className="font-mono text-xs">capabilities</code> for automated pre-flight checks.
+              </p>
+              <pre className="p-3.5 bg-slate-900 text-brand-300 font-mono rounded-xl text-xs border border-slate-800 overflow-x-auto">
+{`{
+  "appId": "your_miniapp_id",
+  "verificationToken": "tok_live_...",
+  "allowedDomains": ["miniapp.yourdomain.com"],
+  "capabilities": ["get_location", "scan_qr_code"]
+}`}
+              </pre>
             </div>
           </section>
 

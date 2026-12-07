@@ -82,7 +82,10 @@ MiniApps cannot access device hardware or Keychain/Keystore directly—calls go 
    ```
 3. Add `fsa_superapp_miniapp_flutter_sdk` to your `pubspec.yaml` and run `flutter pub get`:
    ```yaml
-   name: my_miniapp # Must match ^[a-z_][a-z0-9_]{0,63}$
+   name: my_miniapp # Must match ^[a-z_][a-z0-9_]{0,63}
+
+   environment:
+     sdk: ">=3.0.0 <4.0.0" # Must be compatible with SuperApp host Dart SDK (3.12.0)
 
    dependencies:
      flutter:
@@ -91,6 +94,12 @@ MiniApps cannot access device hardware or Keychain/Keystore directly—calls go 
        hosted: https://app.fintechcenterfsa.com/api/pub
        version: ^1.0.0
    ```
+
+> **Host Compatibility Rules (Checked at Upload & CI Gate 1):**
+> - **Dart SDK Bounds:** `environment.sdk` must include the SuperApp host Dart SDK (`3.12.0`, Flutter `3.44.0`) — use `>=3.0.0 <4.0.0` or `^3.12.0`.
+> - **Shared Pub Dependencies:** Any package you depend on that is also used by the SuperApp host (`share_plus: ^13.3.1`, `flutter_riverpod: ^3.4.3`, `go_router: ^18.0.1`, `dio: ^5.11.1`, `geolocator: ^14.0.3`, `image_picker: ^1.1.2`, `webview_flutter: ^4.10.0`, `mobile_scanner: ^7.4.2`, `local_auth: ^3.0.2`, `nfc_manager: ^3.3.0`, etc.) **must** have a version constraint compatible with the host's `pubspec.yaml`. Incompatible constraints (e.g., `share_plus: ^10.0.0` vs host `^13.3.1`) are rejected at upload.
+> - **Reserved Package Names:** Do not name your package `mobile_super_app`, `flutter`, `flutter_test`, `flutter_localizations`, `fsa_superapp_miniapp_flutter_sdk`, or any existing host dependency name.
+> - **OS Permissions:** Any OS permission added in `AndroidManifest.xml` / `Info.plist` or pulled in by a plugin must be declared and approved in Backoffice **Capabilities**.
 
 ### 4.2 Expose the Entry Widget (`lib/<package_name>.dart`)
 Create `lib/<package_name>.dart` (for example, `lib/my_miniapp.dart`) and export your root entry widget. **Do not** export `lib/main.dart`.
@@ -318,6 +327,11 @@ await FSASuperApp.close(); // Closes WebView and returns to SuperApp
    }
    ```
 3. In Backoffice, register your framework module name and class name (`MyMiniAppSDK`), then upload the `.xcframework` / `.podspec` in **SDK Artifacts**.
+
+### 6.3 Host Native Compatibility Requirements (`NATIVE_SDK`)
+- **Android SDK & Toolchain:** Target `minSdkVersion >= 21` (compatible with SuperApp Android host), avoid conflicting duplicate `.so` libraries, and ensure Maven transitive dependencies do not clash with the host Gradle build.
+- **iOS XCFramework:** Provide valid device/simulator slices compatible with the SuperApp iOS deployment target (no bitcode).
+- **OS Manifest & Privacy Keys (CI Gate 1):** Every `<uses-permission>` in your `.aar` `AndroidManifest.xml` and privacy usage description in `Info.plist` must match the capabilities declared and approved in Backoffice.
 
 ---
 

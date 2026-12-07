@@ -20,7 +20,7 @@
 
 ## 1. Executive Summary & Core Design Principles
 
-The FSA SuperApp ecosystem serves as a multi-agency digital governance and MiniApp distribution hub for the Non-Bank Financial Services Authority (FSA) of Cambodia, its supervised regulatory authorities (`FSA`, `FINTC`, `IRC`, `SERC`, `SSRC`, `TRC`, `AAR`, `REBC`), authorized partners, and the public. The architecture is built around **6 foundational principles**:
+The FSA SuperApp ecosystem serves as a multi-agency digital governance and MiniApp distribution hub for the Non-Bank Financial Services Authority (FSA) of Cambodia, its supervised regulatory authorities (`FSA`, `FTC`, `IRC`, `SERC`, `SSRC`, `TRC`, `AAR`, `REBC`), authorized partners, and the public. The architecture is built around **6 foundational principles**:
 
 1. **One Identity, Decoupled Profiles & Simplified RBAC**:
    - Replaces monolithic user accounts with a central **`identities`** credential vault.
@@ -29,7 +29,7 @@ The FSA SuperApp ecosystem serves as a multi-agency digital governance and MiniA
      $$\text{SUPER\_ADMIN} \supset \text{ADMIN} \supset \text{MA\_DEVELOPER} \supset \text{STAFF}$$
      where `ADMIN` is strictly a **Sector Regulatory Authority Admin** (e.g. SERC or ACAR Admin) scoped to their agency, and `STAFF` represents general personnel (Accountants, Designers, Inspectors) who consume mobile apps (such as the FSA HR App) without backoffice administrative access.
 2. **Multi-Agency Tenancy with Strict Relational Integrity**:
-   - `organizations` is the single source of truth for FSA's General Secretariat, FinTech Center, supervised regulators, and partner entities (`FSA`, `FINTC`, `IRC`, `SERC`, `SSRC`, `TRC`, `AAR`, `REBC`, etc.).
+   - `organizations` is the single source of truth for FSA's General Secretariat, FinTech Center, supervised regulators, and partner entities (`FSA`, `FTC`, `IRC`, `SERC`, `SSRC`, `TRC`, `AAR`, `REBC`, etc.).
    - `mini_apps.organizationId` enforces legal ownership with an `ON DELETE RESTRICT` constraint.
    - `staff_profiles.organizationId` scopes employees and developers so they can collaborate on projects within their agency while remaining strictly isolated from other agencies' private apps.
 3. **Decoupled Status Dimensions (Zero-Downtime Releases)**:

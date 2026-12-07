@@ -470,6 +470,26 @@ export class MiniappsController {
     );
   }
 
+  @Get(':id/registration')
+  @RequirePermissions('miniapp:read')
+  async getRegistrationState(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req?: any,
+  ) {
+    await this.require(id, req, MiniAppAccess.VIEW);
+    return this.miniappService.getRegistrationState(id);
+  }
+
+  @Post(':id/validate')
+  @RequirePermissions('miniapp:update')
+  async validateRegistration(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req?: any,
+  ) {
+    await this.require(id, req, MiniAppAccess.MAINTAIN);
+    return this.miniappService.validateRegistration(id);
+  }
+
   @Post(':id/submit')
   @RequirePermissions('miniapp:update')
   async submitForReview(

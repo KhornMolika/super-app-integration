@@ -97,18 +97,6 @@ export default function DeepLinkIntegrationForm({
 
   return (
     <div className="space-y-6">
-      {/* Informational Banner */}
-      <div className="p-4 rounded-xl border border-sky-100 bg-sky-50/60 dark:border-sky-900/50 dark:bg-sky-950/20 flex items-start gap-3">
-        <Info className="w-5 h-5 text-sky-600 dark:text-sky-400 shrink-0 mt-0.5" />
-        <div className="text-xs text-sky-900 dark:text-sky-200 space-y-1">
-          <p className="font-semibold">Deep Link Mini App Integration</p>
-          <p className="text-slate-600 dark:text-slate-300">
-            Deep link apps invoke an external native application directly from the Super App via a custom URI scheme.
-            Fallback store links allow users who have not installed the app to download it from Google Play or the Apple App Store.
-          </p>
-        </div>
-      </div>
-
       {/* 1. Core Scheme Field */}
       <div className="space-y-2">
         <div className="flex items-center justify-between">
@@ -201,23 +189,21 @@ export default function DeepLinkIntegrationForm({
           </div>
         </div>
 
-        {/* Platform Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+        {/* Platform Grid — flat hairline sections, no heavy nested boxes */}
+        <div className={`grid grid-cols-1 ${platformTab === 'both' ? 'md:grid-cols-2 md:divide-x' : ''} divide-y md:divide-y-0 divide-slate-200 dark:divide-slate-800 border-t border-slate-200 dark:border-slate-800 pt-4`}>
           {/* Android Section */}
           {(platformTab === 'both' || platformTab === 'android') && (
-            <div className={`p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/50 space-y-4 ${platformTab === 'android' ? 'md:col-span-2' : ''}`}>
-              <div className="flex items-center gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
-                <div className="w-6 h-6 rounded-md bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
-                  <AndroidIcon className="w-4 h-4" />
-                </div>
-                <span className="text-xs font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider">
-                  Android Configuration
+            <div className={`space-y-4 ${platformTab === 'both' ? 'pb-4 md:pb-0 md:pr-6' : ''}`}>
+              <div className="flex items-center gap-2">
+                <AndroidIcon className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                  Android
                 </span>
               </div>
 
               <div>
                 <Label htmlFor="dl-package" className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                  Android Package Name <span className="text-xs font-normal text-slate-400">Optional</span>
+                  Package Name <span className="text-xs font-normal text-slate-400">Optional</span>
                 </Label>
                 <Input
                   id="dl-package"
@@ -228,16 +214,14 @@ export default function DeepLinkIntegrationForm({
                   placeholder="com.example.myapp"
                   className={packageBackendError ? 'border-rose-500 ring-1 ring-rose-500' : ''}
                 />
-                {packageBackendError ? (
+                {packageBackendError && (
                   <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">{packageBackendError}</p>
-                ) : (
-                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Used on Android to check if the app is installed. For a new registration it also becomes the App ID.</p>
                 )}
               </div>
 
               <div>
                 <Label htmlFor="dl-playstore" className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                  Google Play Store Link <span className="text-xs font-normal text-slate-400">Optional</span>
+                  Google Play Store URL <span className="text-xs font-normal text-slate-400">Optional</span>
                 </Label>
                 <Input
                   id="dl-playstore"
@@ -246,16 +230,14 @@ export default function DeepLinkIntegrationForm({
                   value={config.playStoreUrl || ''}
                   onChange={handleDeepLinkChange}
                   type="url"
-                  placeholder="https://play.google.com/store/apps/details?id=com.example.myapp"
+                  placeholder="https://play.google.com/store/apps/details?id=..."
                   className={effectivePlayStoreError ? 'border-rose-500 ring-1 ring-rose-500' : ''}
                 />
-                {effectivePlayStoreError ? (
+                {effectivePlayStoreError && (
                   <p className="mt-1 text-xs text-rose-600 dark:text-rose-400 flex items-center gap-1">
                     <AlertCircle className="w-3.5 h-3.5 shrink-0" />
                     {effectivePlayStoreError}
                   </p>
-                ) : (
-                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Opens Google Play Store when not installed.</p>
                 )}
               </div>
             </div>
@@ -263,19 +245,17 @@ export default function DeepLinkIntegrationForm({
 
           {/* iOS Section */}
           {(platformTab === 'both' || platformTab === 'ios') && (
-            <div className={`p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/50 space-y-4 ${platformTab === 'ios' ? 'md:col-span-2' : ''}`}>
-              <div className="flex items-center gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
-                <div className="w-6 h-6 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 flex items-center justify-center shrink-0">
-                  <AppleIcon className="w-4 h-4" />
-                </div>
-                <span className="text-xs font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider">
-                  iOS Configuration
+            <div className={`space-y-4 ${platformTab === 'both' ? 'pt-4 md:pt-0 md:pl-6' : ''}`}>
+              <div className="flex items-center gap-2">
+                <AppleIcon className="w-4 h-4 text-slate-700 dark:text-slate-200" />
+                <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                  iOS
                 </span>
               </div>
 
               <div>
                 <Label htmlFor="dl-bundleid" className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                  iOS Bundle ID <span className="text-xs font-normal text-slate-400">Optional</span>
+                  Bundle ID <span className="text-xs font-normal text-slate-400">Optional</span>
                 </Label>
                 <Input
                   id="dl-bundleid"
@@ -286,16 +266,14 @@ export default function DeepLinkIntegrationForm({
                   placeholder="kh.gov.tax.etax"
                   className={bundleBackendError ? 'border-rose-500 ring-1 ring-rose-500' : ''}
                 />
-                {bundleBackendError ? (
+                {bundleBackendError && (
                   <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">{bundleBackendError}</p>
-                ) : (
-                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">iOS Bundle Identifier (CFBundleIdentifier) used on Apple platforms.</p>
                 )}
               </div>
 
               <div>
                 <Label htmlFor="dl-appstore" className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                  Apple App Store Link <span className="text-xs font-normal text-slate-400">Optional</span>
+                  Apple App Store URL <span className="text-xs font-normal text-slate-400">Optional</span>
                 </Label>
                 <Input
                   id="dl-appstore"
@@ -307,22 +285,19 @@ export default function DeepLinkIntegrationForm({
                   placeholder="https://apps.apple.com/app/id123456789"
                   className={effectiveAppStoreError ? 'border-rose-500 ring-1 ring-rose-500' : ''}
                 />
-                {effectiveAppStoreError ? (
+                {effectiveAppStoreError && (
                   <p className="mt-1 text-xs text-rose-600 dark:text-rose-400 flex items-center gap-1">
                     <AlertCircle className="w-3.5 h-3.5 shrink-0" />
                     {effectiveAppStoreError}
                   </p>
-                ) : (
-                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Opens Apple App Store when not installed on iOS.</p>
                 )}
               </div>
 
-              {/* Backward compatibility notice if older record stored Google Play link in appStoreUrl */}
               {config.appStoreUrl && config.appStoreUrl.includes('play.google.com') && (
                 <div className="p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 flex items-start gap-2 text-xs text-amber-800 dark:text-amber-200">
                   <Info className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
                   <span>
-                    This link points to Google Play. For optimal iOS redirection, use an <code className="font-mono">apps.apple.com</code> link here and place the Play Store link under Android.
+                    This link points to Google Play. Use an <code className="font-mono">apps.apple.com</code> link here.
                   </span>
                 </div>
               )}
@@ -331,14 +306,11 @@ export default function DeepLinkIntegrationForm({
         </div>
 
         {/* Universal Web Fallback */}
-        <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/50 space-y-2">
-          <div className="flex items-center gap-2">
-            <ExternalLink className="w-4 h-4 text-slate-500" />
-            <span className="text-xs font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider">
-              Universal Web URL Fallback
-            </span>
-            <span className="text-xs font-normal text-slate-400">Optional</span>
-          </div>
+        <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-1.5">
+          <Label htmlFor="dl-webfallback" className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+            <ExternalLink className="w-3.5 h-3.5 text-slate-400" />
+            Web Fallback URL <span className="text-xs font-normal text-slate-400">Optional</span>
+          </Label>
           <Input
             id="dl-webfallback"
             name="webFallbackUrl"
@@ -349,14 +321,10 @@ export default function DeepLinkIntegrationForm({
             placeholder="https://tax.gov.kh/app"
             className={effectiveWebFallbackError ? 'border-rose-500 ring-1 ring-rose-500' : ''}
           />
-          {effectiveWebFallbackError ? (
+          {effectiveWebFallbackError && (
             <p className="mt-1 text-xs text-rose-600 dark:text-rose-400 flex items-center gap-1">
               <AlertCircle className="w-3.5 h-3.5 shrink-0" />
               {effectiveWebFallbackError}
-            </p>
-          ) : (
-            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              Web application destination opened when the user is on a desktop/web browser, or if the external native app is not installed.
             </p>
           )}
         </div>

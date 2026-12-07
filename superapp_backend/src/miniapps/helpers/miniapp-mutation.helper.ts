@@ -32,6 +32,11 @@ import {
   DEFAULT_IOS_VERSION,
   DEFAULT_MAVEN_GROUP_ID,
 } from '../../sdk-artifacts/sdk-artifact-upload.service';
+import { PubspecPrecheckService } from '../../integrations/flutter/pubspec-precheck.service';
+import {
+  buildFlutterCompatibilityChecks,
+  checkMiniAppDependenciesAgainstHost,
+} from '../../integrations/flutter/pub-version-compatibility.util';
 
 /** Where one mini app's published files live in Nexus. */
 export function nexusTargetsFor(app: MiniApp): {
@@ -173,6 +178,8 @@ export class MiniappMutationHelper {
     private organizationsService?: OrganizationsService,
     @Optional()
     private nexusService?: NexusIntegrationService,
+    @Optional()
+    private pubspecPrecheckService?: PubspecPrecheckService,
   ) {}
 
   /**
@@ -1454,9 +1461,35 @@ export class MiniappMutationHelper {
     return { compatible: true, hostDartSdk };
   }
 
+  private checkHostPackageCompatibility(pubspec?: Record<string, any>) {
+    const hostConstraints =
+      this.pubspecPrecheckService?.getPackageConstraints() || {};
+    return checkMiniAppDependenciesAgainstHost(
+      pubspec?.dependencies || {},
+      hostConstraints,
+      pubspec?.name,
+    );
+  }
+
   async inspectPackageArtifact(file: Express.Multer.File) {
     const res = this.storageService.inspectPackageArchive(file);
     const sdkCheck = this.checkDartSdkCompatibility(res.pubspec?.environment?.sdk);
+    const depCheck = this.checkHostPackageCompatibility(res.pubspec);
+    const preflight = buildFlutterCompatibilityChecks({
+      packageName: res.pubspec?.name,
+      sdkCheck,
+      depCheck,
+      entryCandidates: (res as any).entryCandidates,
+      hasMainLibrary: (res as any).hasMainLibrary,
+    });
+    if (!depCheck.compatible) {
+      throw new BadRequestException({
+        statusCode: 400,
+        message: depCheck.message,
+        compatible: false,
+        checks: preflight.checks,
+      });
+    }
     const detected =
       await this.permissionDetectorHelper.detectFromPubspecDependencies(
         res.pubspec?.dependencies || {},
@@ -1464,8 +1497,11 @@ export class MiniappMutationHelper {
       );
     return {
       ...res,
+      compatible: preflight.compatible,
+      checks: preflight.checks,
       sdkCompatible: sdkCheck.compatible,
       ...(sdkCheck.message ? { sdkCompatibilityError: sdkCheck.message } : {}),
+      dependencyCompatible: depCheck.compatible,
       detectedPermissions: detected,
     };
   }
@@ -1529,6 +1565,10 @@ export class MiniappMutationHelper {
     const sdkCheck = this.checkDartSdkCompatibility(res.pubspec?.environment?.sdk);
     if (!sdkCheck.compatible) {
       throw new BadRequestException(sdkCheck.message);
+    }
+    const depCheck = this.checkHostPackageCompatibility(res.pubspec);
+    if (!depCheck.compatible) {
+      throw new BadRequestException(depCheck.message);
     }
     this.logger.log(`Package archive uploaded to MinIO: ${label} -> ${res?.packageStoragePath || res?.minioKey || '?'}`);
     const detected =

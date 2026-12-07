@@ -128,7 +128,7 @@ The platform supports multi-tenant governance across FSA's General Secretariat, 
 | Code | Full Name | Classification |
 | :--- | :--- | :--- |
 | `FSA` | Non-Bank Financial Services Authority (General Secretariat) | Secretariat |
-| `FINTC` | FinTech Center | Unit |
+| `FTC` | FinTech Center | Unit |
 | `IRC` | Insurance Regulator of Cambodia | Regulator |
 | `SERC` | Securities and Exchange Regulator of Cambodia | Regulator |
 | `SSRC` | Social Security Regulator of Cambodia | Regulator |
@@ -159,15 +159,51 @@ Primary BackOffice navigation routes include: `Dashboard` (`/`), `SuperApp & Rel
 ## 3. Stakeholders and User Classes
 
 ### 3.1 Internal & Partner Users
-| Role ID | Role Name | Scope & Authority |
-| :--- | :--- | :--- |
-| **R-01** | `SUPER_ADMIN` | Full platform control across all entities. Approves MiniApp promotions, capability proposals, emergency rollbacks, integration policies, and tenant organizations. |
-| **R-02** | `FSA_ADMIN` / `OFFICER` | Regulatory reviewer. Inspects security validation reports, issues structured change requests, monitors compliance checklists, and views audit logs. |
-| **R-03** | `PARTNER_ADMIN` | Organization administrator. Registers MiniApps under own tenant organization, initiates domain challenges, requests device capabilities, and monitors CI builds. |
-| **R-04** | `DEVELOPER` | MiniApp engineer. Submits code/artifacts, manages PATs, resolves Gate 1 remediation checklists, tests in sandbox preview, and receives system alerts. |
+
+#### 3.1.1 Role Definitions
+| Role ID | Role Name | Scope | Authority & Primary Responsibility |
+| :--- | :--- | :--- | :--- |
+| **R-01** | `SUPER_ADMIN` | Global | Unrestricted platform-wide administrative authority across all organizations, users, system roles/RBAC, policies, and full MiniApp lifecycle (register, edit, approve, build, test, activate, suspend, archive). |
+| **R-02** | `PLATFORM_ADMIN` | Global | Platform Operations. Manages organization onboarding, organization users, platform settings, capability registry operations, official Jenkins builds, platform testing verification, release activation, and operational suspensions. Does **not** hold default submission approval authority (separated from `APP_REVIEWER`). |
+| **R-03** | `APP_REVIEWER` | Global | Ecosystem Reviewer & Security Auditor. Views all organizations' submissions on the Review & Diff Deck, inspects security reports/CVEs/SBOMs, reviews capability proposals, and issues **Approve**, **Reject**, or **Request Changes** verdicts. Does **not** edit submitted app configurations or trigger builds/activations. |
+| **R-04** | `ORG_ADMIN` | Organization | Organization Administrator. Manages users, developers, collaborators, domain verification, and MiniApps within their own tenant organization (register, edit, submit, suspend own org apps, request archive). Cannot approve or activate at the platform level. |
+| **R-05** | `MA_DEVELOPER` | Assigned MiniApps | MiniApp Developer. Registers (when authorized) and maintains assigned MiniApps, uploads artifacts/Git configs, runs developer-side checks & **Sandbox Preview**, resolves Gate 1 remediation checklists, and submits for review. Does **not** trigger official Jenkins host builds or mark platform testing passed. |
+| **R-06** | `STAFF` | Organization | Internal FSA/regulatory employee accessing authorized internal MiniApps (e.g., HRMIS, attendance, staff services) and read-only catalog views. Distinct from `MA_DEVELOPER` and general public consumers. |
+
+#### 3.1.2 Six-Role Permission Matrix (Target Governance Policy)
+> *"Own org"* = user's assigned tenant organization; *"Assigned"* = owned or collaborator-assigned MiniApps (`VIEWER` / `DEVELOPER` / `MAINTAINER`); *"Limited"* = requires explicit permission or app assignment.
+
+| Permission / Action | `SUPER_ADMIN` | `PLATFORM_ADMIN` | `APP_REVIEWER` | `ORG_ADMIN` | `MA_DEVELOPER` | `STAFF` |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| View all organizations | Yes | Yes | Yes | No | No | No |
+| View MiniApps | All | All | All | Own org | Assigned | Authorized |
+| Register MiniApp | Any org | No* | No | Own org | If authorized | No |
+| Edit MiniApp info & config | All *(audited)* | No* | No | Own org | Assigned | No |
+| Submit for review | Yes | No | No | Own org | Assigned | No |
+| Review / Approve / Reject / Request Changes | Yes | No | Yes | No | No | No |
+| Review capability proposals | Yes | No | Yes | No | No | No |
+| Sandbox preview & test APK download | Yes | Yes | Yes *(read)* | Own org | Assigned | No |
+| Trigger official Jenkins build | Yes | Yes | No | No | No | No |
+| Mark platform testing passed | Yes | Yes | No | No | No | No |
+| Activate / Roll back MiniApp | Yes | Yes | No | No | No | No |
+| Suspend MiniApp | All | All | Optional emergency | Own org | No | No |
+| Archive MiniApp | Yes | Yes | No | Request | No | No |
+| Manage organization users | All | Authorized scope | No | Own org | No | No |
+| Manage MiniApp collaborators | All | Limited | No | Own org | Assigned | No |
+| Manage platform RBAC & system roles | Yes | No | No | No | No | No |
+
+#### 3.1.3 Three-Dimensional Authorization Model
+Authorization decisions evaluate three independent dimensions together on every protected API and UI action:
+1. **Organization Membership:** Binds tenant-scoped roles (`ORG_ADMIN`, `MA_DEVELOPER`, `STAFF`) to a single `organizationId` (e.g., `FSA`, `FTC`, `IRC`, `SERC`). Cross-organization collaboration is prohibited.
+2. **Platform Role (RBAC):** Defines what *kind* of actions the user may perform (`miniapp:approve`, `miniapp:build`, `miniapp:activate`, `miniapp:update`, `user:manage`, etc.). The 6 core system roles are protected from deletion or governance-breaking edits.
+3. **MiniApp-Level Access (`myAccess`):** Grants per-app scope (`VIEWER` -> `VIEW`, `DEVELOPER` -> `EDIT`, `MAINTAINER` -> `MAINTAIN`, `OWNER` -> `OWN`), ensuring global visibility or review permission never silently grants edit ownership.
+
+#### 3.1.4 Separation of Duties & Governance
+- **Governance vs. Operations Split:** `APP_REVIEWER` approves/rejects submissions and capability proposals; `PLATFORM_ADMIN` executes Jenkins builds, platform testing verification, and production activation.
+- **Auditability & Self-Approval:** All privileged overrides, cross-org edits by `SUPER_ADMIN`, and lifecycle transitions are recorded in immutable audit logs. Production self-approval by the registering user requires independent review where feasible (or an audited exception for small teams).
 
 ### 3.2 Mobile Consumers & External Systems
-- **Mobile Consumers (`END_USER`):** Citizens and FSA staff authenticating via phone/email/OTP to browse `/mobile/banners` and `/mobile/mini-apps`, launch MiniApps via SSO token exchange, and grant JIT device permissions.
+- **Mobile Consumers (`END_USER`):** Citizens and FSA staff authenticating on the mobile SuperApp via phone/email/OTP to browse `/mobile/banners` and `/mobile/mini-apps`, launch MiniApps via SSO token exchange, and grant JIT device permissions. Distinct from Backoffice `STAFF` identities.
 - **CI/CD & Registry Consumers:** Jenkins agents (`x-callback-token`) and developer CLIs (`typ: 'developer_pat'`) accessing `/api/pub` and `/api/sdk`.
 
 ### 3.3 Out-of-Scope Users
@@ -235,9 +271,9 @@ Requirements are written in the form **ID | Requirement | Priority (`MH`=Must-Ha
 | FR-040 | **Zero-Binary Client Revocation:** Rolling back an app shall instantly update the mobile catalog manifest, causing mobile clients to revoke unapproved hardware permissions immediately without native recompilation. | MH |
 | FR-041 | **Version Diff Inspection:** Reviewers shall inspect side-by-side capability and configuration differences between the active version and previous versions. | S |
 | FR-042 | **Audit Ledger Logging:** Every state transition, change request, capability grant, and rollback must write an append-only audit record containing user ID, IP address, and payload diff. | MH |
-| FR-043 | **MiniApp Suspension Controls:** Administrators shall instantly suspend an active mini-app, dropping it from consumer mobile feeds in real time. | MH |
-| FR-044 | **Tenant Ownership Transfer:** The system shall allow Super Admins to transfer mini-app ownership across organizations while recalculating access privileges. | MH |
-| FR-045 | **Cross-Organization Registration Gate:** Super Admins can register mini-apps on behalf of any approved organization, while Partner Admins are locked to their own tenant. | MH |
+| FR-043 | **MiniApp Suspension Controls:** `SUPER_ADMIN` and `PLATFORM_ADMIN` shall suspend any active mini-app globally, and `ORG_ADMIN` shall suspend mini-apps belonging to their own organization, dropping them from consumer mobile feeds in real time. | MH |
+| FR-044 | **Tenant Ownership Transfer:** The system shall allow `SUPER_ADMIN` to transfer mini-app ownership across organizations while recalculating access privileges. | MH |
+| FR-045 | **Cross-Organization Registration Gate:** `SUPER_ADMIN` can register mini-apps on behalf of any approved organization, whereas `ORG_ADMIN` and authorized `MA_DEVELOPER` users are locked to their own tenant organization. | MH |
 | FR-046 | **Reviewer Feedback Timeline:** The mini-app review drawer shall display a chronological history of all review rounds, comments, and reviewer identities. | S |
 | FR-047 | **Automated E2E Lifecycle Regression Suite:** The platform shall maintain automated Jest suites (`e2e-capability-version-lifecycle.spec.ts`) verifying version bumps, reviewer approvals, and rollback revocation. | S |
 | FR-048 | **Sandbox Warm-Up on Scan Pass:** The moment an app passes automated security scanning, the platform shall pre-compile its interactive web sandbox preview before reviewer inspection begins. | S |
@@ -332,8 +368,8 @@ Requirements are written in the form **ID | Requirement | Priority (`MH`=Must-Ha
 | FR-112 | **Organization Profile CRUD:** Administrators shall create, view, edit, and deactivate organizations, storing business registration numbers and legal classifications. | MH |
 | FR-113 | **Official Contact Email Binding:** Each organization must specify an official contact email utilized for regulatory notifications and domain verification. | MH |
 | FR-114 | **Cascading Inactivation Warnings:** Deactivating or deleting an organization shall trigger a modal displaying the count of associated mini-apps and users that will be affected. | MH |
-| FR-115 | **Role-Based Access Control:** The backend shall enforce `@RequirePermissions()` decorators combined with `JwtAuthGuard` and `RbacGuard` across all administrative endpoints. | MH |
-| FR-116 | **Role & Permission Management UI:** The Backoffice `/roles` route shall allow Super Admins to define custom permission matrices for staff and partner roles. | MH |
+| FR-115 | **Role-Based & Scoped Access Control:** The backend shall enforce `@RequirePermissions()` decorators (`JwtAuthGuard` + `RbacGuard`) together with organization scoping and per-app `MiniAppAccess` checks across all endpoints, keeping approval permissions separate from build/test/activation permissions. | MH |
+| FR-116 | **Role & Permission Management UI:** The Backoffice `/roles` route shall allow `SUPER_ADMIN` to define custom permission matrices for staff and partner roles while protecting the 6 core system roles from deletion. | MH |
 | FR-117 | **Assigned Users Counter:** The roles table shall display real-time counters of users assigned to each role alongside active/inactive status toggles. | MH |
 | FR-118 | **User Approval State Machine:** New user registrations shall enter a `PENDING_APPROVAL` state, requiring administrative verification before access is granted. | MH |
 | FR-119 | **Single-Use Password Reset Tokens:** Password reset requests shall generate cryptographic single-use 6-digit OTP codes expiring within 15 minutes. | MH |
@@ -356,12 +392,12 @@ Requirements are written in the form **ID | Requirement | Priority (`MH`=Must-Ha
 | FR-128 | **Security Gate 2 Checksum Verification & Assembly:** The `ReleaseAssemblyVerificationController` (`/release-assembly`) and `POST /release-assembly/build-callback` shall execute Security Gate 2 verification, validating SHA-256 checksums and build stages for bundled mini-apps when assembling official SuperApp builds. | MH |
 | FR-129 | **SuperApp Release Comparison - SA vs SA:** The endpoint `GET /super-app/releases/compare?base=v1&target=v2` and `SuperAppReleaseCompareModal` shall calculate side-by-side release diffs, highlighting bundled mini-app additions/removals, version upgrades, and capability changes. | S |
 | FR-130 | **SuperApp Flutter Shell Rebuild Panel:** The Backoffice shall provide `SuperAppRebuildPanel` with Super Admin RBAC (`super_app:manage`), enabling authorized administrators to trigger Flutter shell recompilation and binary packaging directly from the Backoffice with real-time log streaming. | S |
-| FR-134 | **MiniApp Enable/Disable & Release Compliance Tracking:** The SuperApp module shall allow authorized administrators to enable/disable MiniApps and track MiniApp acknowledgment, action-status, and MiniApp counts on the current vs. previous SuperApp release version. | MH |
+| FR-134 | **MiniApp Enable/Disable & Release Compliance Tracking:** The SuperApp module shall allow `SUPER_ADMIN` and `PLATFORM_ADMIN` to enable/disable MiniApps and track MiniApp acknowledgment, action-status, and MiniApp counts on the current vs. previous SuperApp release version. | MH |
 | FR-135 | **WebView Navigation & Redirect Origin Lock:** The Flutter mobile shell shall enforce domain-verified origin allowlists on WebView `navigationDelegate` so MiniApps cannot redirect users to unverified external domains inside the SuperApp shell. | MH |
 | FR-136 | **Strict OS Manifest Permission Gate:** CI Gate 1 shall parse `AndroidManifest.xml` and `Info.plist` for `NATIVE_SDK` and `FLUTTER_PACKAGE` submissions and reject builds requesting OS permissions not declared and approved in Backoffice. | MH |
 | FR-137 | **SuperApp & MiniApp Dashboards:** The Backoffice `/` dashboard shall provide a **SuperApp Dashboard** (total MiniApps, pending reviews, supported permissions, test vs. production build versions, infrastructure status) and a **MiniApp Dashboard** (health status, current vs. latest version, pending tasks, unread announcements, and recent activity). | MH |
 | FR-138 | **Role Clone & Assignment Delete Protection:** The Backoffice `/roles` module shall support cloning an existing role (`/roles/create?cloneFrom=<id>`) and shall prevent deleting any role currently assigned to one or more users. | S |
-| FR-139 | **User CRUD, Listing & Multi-Field Filtering:** The Backoffice `/users` module shall allow administrators to create, view, edit, and delete user accounts with unique Full Name and Email, Role and Organization assignment, Active/Inactive status, optional Telegram Alert Channel, and filtering by Username, Email, Role, and Status. | MH |
+| FR-139 | **User CRUD, Listing & Multi-Field Filtering:** The Backoffice `/users` module shall allow `SUPER_ADMIN` (global), `PLATFORM_ADMIN` (authorized operational scope), and `ORG_ADMIN` (own organization) to create, view, edit, and delete user accounts with unique Full Name and Email, Role and Organization assignment, Active/Inactive status, optional Telegram Alert Channel, and filtering by Username, Email, Role, and Status. | MH |
 | FR-140 | **MiniApp Listing Search, Filters & Preview:** The Backoffice `/miniapps` listing shall display MiniApp Name, MiniApp ID, Organization, Integration Type, Status, Version, and Launch-box Preview, with search by MiniApp Name/ID and filters by Integration Type and Status. | S |
 
 ## 5. Non-Functional Requirements

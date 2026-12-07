@@ -80,8 +80,7 @@ export default function FlutterPackageIntegrationForm({
 
   // Repository Visibility & Deploy Key States
   const isPrivateRepo = Boolean(flutterConfig.isPrivateRepo);
-  const authMethod: "deploy_key" | "token" =
-    flutterConfig.authMethod === "token" ? "token" : "deploy_key";
+  const authMethod: "deploy_key" = "deploy_key";
 
   const [isPrechecking, setIsPrechecking] = useState(false);
   const [precheckResult, setPrecheckResult] = useState<any>(null);
@@ -522,18 +521,10 @@ export default function FlutterPackageIntegrationForm({
     // Auto-detect latest commit SHA immediately when branch or tag changes
     const url = flutterConfig.gitUrl?.trim() || "";
     if (val && url) {
-      const isDeployKey =
-        (isPrivateRepo && authMethod === "deploy_key") || url.startsWith("git@");
-      const tokenToUse =
-        isPrivateRepo && authMethod === "token"
-          ? flutterConfig.gitAccessToken || undefined
-          : undefined;
-
       integrationsApi
         .resolveGitSha({
           url,
           ref: val,
-          token: tokenToUse,
           deployKey: flutterConfig.deployKey || undefined,
         })
         .then((res: any) => {
@@ -552,19 +543,12 @@ export default function FlutterPackageIntegrationForm({
     const url = flutterConfig.gitUrl?.trim() || "";
     const ref = selectedRef || (selectedRefType === "tag" ? flutterConfig.gitTag : flutterConfig.gitBranch) || "main";
     if (!url) return;
-    const isDeployKey =
-      (isPrivateRepo && authMethod === "deploy_key") || url.startsWith("git@");
-    const tokenToUse =
-      isPrivateRepo && authMethod === "token"
-        ? flutterConfig.gitAccessToken || undefined
-        : undefined;
 
     setIsLoadingCommits(true);
     try {
       const res: any = await integrationsApi.resolveGitSha({
         url,
         ref,
-        token: tokenToUse,
         deployKey: flutterConfig.deployKey || undefined,
       });
       const sha = res?.sha || res?.data?.sha;
@@ -636,7 +620,7 @@ export default function FlutterPackageIntegrationForm({
   const commitBranch = selectedRef || flutterConfig.gitBranch || "";
   useEffect(() => {
     const url = flutterConfig.gitUrl?.trim() || "";
-    if (!url || !commitBranch || (isPrivateRepo && authMethod !== "token")) {
+    if (!url || !commitBranch || isPrivateRepo) {
       setCommits([]);
       return;
     }
@@ -707,17 +691,12 @@ export default function FlutterPackageIntegrationForm({
         const isDeployKey =
           (isPrivateRepo && authMethod === "deploy_key") ||
           url.startsWith("git@");
-        const tokenToUse =
-          isPrivateRepo && authMethod === "token"
-            ? flutterConfig.gitAccessToken || undefined
-            : undefined;
         const derivedPkgName = inferPackageNameFromGitUrl(url, path);
 
         try {
           const valData = await integrationsApi.validateGit({
             url,
             ref: selectedRef || latestFlutterEffectRef.current.gitBranch || undefined,
-            token: tokenToUse,
             path: path || undefined,
             isPrivate: isPrivateRepo || url.startsWith("git@"),
             authMethod: isDeployKey ? "deploy_key" : authMethod,
@@ -773,8 +752,7 @@ export default function FlutterPackageIntegrationForm({
           try {
             const tagsData: any = await integrationsApi.getGitTags({
               url,
-              token: tokenToUse,
-              deployKey: flutterConfig.deployKey || undefined,
+                    deployKey: flutterConfig.deployKey || undefined,
               isPrivate: isPrivateRepo || url.startsWith("git@"),
               authMethod: isDeployKey ? "deploy_key" : authMethod,
             });
@@ -796,8 +774,7 @@ export default function FlutterPackageIntegrationForm({
           try {
             const branchesData: any = await integrationsApi.getGitBranches({
               url,
-              token: tokenToUse,
-              deployKey: flutterConfig.deployKey || undefined,
+                    deployKey: flutterConfig.deployKey || undefined,
               isPrivate: isPrivateRepo || url.startsWith("git@"),
               authMethod: isDeployKey ? "deploy_key" : authMethod,
             });
@@ -823,8 +800,7 @@ export default function FlutterPackageIntegrationForm({
             const shaData: any = await integrationsApi.resolveGitSha({
               url,
               ref: selectedRef || latestFlutterEffectRef.current.gitBranch || "main",
-              token: tokenToUse,
-              deployKey: flutterConfig.deployKey || undefined,
+                    deployKey: flutterConfig.deployKey || undefined,
             });
             const sha = shaData?.sha || shaData?.data?.sha;
             if (sha) {
@@ -968,10 +944,6 @@ export default function FlutterPackageIntegrationForm({
           url,
           ref: flutterConfig.gitBranch || flutterConfig.ref || undefined,
           path: (flutterConfig.gitPath || flutterConfig.path || "").trim() || undefined,
-          token:
-            isPrivateRepo && authMethod === "token"
-              ? flutterConfig.gitAccessToken || undefined
-              : undefined,
         });
         if (!cancelled) {
           const entryList = res.entryPointCandidates ?? undefined;

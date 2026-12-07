@@ -549,12 +549,14 @@ export default function NativeSdkIntegrationForm({
 
       {detectedNotice && <p className="text-xs text-slate-600 dark:text-slate-300">{detectedNotice}</p>}
 
+      {/* Side-by-side Android & iOS panels */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
       {/* Android */}
       <section className="rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Android</h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400">An .aar file, up to 200 MB.</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">An .aar file, up to 50 MB.</p>
           </div>
           {fileButton(Boolean(nativeConfig.androidArtifactFilename), isUploadingAndroid, '.aar', handleAndroidFileUpload)}
         </div>
@@ -654,7 +656,7 @@ export default function NativeSdkIntegrationForm({
               </span>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              An .xcframework in a .zip, up to 200 MB. Leave blank if Android-only.
+              An .xcframework in a .zip, up to 50 MB. Leave blank if Android-only.
             </p>
           </div>
           {fileButton(Boolean(nativeConfig.iosArtifactFilename), isUploadingIos, '.zip,application/zip', handleIosFileUpload)}
@@ -727,6 +729,7 @@ export default function NativeSdkIntegrationForm({
           </div>
         )}
       </section>
+      </div>
     </div>
   );
 }

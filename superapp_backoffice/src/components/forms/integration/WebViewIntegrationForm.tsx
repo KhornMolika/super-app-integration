@@ -99,30 +99,9 @@ async function verifyDomainViaBrowser(
     // Association file fetch failed or network error
   }
 
-  // 2. Check HTML Meta Tag
-  try {
-    const metaRes = await fetch(origin);
-    if (metaRes.ok) {
-      const html = await metaRes.text();
-      const metaRegex = /<meta\s+[^>]*name=["']superapp-site-verification["'][^>]*content=["']([^"']+)["'][^>]*>/i;
-      const metaRegexAlt = /<meta\s+[^>]*content=["']([^"']+)["'][^>]*name=["']superapp-site-verification["'][^>]*>/i;
-      const match = html.match(metaRegex) || html.match(metaRegexAlt);
-      if (match && match[1].trim() === expectedToken.trim()) {
-        return {
-          success: true,
-          message: `Domain ownership verified successfully via HTML meta tag on ${origin}.`,
-          allowedDomains: [hostname],
-          permissions: [],
-        };
-      }
-    }
-  } catch {
-    // Meta check failed
-  }
-
   return {
     success: false,
-    message: `Could not verify domain ownership. Please ensure the association file or meta tag is deployed.`,
+    message: `Could not verify domain ownership. Please ensure /.well-known/superapp-miniapp-association.json is deployed.`,
   };
 }
 
@@ -145,10 +124,6 @@ export default function WebViewIntegrationForm({
   const [copiedJson, setCopiedJson] = useState(false);
   const [copiedPath, setCopiedPath] = useState(false);
   const [copiedToken, setCopiedToken] = useState(false);
-  const [copiedDnsHost, setCopiedDnsHost] = useState(false);
-  const [copiedDnsVal, setCopiedDnsVal] = useState(false);
-  const [copiedMeta, setCopiedMeta] = useState(false);
-  const [verificationTab, setVerificationTab] = useState<'dns' | 'meta' | 'json'>('dns');
   const [isEditingCustomToken, setIsEditingCustomToken] = useState(false);
 
   // State for Domain Ownership Verification
@@ -567,8 +542,8 @@ export default function WebViewIntegrationForm({
 
   return (
     <div className="space-y-6">
-      {/* URLs */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-5">
+      {/* App URL */}
+      <div>
         <div>
           <Label htmlFor="wv-prod-url">
             App URL {isEditable && <span className="text-rose-500">*</span>}
@@ -596,22 +571,6 @@ export default function WebViewIntegrationForm({
             </span>
           </div>
           {urlMessage && <p className={`mt-1.5 text-xs ${urlTone}`}>{urlMessage}</p>}
-        </div>
-
-        <div>
-          <Label htmlFor="wv-staging-url">
-            Test URL <span className="text-xs font-normal text-slate-400">Optional</span>
-          </Label>
-          <Input
-            id="wv-staging-url"
-            name="stagingUrl"
-            value={formData.integrationConfigWebView?.stagingUrl || ''}
-            onChange={handleWebViewChange}
-            disabled={!isEditable}
-            type="url"
-            placeholder="https://staging.example.com"
-          />
-          <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">Used in test builds.</p>
         </div>
       </div>
 
@@ -735,133 +694,27 @@ export default function WebViewIntegrationForm({
           </div>
         </div>
 
-        {/* Verification Method Tabs */}
+        {/* Association JSON File (.well-known) */}
         <div className="p-4 space-y-4">
-          <div>
-            <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 block mb-2">
-              Choose your verification method:
-            </span>
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => setVerificationTab('dns')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
-                  verificationTab === 'dns'
-                    ? 'bg-brand-50 border-brand-500 text-brand-700 dark:bg-brand-950/60 dark:border-brand-400 dark:text-brand-300 shadow-2xs'
-                    : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:border-slate-300'
-                }`}
-              >
-                Method A: DNS TXT Record (No Redeploy)
+          <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/40 space-y-3">
+            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+              Publish a static JSON file at <code className="font-mono text-brand-600">/.well-known/superapp-miniapp-association.json</code> returning <code className="font-mono text-brand-600">200 OK</code> with <code className="font-mono">application/json</code> (verifies domain ownership, <code className="font-mono">allowedDomains</code>, and <code className="font-mono">capabilities</code>):
+            </p>
+            <div className="flex items-center gap-2">
+              <code className="flex-1 p-2 rounded-lg bg-slate-900 text-slate-200 font-mono text-xs truncate">
+                {fileUrl}
+              </code>
+              <button type="button" onClick={() => copy(fileUrl, setCopiedPath)} className={smallBtn}>
+                {copiedPath ? 'Copied' : 'Copy URL'}
               </button>
-              <button
-                type="button"
-                onClick={() => setVerificationTab('meta')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
-                  verificationTab === 'meta'
-                    ? 'bg-brand-50 border-brand-500 text-brand-700 dark:bg-brand-950/60 dark:border-brand-400 dark:text-brand-300 shadow-2xs'
-                    : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:border-slate-300'
-                }`}
-              >
-                Method B: HTML Meta Tag
-              </button>
-              <button
-                type="button"
-                onClick={() => setVerificationTab('json')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
-                  verificationTab === 'json'
-                    ? 'bg-brand-50 border-brand-500 text-brand-700 dark:bg-brand-950/60 dark:border-brand-400 dark:text-brand-300 shadow-2xs'
-                    : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:border-slate-300'
-                }`}
-              >
-                Method C: Association File (.well-known)
+              <button type="button" onClick={() => copy(manifest, setCopiedJson)} className={smallBtn}>
+                {copiedJson ? 'Copied' : 'Copy JSON'}
               </button>
             </div>
+            <pre className="max-h-48 overflow-auto rounded-xl bg-slate-900 p-3 font-mono text-xs leading-relaxed text-slate-200">
+              {manifest}
+            </pre>
           </div>
-
-          {/* Tab 1: DNS TXT Record */}
-          {verificationTab === 'dns' && (
-            <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/40 space-y-3">
-              <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                Add a DNS TXT record to your domain. Works immediately without modifying code or redeploying.
-              </p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                <div className="space-y-1">
-                  <span className="text-xs font-bold text-slate-500">Record Type / Host</span>
-                  <div className="flex items-center gap-1.5">
-                    <code className="flex-1 p-2 rounded-lg bg-slate-900 text-slate-200 font-mono text-xs truncate">
-                      {`_superapp-challenge.${host || 'yourdomain.com'}`}
-                    </code>
-                    <button
-                      type="button"
-                      onClick={() => copy(`_superapp-challenge.${host || 'yourdomain.com'}`, setCopiedDnsHost)}
-                      className={smallBtn}
-                    >
-                      {copiedDnsHost ? 'Copied' : 'Copy'}
-                    </button>
-                  </div>
-                </div>
-                <div className="space-y-1">
-                  <span className="text-xs font-bold text-slate-500">TXT Value</span>
-                  <div className="flex items-center gap-1.5">
-                    <code className="flex-1 p-2 rounded-lg bg-slate-900 text-brand-300 font-mono text-xs truncate">
-                      {`superapp-site-verification=${token}`}
-                    </code>
-                    <button
-                      type="button"
-                      onClick={() => copy(`superapp-site-verification=${token}`, setCopiedDnsVal)}
-                      className={smallBtn}
-                    >
-                      {copiedDnsVal ? 'Copied' : 'Copy'}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Tab 2: HTML Meta Tag */}
-          {verificationTab === 'meta' && (
-            <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/40 space-y-3">
-              <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                Add this meta tag inside the <code className="font-mono text-brand-600">&lt;head&gt;</code> of your app's homepage (<code className="font-mono">index.html</code> or <code className="font-mono">layout.tsx</code>):
-              </p>
-              <div className="flex items-center gap-2">
-                <code className="flex-1 p-2.5 rounded-lg bg-slate-900 text-brand-300 font-mono text-xs overflow-x-auto">
-                  {`<meta name="superapp-site-verification" content="${token}" />`}
-                </code>
-                <button
-                  type="button"
-                  onClick={() => copy(`<meta name="superapp-site-verification" content="${token}" />`, setCopiedMeta)}
-                  className={smallBtn}
-                >
-                  {copiedMeta ? 'Copied' : 'Copy Tag'}
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Tab 3: Association JSON File */}
-          {verificationTab === 'json' && (
-            <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/40 space-y-3">
-              <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                Publish a static JSON file returning <code className="font-mono text-brand-600">200 OK</code> with <code className="font-mono">application/json</code>:
-              </p>
-              <div className="flex items-center gap-2">
-                <code className="flex-1 p-2 rounded-lg bg-slate-900 text-slate-200 font-mono text-xs truncate">
-                  {fileUrl}
-                </code>
-                <button type="button" onClick={() => copy(fileUrl, setCopiedPath)} className={smallBtn}>
-                  {copiedPath ? 'Copied' : 'Copy URL'}
-                </button>
-                <button type="button" onClick={() => copy(manifest, setCopiedJson)} className={smallBtn}>
-                  {copiedJson ? 'Copied' : 'Copy JSON'}
-                </button>
-              </div>
-              <pre className="max-h-48 overflow-auto rounded-xl bg-slate-900 p-3 font-mono text-xs leading-relaxed text-slate-200">
-                {manifest}
-              </pre>
-            </div>
-          )}
 
           {/* Trigger Verification Action */}
           <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
