@@ -71,7 +71,7 @@ export default function MiniAppDetailTabs({
     { id: 'overview', label: 'General Info', icon: Info },
     { id: 'legal', label: 'Legal & Policy', icon: Scale },
     { id: 'team', label: 'Team', icon: Users },
-    { id: 'integration', label: 'Environment', icon: Code2 },
+    { id: 'integration', label: 'Integration', icon: Code2 },
     { id: 'permissions', label: 'Capabilities', icon: KeyRound },
     { id: 'versions', label: 'Versions', icon: History },
     { id: 'activity', label: 'Activity Log', icon: Activity },

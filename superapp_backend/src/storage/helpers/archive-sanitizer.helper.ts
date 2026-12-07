@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { arePubConstraintsCompatible } from '../../integrations/flutter/pub-version-compatibility.util';
 import type { Multer } from 'multer';
 import {
   dartFilesFromEntries,
@@ -51,23 +52,9 @@ export function checkDartSdkCompatibility(
 ): string | null {
   if (!sdkConstraint || typeof sdkConstraint !== 'string') return null;
   const trimmed = sdkConstraint.trim();
-  const m = trimmed.match(/[\^>=]?\s*(\d+)\.(\d+)(?:\.(\d+))?/);
-  if (!m) return null;
-  const major = parseInt(m[1], 10);
-  const minor = parseInt(m[2], 10);
-  const patch = m[3] ? parseInt(m[3], 10) : 0;
-
-  const [pMajor, pMinor, pPatch] = platformDartVersion
-    .split('.')
-    .map((v) => parseInt(v, 10) || 0);
-
-  const isHigher =
-    major > pMajor ||
-    (major === pMajor && minor > pMinor) ||
-    (major === pMajor && minor === pMinor && patch > pPatch);
-
-  if (isHigher) {
-    return `Your package requires Dart SDK ${trimmed}, but the SuperApp platform currently runs on Dart ${platformDartVersion}. Please update your environment constraint to '>=3.0.0 <4.0.0' to ensure compatibility.`;
+  if (!trimmed) return null;
+  if (!arePubConstraintsCompatible(trimmed, platformDartVersion)) {
+    return `Your package requires Dart SDK "${trimmed}", which is incompatible with the SuperApp platform (Dart ${platformDartVersion}). Please update your environment.sdk constraint to '^3.12.0' or '>=3.0.0 <4.0.0' to ensure compatibility.`;
   }
   return null;
 }

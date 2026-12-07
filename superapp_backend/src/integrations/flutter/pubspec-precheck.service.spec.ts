@@ -82,7 +82,7 @@ describe('PubspecPrecheckService.runHostDryRunForArchive', () => {
         callback(null, 'Got dependencies!', '');
         return;
       }
-      if (args[0] === 'analyze') {
+      if (args[0] === 'build' && args[1] === 'bundle') {
         const err: any = new Error('Process exited with 1');
         err.stdout =
           "error - styled_element.dart:31:17: Error: Method not found: 'matches'.";

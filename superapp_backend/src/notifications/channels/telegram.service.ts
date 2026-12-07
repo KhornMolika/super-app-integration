@@ -455,6 +455,14 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
     );
   }
 
+  private static readonly MUTED_PROGRESS_TYPES = new Set([
+    'VALIDATION_RUNNING',
+    'SCAN_STARTED',
+    'SECURITY_SCAN_STARTED',
+    'BUILD_STARTED',
+    'BUILDING',
+  ]);
+
   async notifyNotificationCreated(
     title: string,
     message: string,
@@ -463,6 +471,17 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
     customChatIds: string[] = [],
     metadata?: TelegramCardMetadata,
   ) {
+    const normalizedType = String(type || '').trim().toUpperCase();
+    if (
+      process.env.TELEGRAM_VERBOSE_NOTIFICATIONS !== 'true' &&
+      TelegramService.MUTED_PROGRESS_TYPES.has(normalizedType)
+    ) {
+      this.logger.debug(
+        `Skipping noisy Telegram progress alert (${normalizedType}) for ${miniAppName || 'MiniApp'}`,
+      );
+      return;
+    }
+
     const { text, buttons } = TelegramCardHelper.buildRichCard(
       title,
       message,

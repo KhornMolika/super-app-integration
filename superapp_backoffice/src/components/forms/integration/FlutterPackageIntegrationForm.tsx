@@ -141,7 +141,24 @@ export default function FlutterPackageIntegrationForm({
     loadPubspecStatus();
   }, []);
 
+  const hasPackageSource = Boolean(
+    archiveUploadSuccess ||
+      flutterConfig.packageStoragePath ||
+      flutterConfig.packageArtifactFilename ||
+      flutterConfig.packageChecksum ||
+      flutterConfig.gitUrl ||
+      flutterConfig.repoUrl,
+  );
+
   const handleRunPrecheck = async () => {
+    if (!hasPackageSource) {
+      toast.warning(
+        "Please upload a Flutter package (.zip) or enter a Git repository URL before checking compatibility.",
+        "Package Required",
+      );
+      return;
+    }
+
     const rawPkg = (
       flutterConfig.packageName ||
       formData.name ||
@@ -297,6 +314,7 @@ export default function FlutterPackageIntegrationForm({
     setIsUploadingArchive(true);
     setArchiveUploadError(null);
     setArchiveUploadSuccess(null);
+    setPrecheckResult(null);
 
     const uploadFormData = new FormData();
     uploadFormData.append("file", file);
@@ -374,6 +392,41 @@ export default function FlutterPackageIntegrationForm({
             } as any);
           }
         }
+
+        // Automatically surface compatibility check results right after upload
+        const failedChecks = Array.isArray(data.checks)
+          ? data.checks.filter((c: any) => !c.passed)
+          : [];
+        const isCompatible = data.compatible !== false && failedChecks.length === 0;
+        const conflictDetails = Array.isArray(data.conflicts)
+          ? data.conflicts.map((c: any) => ({
+              packageName: c.packageName,
+              miniAppConstraint: c.miniAppConstraint,
+              hostConstraint: c.hostConstraint,
+              reason: c.reason,
+              responsible: "MiniApp Developer",
+              howToFix:
+                c.reason === "reserved_package_name"
+                  ? `Rename package "${c.packageName}" in pubspec.yaml to a unique mini-app name.`
+                  : c.reason === "local_path_dependency"
+                    ? `Replace local path dependency "${c.packageName}" with a hosted version.`
+                    : `Update "${c.packageName}" in pubspec.yaml from "${c.miniAppConstraint}" to "${c.hostConstraint}", run "flutter pub get", and re-upload.`,
+            }))
+          : [];
+        setPrecheckResult({
+          compatible: isCompatible,
+          packageName: cleanPkgName,
+          conflictDetails,
+          directConflicts: failedChecks.map((c: any) =>
+            c.suggestion ? `${c.message} ${c.suggestion}` : c.message,
+          ),
+          message:
+            data.hostDryRun?.message ||
+            data.sdkCompatibilityError ||
+            (isCompatible
+              ? `Package "${cleanPkgName}" passed compatibility checks with the SuperApp host.`
+              : undefined),
+        });
       } else {
         setArchiveUploadError(
           data?.message ||
@@ -381,7 +434,37 @@ export default function FlutterPackageIntegrationForm({
         );
       }
     } catch (err: any) {
-      setArchiveUploadError(err.message || "Error reading archive bundle.");
+      const msg = err?.message || "Error reading archive bundle.";
+      setArchiveUploadError(msg);
+      const errChecks = Array.isArray(err?.checks)
+        ? err.checks
+            .filter((c: any) => !c.passed)
+            .map((c: any) =>
+              c.suggestion ? `${c.message} ${c.suggestion}` : c.message,
+            )
+        : [];
+      const conflictDetails = Array.isArray(err?.conflicts)
+        ? err.conflicts.map((c: any) => ({
+            packageName: c.packageName,
+            miniAppConstraint: c.miniAppConstraint,
+            hostConstraint: c.hostConstraint,
+            reason: c.reason,
+            responsible: "MiniApp Developer",
+            howToFix:
+              c.reason === "reserved_package_name"
+                ? `Rename package "${c.packageName}" in pubspec.yaml to a unique mini-app name.`
+                : c.reason === "local_path_dependency"
+                  ? `Replace local path dependency "${c.packageName}" with a hosted version.`
+                  : `Update "${c.packageName}" in pubspec.yaml from "${c.miniAppConstraint}" to "${c.hostConstraint}", run "flutter pub get", and re-upload.`,
+          }))
+        : [];
+      setPrecheckResult({
+        compatible: false,
+        packageName: flutterConfig.packageName || "your_package",
+        conflictDetails,
+        directConflicts: errChecks.length > 0 ? errChecks : [msg],
+        message: msg,
+      });
     } finally {
       setIsUploadingArchive(false);
     }
@@ -1238,6 +1321,7 @@ export default function FlutterPackageIntegrationForm({
         onTestResolution={handleTestResolution}
         onClosePrecheckResult={() => setPrecheckResult(null)}
         onCloseResolutionResult={() => setResolutionResult(null)}
+        hasPackageSource={hasPackageSource}
       />
     </div>
   );

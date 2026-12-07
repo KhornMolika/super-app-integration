@@ -1488,6 +1488,7 @@ export class MiniappMutationHelper {
         message: depCheck.message,
         compatible: false,
         checks: preflight.checks,
+        conflicts: depCheck.conflicts,
       });
     }
 
@@ -1535,6 +1536,7 @@ export class MiniappMutationHelper {
       sdkCompatible: sdkCheck.compatible,
       ...(sdkCheck.message ? { sdkCompatibilityError: sdkCheck.message } : {}),
       dependencyCompatible: depCheck.compatible,
+      conflicts: depCheck.conflicts,
       ...(hostDryRun ? { hostDryRun } : {}),
       detectedPermissions: detected,
     };

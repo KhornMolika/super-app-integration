@@ -29,7 +29,7 @@ const TAB_TITLES: Record<MiniAppTabType, string> = {
   overview: 'General Information',
   legal: 'Legal & Compliance',
   team: 'Team & Collaborators',
-  integration: 'Environment',
+  integration: 'Integration',
   permissions: 'Capabilities',
   versions: 'Versions & Releases',
   activity: 'Activity & Audit',
