@@ -1,13 +1,13 @@
 import { ConfigService } from '@nestjs/config';
 import { MulterModuleOptions } from '@nestjs/platform-express';
 
-export const DEFAULT_SDK_ARTIFACT_MAX_BYTES = 200 * 1024 * 1024;
+export const DEFAULT_SDK_ARTIFACT_MAX_BYTES = 50 * 1024 * 1024;
 
 /**
  * Multer options for SDK artifact uploads. Built through ConfigService (via
  * MulterModule.registerAsync) rather than read from process.env at import time,
  * because ConfigModule loads .env files after controller modules are imported.
- * Set SDK_ARTIFACT_MAX_BYTES to override the 200 MB default.
+ * Set SDK_ARTIFACT_MAX_BYTES to override the 50 MB default.
  */
 export function sdkUploadMulterOptions(
   config: ConfigService,

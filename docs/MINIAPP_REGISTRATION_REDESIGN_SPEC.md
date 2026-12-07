@@ -140,21 +140,52 @@ Match the official Backoffice theme (`superapp_backoffice/src/app/globals.css` &
 
 ---
 
-## 7. Draft Resume, Validation & Edit Routing
+## 7. Draft Resume, Progress Tracking & Two-Level Validation
 
-### 7.1 Register Wizard vs. Detail/Edit Page Rule
-- **Unreleased Drafts (`DRAFT` / `CHANGES_REQUESTED`):** Clicking **Continue Draft** or **Edit** from `/miniapps` or `/miniapps/[id]` opens **`/miniapps/register?draftId=<id>`** (the Registration Wizard), **not** `/miniapps/[id]/edit`, so the developer keeps full step-by-step progress and issue tracking.
-- **Approved / Live Apps (`APPROVED` / `TESTING` / `LIVE`):** Clicking **Edit / New Revision** opens **`/miniapps/[id]/edit`** (versioned revision flow).
+### 7.1 Status-Based Navigation Rules
+A saved draft is an unfinished registration application, not a completed MiniApp. Separate **Registration Wizard**, **Edit Mode**, and **Detail Page** by lifecycle status:
 
-### 7.2 Per-Step Progress & Strict Submit Gate
-1. **Hydration:** `/miniapps/register?draftId=<id>` loads saved data via `GET /api/mini-apps/:id`.
-2. **Per-Step Status Badges:** Compute status dynamically for Steps 1–4:
-   - **Completed (Green `#58761B`):** All required fields for that step pass validation.
-   - **Needs Attention / Has Issues (Amber `#D99201` / Red):** Missing required fields, unverified WebView domain, Dart SDK mismatch, or `CHANGES_REQUESTED` items.
-   - **Not Started (Muted):** No fields populated yet.
-3. **Smart Auto-Jump & Issue Summary:**
-   - On resume, automatically open the **first incomplete or issue step** (while allowing free navigation across steps).
-   - Step 5 (**Review & Submit**) lists every missing required field or unresolved issue with direct **"Fix in Step X"** links.
-4. **Strict Save Draft vs. Submit Rules:**
-   - **Save as Draft (`PATCH /api/mini-apps/:id`):** Allowed with incomplete fields so developers can save partial progress anytime.
-   - **Submit for Review (`POST /api/mini-apps/:id/submit`):** **Strictly blocked** on both frontend and backend until **all required fields across Steps 1–4** are valid (never allow submitting an incomplete draft).
+| Application Status | Where It Opens | Main Action |
+| :--- | :--- | :--- |
+| Not created | Registration Wizard (`/miniapps/register`) | **Register MiniApp** |
+| `DRAFT` | Registration Wizard (`/miniapps/register?draftId=<id>`) | **Continue Registration** |
+| `SUBMITTED` / `PENDING_REVIEW` | Detail Page (`/miniapps/[id]`) | **View Submission** |
+| `IN_REVIEW` | Detail Page (`/miniapps/[id]`) | **View Review Progress** |
+| `REJECTED` / `CHANGES_REQUESTED` | Registration Wizard (`/miniapps/register?draftId=<id>`) | **Fix & Resubmit** |
+| `APPROVED` | Detail Page (`/miniapps/[id]`) | **View Details** |
+| `ACTIVE` | Detail Page (`/miniapps/[id]`) | **Manage MiniApp** *(Edit Info / Update Environment)* |
+
+- **Registration Wizard:** Creating or completing an application (`DRAFT`, `REJECTED`, `CHANGES_REQUESTED`).
+- **Edit Mode:** Modifying an existing post-registration application, subject to lifecycle & permissions.
+- **Detail Page:** Viewing submitted info, approval history, security reports, and lifecycle actions.
+
+### 7.2 Registration Progress Tracking (Computed, Not Static)
+Compute progress dynamically from actual saved data and validation rules (never trust a static frontend counter):
+
+- **4 Step States:**
+  | State | Meaning |
+  | :--- | :--- |
+  | `NOT_STARTED` | No meaningful information entered |
+  | `IN_PROGRESS` | Some information entered, but requirements incomplete |
+  | `COMPLETED` | All required fields and step validations passed |
+  | `NEEDS_ATTENTION` | Previously entered info now has validation errors or was invalidated *(e.g. changing Integration Method invalidates Step 2 config)* |
+
+- **Field Classification:** Distinguish between **Required** fields (block submission), **Optional** fields (may remain empty), and **Warnings** (advisory, do not block submission).
+- **Free Step Navigation + Auto-Jump:** Allow developers to navigate freely between steps (don't block browsing), auto-open the **first incomplete or `NEEDS_ATTENTION` step** on resume, and show step-level error summaries in Step 5 with **"Fix in Step X"** jump links.
+- **Important Distinction:** Do not confuse *configuration completed* (Steps 1–4 filled) with *submission requirements satisfied* (strict validation passed) or *security checks passed* (CI Gate 1 completed after submit).
+
+### 7.3 Two-Level Validation (Draft vs. Submission)
+| User Action | Validation Level | Expected Result |
+| :--- | :--- | :--- |
+| **Save Draft** | **Level 1 — Permissive** | Save partial data anytime; validate formats when present; preserve progress & errors |
+| **Continue Registration** | Step validation | Highlight missing fields & `NEEDS_ATTENTION` items per step |
+| **Submit for Review** | **Level 2 — Strict** | Enforce all required fields, `name`/`appId` uniqueness, domain/artifact checks, capability purposes, and security gates; return `422` structured step/field errors if anything fails |
+
+### 7.4 Recommended Backend APIs & Response Shapes
+| Endpoint | Responsibility |
+| :--- | :--- |
+| `POST /api/mini-apps` | Create a new `DRAFT` |
+| `PATCH /api/mini-apps/:id` | Save partial draft changes (Level 1 permissive) |
+| `GET /api/mini-apps/:id/registration` | Return saved registration data + server-computed `registrationStep`, `registrationProgress`, and `stepValidation` |
+| `POST /api/mini-apps/:id/validate` | Validate registration and return errors grouped by step |
+| `POST /api/mini-apps/:id/submit` | Enforce Level 2 strict server-side validation; return `422` `{ statusCode, message, errors: [{ step, field, message }] }` on failure, or advance to `SUBMITTED` / `IN_REVIEW` |

@@ -79,12 +79,15 @@ When bundled as `FLUTTER_PACKAGE`, `android/`, `ios/`, `web/`, and `test/` are i
 - [ ] If your MiniApp has a backend using SuperApp auth, it verifies the RS256 JWT via `https://app.fintechcenterfsa.com/api/auth/jwks` (`aud == <your appId>`, `iss`, `exp`).
 
 ### Flutter Package (`FLUTTER_PACKAGE`)
-- [ ] `pubspec.yaml` `name` is valid snake_case (`^[a-z_][a-z0-9_]{0,63}$`).
+- [ ] `pubspec.yaml` `name` is valid snake_case (`^[a-z_][a-z0-9_]{0,63}$`) and does not collide with host/reserved package names (`mobile_super_app`, `fsa_superapp_miniapp_flutter_sdk`, etc.).
+- [ ] `environment.sdk` includes the SuperApp host Dart SDK (`>=3.0.0 <4.0.0` or `^3.12.0`).
+- [ ] Shared `dependencies` in `pubspec.yaml` match compatible SuperApp host versions (e.g., `share_plus: ^13.3.1`, `go_router: ^18.0.1`, `dio: ^5.11.1`, `flutter_riverpod: ^3.4.3`) — incompatible major versions are rejected on upload.
+- [ ] `flutter analyze` passes with zero errors and no unresolved/vulnerable dependencies in `pubspec.lock`.
 - [ ] `lib/<package_name>.dart` exists and exports the entry widget (not `main.dart`).
 - [ ] Entry widget accepts `{VoidCallback? onExit}` (or calls `navigation.close()`), avoids a second root `MaterialApp`, and initializes providers/DI inside the widget instead of `main()`.
 - [ ] All `Image.asset` / `AssetImage` calls specify `package: '<package_name>'`, and heavy static assets (PDFs/media) are offloaded to CDN/storage.
 
 ### WebView / Native / Deep Link
 - [ ] **`WEBVIEW`:** Served over HTTPS, domain verified in Backoffice, and calls `FSASuperApp.ready()` / `FSASuperApp.close()`.
-- [ ] **`NATIVE_SDK`:** Android `object : FSAMiniAppNativeEntry` and iOS `NSObject` class `: FSAMiniAppNativeProtocol` invoke `onClose()` / `completion()` once on exit.
+- [ ] **`NATIVE_SDK`:** Android `object : FSAMiniAppNativeEntry` (`minSdk >= 21`, no conflicting `.so` / Maven clashes) and iOS `NSObject` class `: FSAMiniAppNativeProtocol` invoke `onClose()` / `completion()` once on exit; all `.aar` `AndroidManifest.xml` / `Info.plist` permissions match declared Backoffice capabilities.
 - [ ] **`DEEP_LINK`:** Valid custom `urlScheme` (no `http`/`https`/`intent` collisions) and HTTPS `playStoreUrl` / `appStoreUrl` fallbacks configured.

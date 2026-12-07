@@ -7,12 +7,12 @@ import {
 const cfg = (v?: string) => ({ get: () => v }) as unknown as ConfigService;
 
 describe('sdkUploadMulterOptions', () => {
-  it('defaults limits.fileSize to 200 MB and one file', () => {
+  it('defaults limits.fileSize to 50 MB and one file', () => {
     expect(sdkUploadMulterOptions(cfg()).limits).toEqual({
-      fileSize: 200 * 1024 * 1024,
+      fileSize: 50 * 1024 * 1024,
       files: 1,
     });
-    expect(DEFAULT_SDK_ARTIFACT_MAX_BYTES).toBe(200 * 1024 * 1024);
+    expect(DEFAULT_SDK_ARTIFACT_MAX_BYTES).toBe(50 * 1024 * 1024);
   });
 
   it('honours SDK_ARTIFACT_MAX_BYTES from config', () => {

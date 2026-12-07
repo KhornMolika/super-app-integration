@@ -225,6 +225,7 @@ export default function CapabilitiesForm({
     };
   }, []);
 
+  const [showCustomForm, setShowCustomForm] = useState(Boolean(customPermission));
   const [customKey, setCustomKey] = useState(customPermission || '');
   const [customRequired, setCustomRequired] = useState(true);
   const [customPurpose, setCustomPurpose] = useState('');
@@ -266,6 +267,7 @@ export default function CapabilitiesForm({
     setCustomPurpose('');
     setCustomRequired(true);
     setCustomPermission?.('');
+    setShowCustomForm(false);
   };
 
   const getPermError = (type: string, field: string) => {
@@ -845,13 +847,38 @@ export default function CapabilitiesForm({
         })}
       </div>
 
-      {/* Request Custom Capability Section (Clean, Compact, Minimal) */}
-      {isEditable && (
+      {/* Request Custom Capability Section — only shown when user clicks Add */}
+      {isEditable && !showCustomForm && (
+        <div className="flex items-center justify-between pt-2">
+          <span className="text-xs text-slate-500 dark:text-slate-400">
+            Need a feature that isn&apos;t listed?
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setShowCustomForm(true)}
+            className="h-8 px-3 text-xs inline-flex items-center gap-1.5"
+          >
+            <PlusCircle className="w-3.5 h-3.5" />
+            <span>Add</span>
+          </Button>
+        </div>
+      )}
+
+      {isEditable && showCustomForm && (
         <div className="p-4 rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 space-y-3">
           <div className="flex items-center justify-between">
             <h4 className="text-sm font-semibold text-slate-800 dark:text-slate-200">
               Need a feature that isn&apos;t listed?
             </h4>
+            <button
+              type="button"
+              onClick={() => setShowCustomForm(false)}
+              className="text-xs text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+            >
+              Cancel
+            </button>
           </div>
 
           <div className="space-y-1">

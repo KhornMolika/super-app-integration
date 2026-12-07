@@ -25,6 +25,7 @@ import { Identity } from '../identities/entities/identity.entity';
 import { AuditService } from '../audit/audit.service';
 import { CapabilityDetectorHelper } from './helpers/capability-detector.helper';
 import { MiniappValidationHelper } from './helpers/miniapp-validation.helper';
+import { computeRegistrationState } from './helpers/registration-progress.helper';
 import { nativeEntryClassProblems } from './helpers/native-sdk-config.helper';
 import { MiniappLifecycleHelper } from './helpers/miniapp-lifecycle.helper';
 import { MiniAppRunsService } from './miniapp-runs.service';
@@ -1002,6 +1003,26 @@ export class MiniappsService implements OnApplicationBootstrap {
         this.logActivity(mId, aId, aType, t, d, aAction, oVal, nVal),
       confirm,
     );
+  }
+
+  async getRegistrationState(id: string) {
+    const app = await this.findOne(id);
+    if (!app) throw new NotFoundException('MiniApp not found');
+    const state = computeRegistrationState(app);
+    return {
+      ...state,
+      miniApp: app,
+    };
+  }
+
+  async validateRegistration(id: string) {
+    const app = await this.findOne(id);
+    if (!app) throw new NotFoundException('MiniApp not found');
+    const state = computeRegistrationState(app);
+    return {
+      valid: state.canSubmit,
+      ...state,
+    };
   }
 
   async submitForReview(
