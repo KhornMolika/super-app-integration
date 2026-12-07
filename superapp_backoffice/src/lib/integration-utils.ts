@@ -92,6 +92,74 @@ export const generateClientVerificationToken = () => {
   return 'tok_live_' + Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15);
 };
 
+const PREVERIFY_TOKENS_MAP_KEY = 'superapp_preverification_tokens';
+const PREVERIFY_TOKEN_LAST_KEY = 'superapp_preverification_token';
+
+const normalizeHostKey = (domain?: string) => {
+  const raw = (domain || '').trim().toLowerCase();
+  if (!raw) return '';
+  try {
+    const u = new URL(raw.startsWith('http://') || raw.startsWith('https://') ? raw : `https://${raw}`);
+    return u.hostname;
+  } catch {
+    return raw.replace(/^https?:\/\//, '').split(/[:/]/)[0] || '';
+  }
+};
+
+const normalizeAppIdKey = (appId?: string) =>
+  (appId || '').trim().toLowerCase().replace(/^com\.fsa\./, '').replace(/_/g, '-');
+
+export const savePreverificationToken = (
+  token: string,
+  opts?: { appId?: string; domain?: string },
+) => {
+  if (typeof window === 'undefined' || !token || !token.startsWith('tok_live_')) return;
+  try {
+    localStorage.setItem(PREVERIFY_TOKEN_LAST_KEY, token);
+    const raw = localStorage.getItem(PREVERIFY_TOKENS_MAP_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    const store = {
+      byAppId: (parsed?.byAppId && typeof parsed.byAppId === 'object' ? parsed.byAppId : {}) as Record<string, string>,
+      byDomain: (parsed?.byDomain && typeof parsed.byDomain === 'object' ? parsed.byDomain : {}) as Record<string, string>,
+    };
+    const appKey = normalizeAppIdKey(opts?.appId);
+    if (appKey && appKey !== 'your-app-name') {
+      store.byAppId[appKey] = token;
+    }
+    const hostKey = normalizeHostKey(opts?.domain);
+    if (hostKey && hostKey !== 'yourdomain.com') {
+      store.byDomain[hostKey] = token;
+    }
+    localStorage.setItem(PREVERIFY_TOKENS_MAP_KEY, JSON.stringify(store));
+  } catch {
+    // ignore storage quota / privacy errors
+  }
+};
+
+export const lookupPreverificationToken = (
+  opts?: { appId?: string; domain?: string },
+): string | null => {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(PREVERIFY_TOKENS_MAP_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      const appKey = normalizeAppIdKey(opts?.appId);
+      if (appKey && parsed?.byAppId?.[appKey]) {
+        return parsed.byAppId[appKey];
+      }
+      const hostKey = normalizeHostKey(opts?.domain);
+      if (hostKey && parsed?.byDomain?.[hostKey]) {
+        return parsed.byDomain[hostKey];
+      }
+    }
+    const fallback = localStorage.getItem(PREVERIFY_TOKEN_LAST_KEY);
+    return fallback && fallback.startsWith('tok_live_') ? fallback : null;
+  } catch {
+    return null;
+  }
+};
+
 export const generateClientRandomSuffix = () => {
   if (typeof window !== 'undefined' && window.crypto && window.crypto.getRandomValues) {
     const bytes = new Uint8Array(3);

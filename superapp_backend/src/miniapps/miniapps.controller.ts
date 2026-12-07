@@ -364,8 +364,20 @@ export class MiniappsController {
 
   @Get('generate-token')
   @RequirePermissions('miniapp:create')
-  generateToken() {
-    return { token: this.miniappService.generateVerificationToken() };
+  generateToken(
+    @Query('appId') appId?: string,
+    @Query('domain') domain?: string,
+    @Req() req?: any,
+  ) {
+    const orgOrUserId =
+      req?.user?.organizationId || req?.user?.id || undefined;
+    return {
+      token: this.miniappService.generateVerificationToken({
+        orgOrUserId,
+        appId,
+        domain,
+      }),
+    };
   }
 
   @Post('verify-domain')

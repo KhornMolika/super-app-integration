@@ -1490,6 +1490,39 @@ export class MiniappMutationHelper {
         checks: preflight.checks,
       });
     }
+
+    const hostDryRun =
+      file?.buffer && this.pubspecPrecheckService?.runHostDryRunForArchive
+        ? await this.pubspecPrecheckService.runHostDryRunForArchive(
+            file.buffer,
+            res.pubspec?.name,
+          )
+        : undefined;
+
+    if (hostDryRun?.executed) {
+      preflight.checks.push({
+        code: 'HOST_DRY_RUN',
+        passed: hostDryRun.compatible,
+        title: 'SuperApp Host Dry-Run (pub get + analyze)',
+        message: hostDryRun.message,
+        ...(hostDryRun.compatible
+          ? {}
+          : {
+              suggestion:
+                'Fix the reported dependency or Dart compile error against the SuperApp host dependencies and re-upload your package.',
+            }),
+      });
+      if (!hostDryRun.compatible) {
+        throw new BadRequestException({
+          statusCode: 400,
+          message: hostDryRun.message,
+          compatible: false,
+          checks: preflight.checks,
+          hostDryRun,
+        });
+      }
+    }
+
     const detected =
       await this.permissionDetectorHelper.detectFromPubspecDependencies(
         res.pubspec?.dependencies || {},
@@ -1502,6 +1535,7 @@ export class MiniappMutationHelper {
       sdkCompatible: sdkCheck.compatible,
       ...(sdkCheck.message ? { sdkCompatibilityError: sdkCheck.message } : {}),
       dependencyCompatible: depCheck.compatible,
+      ...(hostDryRun ? { hostDryRun } : {}),
       detectedPermissions: detected,
     };
   }

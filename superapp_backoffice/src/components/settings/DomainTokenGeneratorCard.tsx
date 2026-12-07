@@ -1,83 +1,169 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Card } from '@/components/ui/card';
-import { Button, Input, Label } from '@/components/ui/inputs';
+import { Input, Label } from '@/components/ui/inputs';
 import { miniappsApi } from '@/api/miniapps.api';
 import { toast } from '@/components/ui/Toast';
 import { copyText } from '@/lib/clipboard';
-import { CheckIcon, GlobeIcon, TagIcon, HashIcon, FolderIcon } from '@/components/ui/Icons';
-import { generateClientVerificationToken } from '@/lib/integration-utils';
+import { CheckIcon, GlobeIcon, XIcon } from '@/components/ui/Icons';
+import {
+  generateClientVerificationToken,
+  savePreverificationToken,
+} from '@/lib/integration-utils';
+
+const RECORDS_STORAGE_KEY = 'superapp_preverification_records';
+
+interface DomainTokenRecord {
+  id: string;
+  appName: string;
+  appId: string;
+  domain: string;
+  normalizedUrl: string;
+  token: string;
+  verified: boolean;
+  source: 'local' | 'registered';
+  createdAt: string;
+}
+
+function normalizeDomainAndUrl(raw: string) {
+  const trimmed = raw.trim();
+  const normalizedUrl =
+    trimmed.startsWith('http://') || trimmed.startsWith('https://')
+      ? trimmed
+      : `https://${trimmed}`;
+  let host = trimmed;
+  try {
+    host = new URL(normalizedUrl).hostname;
+  } catch {
+    host = trimmed.replace(/^https?:\/\//, '').split(/[:/]/)[0] || trimmed;
+  }
+  return { host, normalizedUrl };
+}
+
+function deriveAppId(appName: string) {
+  const slug = appName
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+  return slug ? `com.fsa.${slug.replace(/-/g, '_')}` : '';
+}
+
+function loadLocalRecords(): DomainTokenRecord[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(RECORDS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function persistLocalRecords(records: DomainTokenRecord[]) {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(RECORDS_STORAGE_KEY, JSON.stringify(records));
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 export function DomainTokenGeneratorCard() {
+  const [localRecords, setLocalRecords] = useState<DomainTokenRecord[]>([]);
+  const [registeredRecords, setRegisteredRecords] = useState<DomainTokenRecord[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+
+  // Create modal state
+  const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [domainInput, setDomainInput] = useState('');
-  const [appIdInput, setAppIdInput] = useState('');
-  const [environment, setEnvironment] = useState<'DEV' | 'PROD'>('PROD');
-  const [token, setToken] = useState<string>(() => {
-    if (typeof window !== 'undefined') {
-      const saved = localStorage.getItem('superapp_preverification_token');
-      if (saved && saved.startsWith('tok_live_')) return saved;
-    }
-    const fresh = generateClientVerificationToken();
-    if (typeof window !== 'undefined') {
-      try { localStorage.setItem('superapp_preverification_token', fresh); } catch (_) {}
-    }
-    return fresh;
-  });
-  const [activeTab, setActiveTab] = useState<'dns' | 'meta' | 'json'>('dns');
+  const [appNameInput, setAppNameInput] = useState('');
+  const [isGenerating, setIsGenerating] = useState(false);
 
-  // Copy states
+  // View detail modal state
+  const [selectedRecord, setSelectedRecord] = useState<DomainTokenRecord | null>(null);
   const [copiedToken, setCopiedToken] = useState(false);
-  const [copiedDnsHost, setCopiedDnsHost] = useState(false);
-  const [copiedDnsVal, setCopiedDnsVal] = useState(false);
-  const [copiedMeta, setCopiedMeta] = useState(false);
   const [copiedJson, setCopiedJson] = useState(false);
-  const [copiedPath, setCopiedPath] = useState(false);
-
-  // Live pre-flight verification state
-  const [isVerifying, setIsVerifying] = useState(false);
-  const [verifyResult, setVerifyResult] = useState<{
+  const [isVerifyingId, setIsVerifyingId] = useState<string | null>(null);
+  const [verifyFeedback, setVerifyFeedback] = useState<{
     success: boolean;
     message: string;
   } | null>(null);
 
-  // Normalize host
-  const rawInput = domainInput.trim();
-  const host = (() => {
-    if (!rawInput) return 'yourdomain.com';
+  const fetchRegisteredWebViewApps = useCallback(async () => {
     try {
-      if (rawInput.startsWith('http://') || rawInput.startsWith('https://')) {
-        return new URL(rawInput).hostname;
-      }
-      return rawInput.split(/[:/]/)[0];
+      const res: any = await miniappsApi.getAll({ limit: 100 });
+      const items: any[] = Array.isArray(res)
+        ? res
+        : Array.isArray(res?.items)
+          ? res.items
+          : Array.isArray(res?.data)
+            ? res.data
+            : [];
+      const webviewRows: DomainTokenRecord[] = items
+        .filter(
+          (app) =>
+            String(app?.integrationMethod || '').toUpperCase() === 'WEBVIEW' &&
+            (app?.integrationConfig?.productionUrl || app?.productionUrl),
+        )
+        .map((app) => {
+          const url = String(
+            app.integrationConfig?.productionUrl || app.productionUrl || '',
+          );
+          const { host, normalizedUrl } = normalizeDomainAndUrl(url);
+          return {
+            id: `reg:${app.id}`,
+            appName: app.name || app.appId || 'WebView App',
+            appId: app.appId || app.id,
+            domain: host,
+            normalizedUrl,
+            token:
+              app.integrationConfig?.verificationToken ||
+              app.verificationToken ||
+              '',
+            verified: Boolean(app.isDomainVerified),
+            source: 'registered',
+            createdAt: app.createdAt || new Date().toISOString(),
+          };
+        });
+      setRegisteredRecords(webviewRows);
     } catch {
-      return rawInput.replace(/^https?:\/\//, '').split(/[:/]/)[0] || 'yourdomain.com';
+      // ignore if user has no apps yet
+    } finally {
+      setIsLoading(false);
     }
-  })();
+  }, []);
 
-  const normalizedUrl = (() => {
-    if (!rawInput) return `https://${host}`;
-    if (rawInput.startsWith('http://') || rawInput.startsWith('https://')) {
-      return rawInput;
-    }
-    return `https://${rawInput}`;
-  })();
+  useEffect(() => {
+    setLocalRecords(loadLocalRecords());
+    fetchRegisteredWebViewApps();
+  }, [fetchRegisteredWebViewApps]);
 
-  const currentAppId = appIdInput.trim() || 'miniapp_sample_id';
-
-  const manifest = JSON.stringify(
-    {
-      appId: currentAppId,
-      verificationToken: token,
-      environment,
-      allowedDomains: [host],
-      permissions: ['Camera', 'Location', 'Biometrics'],
-    },
-    null,
-    2
+  // Merge: registered apps take precedence over local pre-registration rows with same appId
+  const registeredAppIds = new Set(
+    registeredRecords.map((r) => r.appId.toLowerCase()),
   );
+  const combinedRecords = [
+    ...localRecords.filter((r) => !registeredAppIds.has(r.appId.toLowerCase())),
+    ...registeredRecords,
+  ];
 
-  const fileUrl = `${normalizedUrl}/.well-known/superapp-miniapp-association.json`;
+  const derivedAppId = deriveAppId(appNameInput);
+
+  const buildManifest = (rec: DomainTokenRecord) =>
+    JSON.stringify(
+      {
+        appId: rec.appId,
+        verificationToken: rec.token,
+        environment: 'PROD',
+        allowedDomains: [rec.domain],
+        permissions: ['Camera', 'Location', 'Biometrics'],
+      },
+      null,
+      2,
+    );
 
   const copy = (text: string, setCopied: (v: boolean) => void) => {
     copyText(text);
@@ -85,24 +171,139 @@ export function DomainTokenGeneratorCard() {
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const handleGenerateNewToken = async () => {
-    let newToken = generateClientVerificationToken();
+  const handleCreateToken = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!domainInput.trim()) {
+      toast.error('Please enter a Target Domain / Production URL.');
+      return;
+    }
+    if (!derivedAppId) {
+      toast.error('Please enter your App Name.');
+      return;
+    }
+
+    setIsGenerating(true);
     try {
-      const res = await miniappsApi.generateToken();
-      if (res && res.token) newToken = res.token;
-    } catch {
-      // client fallback already generated
+      const { host, normalizedUrl } = normalizeDomainAndUrl(domainInput);
+      let newToken = generateClientVerificationToken();
+      try {
+        const res = await miniappsApi.generateToken({
+          appId: derivedAppId,
+          domain: host,
+        });
+        if (res && res.token) newToken = res.token;
+      } catch {
+        // client fallback
+      }
+      const record: DomainTokenRecord = {
+        id: `local:${Date.now()}`,
+        appName: appNameInput.trim(),
+        appId: derivedAppId,
+        domain: host,
+        normalizedUrl,
+        token: newToken,
+        verified: false,
+        source: 'local',
+        createdAt: new Date().toISOString(),
+      };
+
+      const nextLocal = [
+        record,
+        ...localRecords.filter(
+          (r) =>
+            r.appId.toLowerCase() !== record.appId.toLowerCase() &&
+            r.domain.toLowerCase() !== record.domain.toLowerCase(),
+        ),
+      ];
+      setLocalRecords(nextLocal);
+      persistLocalRecords(nextLocal);
+      savePreverificationToken(newToken, { appId: record.appId, domain: host });
+
+      setIsCreateOpen(false);
+      setDomainInput('');
+      setAppNameInput('');
+      setVerifyFeedback(null);
+      setSelectedRecord(record);
+      toast.success('Verification token generated.');
+    } finally {
+      setIsGenerating(false);
     }
-    setToken(newToken);
-    if (typeof window !== 'undefined') {
-      try { localStorage.setItem('superapp_preverification_token', newToken); } catch (_) {}
-    }
-    setVerifyResult(null);
-    toast.success('Generated fresh domain challenge token.');
   };
 
-  const handleDownloadJson = () => {
-    const blob = new Blob([manifest], { type: 'application/json' });
+  const handleDeleteLocal = (id: string) => {
+    const next = localRecords.filter((r) => r.id !== id);
+    setLocalRecords(next);
+    persistLocalRecords(next);
+    if (selectedRecord?.id === id) {
+      setSelectedRecord(null);
+    }
+    toast.success('Removed pre-verification entry.');
+  };
+
+  const handleVerifyRecord = async (rec: DomainTokenRecord) => {
+    if (!rec.token) {
+      toast.error('No verification token found for this entry.');
+      return;
+    }
+    setIsVerifyingId(rec.id);
+    setVerifyFeedback(null);
+    try {
+      const res: any = await miniappsApi.verifyDomain(
+        rec.source === 'registered'
+          ? {
+              id: rec.id.replace(/^reg:/, ''),
+              productionUrl: rec.normalizedUrl,
+            }
+          : {
+              productionUrl: rec.normalizedUrl,
+              appId: rec.appId,
+              verificationToken: rec.token,
+            },
+      );
+
+      if (res && res.verified) {
+        if (rec.source === 'local') {
+          const updated = localRecords.map((r) =>
+            r.id === rec.id ? { ...r, verified: true } : r,
+          );
+          setLocalRecords(updated);
+          persistLocalRecords(updated);
+        } else {
+          setRegisteredRecords((prev) =>
+            prev.map((r) => (r.id === rec.id ? { ...r, verified: true } : r)),
+          );
+        }
+        if (selectedRecord?.id === rec.id) {
+          setSelectedRecord({ ...rec, verified: true });
+        }
+        const msg =
+          res.message ||
+          'Domain ownership confirmed! Your app is ready for registration.';
+        setVerifyFeedback({ success: true, message: msg });
+        toast.success('Domain ownership confirmed!');
+      } else {
+        const msg =
+          res?.message ||
+          'Domain verification failed. Ensure /.well-known/superapp-miniapp-association.json is live.';
+        setVerifyFeedback({ success: false, message: msg });
+        if (selectedRecord?.id !== rec.id) {
+          toast.error(msg);
+        }
+      }
+    } catch (err: any) {
+      const msg =
+        err?.message || 'Could not connect to domain or verification service.';
+      setVerifyFeedback({ success: false, message: msg });
+      if (selectedRecord?.id !== rec.id) {
+        toast.error(msg);
+      }
+    } finally {
+      setIsVerifyingId(null);
+    }
+  };
+
+  const handleDownloadJson = (rec: DomainTokenRecord) => {
+    const blob = new Blob([buildManifest(rec)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -114,329 +315,337 @@ export function DomainTokenGeneratorCard() {
     toast.success('Downloaded superapp-miniapp-association.json');
   };
 
-  const handlePreflightCheck = async () => {
-    if (!domainInput.trim()) {
-      toast.error('Please enter a target domain or production URL first.');
-      return;
-    }
-
-    try {
-      setIsVerifying(true);
-      setVerifyResult(null);
-
-      const res = await miniappsApi.verifyDomain({
-        productionUrl: normalizedUrl,
-        appId: currentAppId,
-        verificationToken: token,
-      });
-
-      if (res && res.verified) {
-        setVerifyResult({
-          success: true,
-          message: (res as any).message || 'Domain successfully pre-verified! Your deployment is ready for registration.',
-        });
-        toast.success('Domain ownership confirmed!');
-      } else {
-        setVerifyResult({
-          success: false,
-          message: (res as any)?.message || 'Domain verification check failed. Ensure DNS TXT, Meta Tag, or JSON file is live.',
-        });
-      }
-    } catch (err: any) {
-      setVerifyResult({
-        success: false,
-        message: err.message || 'Could not connect to domain or verification service.',
-      });
-    } finally {
-      setIsVerifying(false);
-    }
-  };
-
   return (
-    <Card className="p-6 sm:p-8 space-y-6 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm bg-white dark:bg-slate-900">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row justify-between sm:items-start gap-4">
-        <div>
-          <div className="flex items-center gap-2 text-xs font-bold text-brand-600 dark:text-brand-400 uppercase tracking-widest mb-1.5">
-            <GlobeIcon className="w-3.5 h-3.5" />
-            <span>Developer Pre-Flight Tools</span>
-          </div>
-          <h3 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-slate-100 tracking-tight">
-            Domain Pre-Verification Tool
-          </h3>
-          <p className="text-slate-500 dark:text-slate-400 mt-1 text-xs sm:text-sm max-w-2xl leading-relaxed">
-            Generate and configure domain ownership tokens during local development <strong>before deploying</strong> your WebView MiniApp.
-          </p>
-        </div>
-
-        <div className="shrink-0">
-          <button
-            type="button"
-            onClick={handleGenerateNewToken}
-            className="h-8 px-3 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 shadow-2xs transition-colors cursor-pointer"
-          >
-            Generate New Token
-          </button>
-        </div>
-      </div>
-
-      {/* Inputs Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2 border-t border-slate-100 dark:border-slate-800/80">
-        <div className="sm:col-span-2 space-y-1.5">
-          <Label htmlFor="pre-domain" className="text-xs font-semibold">
-            Target Domain / Production URL <span className="text-rose-500">*</span>
-          </Label>
-          <Input
-            id="pre-domain"
-            value={domainInput}
-            onChange={(e) => {
-              setDomainInput(e.target.value);
-              setVerifyResult(null);
-            }}
-            placeholder="e.g. insurance.example.com or https://my-app.vercel.app"
-            className="text-sm font-mono"
-          />
-        </div>
-
-        <div className="space-y-1.5">
-          <Label htmlFor="pre-appid" className="text-xs font-semibold">
-            App ID / Package Slug <span className="text-slate-400 text-xs">(Optional)</span>
-          </Label>
-          <Input
-            id="pre-appid"
-            value={appIdInput}
-            onChange={(e) => {
-              setAppIdInput(e.target.value);
-              setVerifyResult(null);
-            }}
-            placeholder="e.g. insurance-portal"
-            className="text-sm font-mono"
-          />
-        </div>
-      </div>
-
-      {/* Challenge Token Banner */}
-      <div className="p-4 bg-slate-50 dark:bg-slate-950/60 rounded-xl border border-slate-200/80 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="min-w-0">
-          <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block mb-0.5">
-            Active Challenge Token
-          </span>
-          <code className="text-sm sm:text-base font-mono font-bold text-slate-900 dark:text-slate-100 break-all select-all">
-            {token}
-          </code>
-        </div>
-        <button
-          type="button"
-          onClick={() => copy(token, setCopiedToken)}
-          className="h-8 px-3.5 rounded-lg text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white shrink-0 shadow-xs transition-colors cursor-pointer"
-        >
-          {copiedToken ? 'Copied Token!' : 'Copy Token'}
-        </button>
-      </div>
-
-      {/* Method Tabs */}
-      <div className="space-y-3">
-        <div className="flex items-center justify-between flex-wrap gap-2">
-          <span className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider">
-            Verification Method:
-          </span>
-          <div className="flex flex-wrap gap-1.5">
-            <button
-              type="button"
-              onClick={() => setActiveTab('dns')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
-                activeTab === 'dns'
-                  ? 'bg-slate-900 border-slate-900 text-white dark:bg-slate-100 dark:border-slate-100 dark:text-slate-900 shadow-xs'
-                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-              }`}
-            >
-              Method A: DNS TXT
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('meta')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
-                activeTab === 'meta'
-                  ? 'bg-slate-900 border-slate-900 text-white dark:bg-slate-100 dark:border-slate-100 dark:text-slate-900 shadow-xs'
-                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-              }`}
-            >
-              Method B: HTML &lt;meta&gt; Tag
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('json')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
-                activeTab === 'json'
-                  ? 'bg-slate-900 border-slate-900 text-white dark:bg-slate-100 dark:border-slate-100 dark:text-slate-900 shadow-xs'
-                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-              }`}
-            >
-              Method C: Association JSON
-            </button>
-          </div>
-        </div>
-
-        {/* Tab A: DNS TXT Record */}
-        {activeTab === 'dns' && (
-          <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 space-y-3">
-            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-              Add a DNS TXT record in your DNS provider (Cloudflare, Route53, GoDaddy, Vercel). <strong>Requires zero code changes or redeployments.</strong>
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              <div className="space-y-1">
-                <span className="text-xs font-bold text-slate-500">Record Name / Host</span>
-                <div className="flex items-center gap-1.5">
-                  <code className="flex-1 p-2 rounded-lg bg-slate-900 text-slate-200 font-mono text-xs truncate">
-                    {`_superapp-challenge.${host}`}
-                  </code>
-                  <button
-                    type="button"
-                    onClick={() => copy(`_superapp-challenge.${host}`, setCopiedDnsHost)}
-                    className="h-8 px-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                  >
-                    {copiedDnsHost ? 'Copied' : 'Copy'}
-                  </button>
-                </div>
+    <div className="space-y-6">
+      <Card className="p-6 sm:p-8 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm bg-white dark:bg-slate-900 space-y-6">
+        {/* Top Bar matching AccessTokensCard */}
+        <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-4">
+          <div className="flex items-start gap-3.5">
+            <div className="w-10 h-10 rounded-xl bg-brand-500/10 border border-brand-500/20 text-brand-600 dark:text-brand-400 flex items-center justify-center shrink-0 mt-0.5">
+              <GlobeIcon className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                  Domain Pre-Verification Tokens
+                </h3>
+                <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                  WebView Ownership
+                </span>
               </div>
-
-              <div className="space-y-1">
-                <span className="text-xs font-bold text-slate-500">TXT Record Value</span>
-                <div className="flex items-center gap-1.5">
-                  <code className="flex-1 p-2 rounded-lg bg-slate-900 text-emerald-400 font-mono text-xs truncate">
-                    {`superapp-site-verification=${token}`}
-                  </code>
-                  <button
-                    type="button"
-                    onClick={() => copy(`superapp-site-verification=${token}`, setCopiedDnsVal)}
-                    className="h-8 px-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                  >
-                    {copiedDnsVal ? 'Copied' : 'Copy'}
-                  </button>
-                </div>
-              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-xl leading-relaxed">
+                Generate domain ownership tokens and{' '}
+                <code className="font-mono text-slate-700 dark:text-slate-300">
+                  .well-known/superapp-miniapp-association.json
+                </code>{' '}
+                files before registering your WebView MiniApps.
+              </p>
             </div>
           </div>
-        )}
 
-        {/* Tab B: HTML Meta Tag */}
-        {activeTab === 'meta' && (
-          <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 space-y-3">
-            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-              Place this tag inside the <code className="font-mono text-emerald-600 dark:text-emerald-400">&lt;head&gt;</code> of your app's root page (<code className="font-mono">index.html</code> or <code className="font-mono">app/layout.tsx</code>):
+          <button
+            type="button"
+            onClick={() => setIsCreateOpen(true)}
+            className="inline-flex items-center gap-2 bg-slate-900 hover:bg-slate-800 text-white dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white font-semibold text-xs py-2 px-4 rounded-xl shadow-xs shrink-0 cursor-pointer transition-colors"
+          >
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v16m8-8H4" />
+            </svg>
+            <span>Get Verification Token</span>
+          </button>
+        </div>
+
+        {/* Table */}
+        {isLoading && combinedRecords.length === 0 ? (
+          <div className="py-10 text-center text-xs text-slate-400">
+            Loading domain verification entries...
+          </div>
+        ) : combinedRecords.length === 0 ? (
+          <div className="py-12 px-4 rounded-xl border border-dashed border-slate-200 dark:border-slate-800 text-center space-y-2">
+            <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+              No domain verification tokens yet
             </p>
-            <div className="flex items-center gap-2">
-              <code className="flex-1 p-2.5 rounded-lg bg-slate-900 text-emerald-400 font-mono text-xs overflow-x-auto">
-                {`<meta name="superapp-site-verification" content="${token}" />`}
-              </code>
+            <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+              Click <strong>Get Verification Token</strong> to generate a challenge token and association JSON for your WebView domain.
+            </p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-slate-50 dark:bg-slate-900/80 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 font-semibold">
+                  <th className="py-3 px-4">App Name / ID</th>
+                  <th className="py-3 px-4">Domain</th>
+                  <th className="py-3 px-4">Status</th>
+                  <th className="py-3 px-4">Created</th>
+                  <th className="py-3 px-4 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
+                {combinedRecords.map((rec) => (
+                  <tr
+                    key={rec.id}
+                    className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition-colors"
+                  >
+                    <td className="py-3.5 px-4">
+                      <div className="font-semibold text-slate-900 dark:text-white">
+                        {rec.appName}
+                      </div>
+                      <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                        {rec.appId}
+                      </div>
+                    </td>
+                    <td className="py-3.5 px-4 font-mono text-slate-700 dark:text-slate-300">
+                      {rec.domain}
+                    </td>
+                    <td className="py-3.5 px-4">
+                      {rec.verified ? (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                          Verified
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+                          <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                          Pending
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-3.5 px-4 text-slate-500 dark:text-slate-400">
+                      {new Date(rec.createdAt).toLocaleDateString()}
+                    </td>
+                    <td className="py-3.5 px-4 text-right space-x-2 whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setVerifyFeedback(null);
+                          setSelectedRecord(rec);
+                        }}
+                        className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                      >
+                        View
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleVerifyRecord(rec)}
+                        disabled={isVerifyingId === rec.id}
+                        className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
+                      >
+                        {isVerifyingId === rec.id ? 'Checking...' : 'Verify'}
+                      </button>
+                      {rec.source === 'local' && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteLocal(rec.id)}
+                          className="px-2.5 py-1 rounded-lg text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/40 cursor-pointer"
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+
+      {/* Modal 1: Get Verification Token */}
+      {isCreateOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs">
+          <form
+            onSubmit={handleCreateToken}
+            className="w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-6 space-y-5"
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h4 className="text-base font-bold text-slate-900 dark:text-white">
+                  Get Domain Verification Token
+                </h4>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                  Enter your WebView app name and production domain to generate its challenge token and association JSON.
+                </p>
+              </div>
               <button
                 type="button"
-                onClick={() => copy(`<meta name="superapp-site-verification" content="${token}" />`, setCopiedMeta)}
-                className="h-8 px-3 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0 cursor-pointer"
+                onClick={() => setIsCreateOpen(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
-                {copiedMeta ? 'Copied!' : 'Copy Tag'}
+                <XIcon className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-4">
+              <div className="space-y-1.5">
+                <Label htmlFor="modal-appname" className="text-xs font-semibold">
+                  App Name <span className="text-rose-500">*</span>
+                </Label>
+                <Input
+                  id="modal-appname"
+                  value={appNameInput}
+                  onChange={(e) => setAppNameInput(e.target.value)}
+                  placeholder="e.g. Insurance Portal"
+                  required
+                />
+                {derivedAppId && (
+                  <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                    Derived App ID: {derivedAppId}
+                  </p>
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="modal-domain" className="text-xs font-semibold">
+                  Target Domain / Production URL <span className="text-rose-500">*</span>
+                </Label>
+                <Input
+                  id="modal-domain"
+                  value={domainInput}
+                  onChange={(e) => setDomainInput(e.target.value)}
+                  placeholder="e.g. insurance.example.com or https://my-app.vercel.app"
+                  className="font-mono"
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => setIsCreateOpen(false)}
+                className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isGenerating || !domainInput.trim() || !derivedAppId}
+                className="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white disabled:opacity-50 cursor-pointer"
+              >
+                {isGenerating ? 'Generating...' : 'Generate Token'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Modal 2: View Detail & Test Verification */}
+      {selectedRecord && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs">
+          <div className="w-full max-w-2xl rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-6 space-y-5 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <div className="flex items-center gap-2">
+                  <h4 className="text-base font-bold text-slate-900 dark:text-white">
+                    {selectedRecord.appName}
+                  </h4>
+                  <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
+                    ({selectedRecord.appId})
+                  </span>
+                </div>
+                <p className="text-xs font-mono text-slate-500 dark:text-slate-400 mt-0.5">
+                  {selectedRecord.normalizedUrl}/.well-known/superapp-miniapp-association.json
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedRecord(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <XIcon className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Token row */}
+            <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block">
+                  Verification Token
+                </span>
+                <code className="text-xs sm:text-sm font-mono font-bold text-slate-900 dark:text-slate-100 break-all select-all">
+                  {selectedRecord.token}
+                </code>
+              </div>
+              <button
+                type="button"
+                onClick={() => copy(selectedRecord.token, setCopiedToken)}
+                className="h-8 px-3 rounded-lg text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white dark:bg-slate-100 dark:text-slate-900 shrink-0 cursor-pointer"
+              >
+                {copiedToken ? 'Copied!' : 'Copy Token'}
+              </button>
+            </div>
+
+            {/* Association JSON */}
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs text-slate-600 dark:text-slate-400">
+                  Host this at{' '}
+                  <code className="font-mono text-emerald-600 dark:text-emerald-400">
+                    public/.well-known/superapp-miniapp-association.json
+                  </code>
+                </p>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => copy(buildManifest(selectedRecord), setCopiedJson)}
+                    className="h-8 px-3 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    {copiedJson ? 'Copied JSON' : 'Copy JSON'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadJson(selectedRecord)}
+                    className="h-8 px-3 rounded-lg text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white dark:bg-slate-100 dark:text-slate-900 cursor-pointer"
+                  >
+                    Download .json
+                  </button>
+                </div>
+              </div>
+              <pre className="max-h-52 overflow-auto rounded-xl bg-slate-900 p-3.5 font-mono text-xs leading-relaxed text-slate-200">
+                {buildManifest(selectedRecord)}
+              </pre>
+            </div>
+
+            {verifyFeedback && (
+              <div
+                className={`p-3.5 rounded-xl border text-xs flex items-start gap-2.5 ${
+                  verifyFeedback.success
+                    ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+                    : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200'
+                }`}
+              >
+                <CheckIcon className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{verifyFeedback.message}</span>
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => setSelectedRecord(null)}
+                className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                Close
+              </button>
+              <button
+                type="button"
+                onClick={() => handleVerifyRecord(selectedRecord)}
+                disabled={isVerifyingId === selectedRecord.id}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-50 cursor-pointer"
+              >
+                <CheckIcon className="w-3.5 h-3.5" />
+                <span>
+                  {isVerifyingId === selectedRecord.id
+                    ? 'Checking Live Domain...'
+                    : 'Test Verification Now'}
+                </span>
               </button>
             </div>
           </div>
-        )}
-
-        {/* Tab C: Association JSON File */}
-        {activeTab === 'json' && (
-          <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 space-y-3">
-            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-              Place this file in <code className="font-mono text-emerald-600 dark:text-emerald-400">public/.well-known/superapp-miniapp-association.json</code> so it serves over HTTPS:
-            </p>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <code className="text-xs font-mono text-slate-500 dark:text-slate-400 truncate max-w-sm">
-                {fileUrl}
-              </code>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => copy(manifest, setCopiedJson)}
-                  className="h-8 px-3 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  {copiedJson ? 'Copied JSON' : 'Copy JSON'}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleDownloadJson}
-                  className="h-8 px-3 rounded-lg text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white shadow-xs transition-colors cursor-pointer"
-                >
-                  Download .json File
-                </button>
-              </div>
-            </div>
-            <pre className="max-h-48 overflow-auto rounded-xl bg-slate-900 p-3 font-mono text-xs leading-relaxed text-slate-200">
-              {manifest}
-            </pre>
-          </div>
-        )}
-      </div>
-
-      {/* Pre-flight Live Verification Test */}
-      <div className="pt-4 border-t border-slate-200/80 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <span className="text-xs font-bold text-slate-900 dark:text-slate-100 block">
-            Test Live Verification
-          </span>
-          <span className="text-xs text-slate-500 dark:text-slate-400">
-            Confirm your DNS TXT, Meta Tag, or JSON file is live and reachable before app registration.
-          </span>
-        </div>
-
-        <button
-          type="button"
-          onClick={handlePreflightCheck}
-          disabled={isVerifying || !domainInput.trim()}
-          className={`h-10 px-5 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 shrink-0 ${
-            !domainInput.trim() || isVerifying
-              ? 'bg-slate-100 dark:bg-slate-800/80 text-slate-400 dark:text-slate-500 border border-slate-200 dark:border-slate-700 cursor-not-allowed shadow-none'
-              : 'bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white shadow-sm shadow-emerald-600/25 cursor-pointer'
-          }`}
-        >
-          {isVerifying ? (
-            <>
-              <svg className="w-4 h-4 animate-spin text-slate-400" fill="none" viewBox="0 0 24 24">
-                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
-              </svg>
-              <span>Checking Live Domain...</span>
-            </>
-          ) : (
-            <>
-              <CheckIcon className="w-4 h-4" />
-              <span>Test Verification Now</span>
-            </>
-          )}
-        </button>
-      </div>
-
-      {/* Verification Feedback Banner */}
-      {verifyResult && (
-        <div
-          className={`p-4 rounded-xl border text-xs leading-relaxed flex items-start gap-3 ${
-            verifyResult.success
-              ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
-              : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200'
-          }`}
-        >
-          {verifyResult.success ? (
-            <CheckIcon className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-          ) : (
-            <span className="w-4 h-4 rounded-full bg-rose-500 text-white flex items-center justify-center font-bold text-xs shrink-0 mt-0.5">
-              !
-            </span>
-          )}
-          <div>
-            <strong className="font-bold block mb-0.5">
-              {verifyResult.success ? 'Verification Confirmed' : 'Verification Incomplete'}
-            </strong>
-            <p>{verifyResult.message}</p>
-          </div>
         </div>
       )}
-    </Card>
+    </div>
   );
 }
 

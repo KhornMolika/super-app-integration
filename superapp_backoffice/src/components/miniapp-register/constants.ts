@@ -34,6 +34,15 @@ export function stepOfSection(section: number): number {
 }
 
 export function getInitialRegisterFormData(): Partial<CreateMiniAppDto> {
+  const savedPreverifyToken =
+    typeof window !== 'undefined'
+      ? localStorage.getItem('superapp_preverification_token')
+      : null;
+  const initialVerificationToken =
+    savedPreverifyToken && savedPreverifyToken.startsWith('tok_live_')
+      ? savedPreverifyToken
+      : generateClientVerificationToken();
+
   return {
     name: '',
     appId: '',
@@ -53,10 +62,10 @@ export function getInitialRegisterFormData(): Partial<CreateMiniAppDto> {
     supportEmail: '',
     teamTelegramChatId: '',
     integrationMethod: IntegrationMethod.WEBVIEW,
-    verificationToken: generateClientVerificationToken(),
+    verificationToken: initialVerificationToken,
     integrationConfigWebView: {
       productionUrl: '',
-      verificationToken: generateClientVerificationToken(),
+      verificationToken: initialVerificationToken,
     },
     integrationConfigFlutter: {
       sourceType: SourceType.ARTIFACT,

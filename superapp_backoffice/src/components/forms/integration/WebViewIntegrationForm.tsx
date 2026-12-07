@@ -2,7 +2,11 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { Button, Input, Label } from '@/components/ui/inputs';
-import { validateProductionUrlFormat, generateClientVerificationToken } from '@/lib/integration-utils';
+import {
+  validateProductionUrlFormat,
+  generateClientVerificationToken,
+  lookupPreverificationToken,
+} from '@/lib/integration-utils';
 import { miniappsApi } from '@/api';
 import { CheckIcon } from '@/components/ui/Icons';
 import { copyText } from '@/lib/clipboard';
@@ -134,21 +138,111 @@ export default function WebViewIntegrationForm({
   const [verifiedUrl, setVerifiedUrl] = useState<string | null>(
     formData.isDomainVerified ? (formData.integrationConfigWebView?.productionUrl || '') : null
   );
+  const lastAutoVerifyKeyRef = useRef<string>('');
+  const lastHmacLookupKeyRef = useRef<string>('');
 
-  // Auto-generate token on mount if empty or placeholder
+  // Auto-generate or look up per-appId/per-domain token (localStorage first, then deterministic backend HMAC)
   useEffect(() => {
+    if (!isEditable || formData.id || formData.isDomainVerified || isEditingCustomToken) return;
+    const prodUrl = (formData.integrationConfigWebView?.productionUrl || '').trim();
+    const matched = lookupPreverificationToken({
+      appId: formData.appId,
+      domain: prodUrl,
+    });
     const currentToken =
       formData.integrationConfigWebView?.verificationToken ||
       formData.verificationToken;
-    if (!currentToken || currentToken === 'tok_live_pending_save') {
-      const newToken = generateClientVerificationToken();
-      if (handleWebViewChange) {
-        handleWebViewChange({
-          target: { name: 'verificationToken', value: newToken },
-        } as any);
+
+    if (matched && matched !== currentToken && handleWebViewChange) {
+      handleWebViewChange({
+        target: { name: 'verificationToken', value: matched },
+      } as any);
+      return;
+    }
+
+    if (!matched && formData.appId && prodUrl) {
+      try {
+        const u = new URL(prodUrl);
+        if (u.protocol === 'https:' || u.hostname === 'localhost' || u.hostname === '127.0.0.1') {
+          const hmacKey = `${formData.appId}::${u.hostname}`;
+          if (lastHmacLookupKeyRef.current !== hmacKey) {
+            lastHmacLookupKeyRef.current = hmacKey;
+            void miniappsApi
+              .generateToken({ appId: formData.appId, domain: u.hostname })
+              .then((res) => {
+                if (res?.token && res.token !== currentToken && handleWebViewChange) {
+                  handleWebViewChange({
+                    target: { name: 'verificationToken', value: res.token },
+                  } as any);
+                }
+              })
+              .catch(() => {});
+          }
+          return;
+        }
+      } catch {
+        // ignore incomplete URL while typing
       }
     }
-  }, [formData.verificationToken, formData.integrationConfigWebView?.verificationToken, handleWebViewChange]);
+
+    if ((!currentToken || currentToken === 'tok_live_pending_save') && handleWebViewChange) {
+      handleWebViewChange({
+        target: { name: 'verificationToken', value: generateClientVerificationToken() },
+      } as any);
+    }
+  }, [
+    isEditable,
+    formData.id,
+    formData.appId,
+    formData.isDomainVerified,
+    isEditingCustomToken,
+    formData.integrationConfigWebView?.productionUrl,
+    formData.verificationToken,
+    formData.integrationConfigWebView?.verificationToken,
+    handleWebViewChange,
+  ]);
+
+  // Auto-verify domain after typing a valid Production URL (debounced)
+  useEffect(() => {
+    if (!isEditable || isEditingCustomToken || isVerifyingDomain) return;
+    const rawUrl = (formData.integrationConfigWebView?.productionUrl || '').trim();
+    const tok =
+      formData.integrationConfigWebView?.verificationToken ||
+      formData.verificationToken ||
+      '';
+    if (!rawUrl || !tok || tok === 'tok_live_pending_save') return;
+
+    let parsed: URL;
+    try {
+      parsed = new URL(rawUrl);
+    } catch {
+      return;
+    }
+    const isHttps = parsed.protocol === 'https:' && parsed.hostname.includes('.');
+    const isLocal =
+      parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1';
+    if (!isHttps && !isLocal) return;
+
+    if (formData.isDomainVerified && verifiedUrl === rawUrl) return;
+    const key = `${rawUrl}::${tok}`;
+    if (lastAutoVerifyKeyRef.current === key) return;
+
+    const timer = setTimeout(() => {
+      lastAutoVerifyKeyRef.current = key;
+      void handleVerifyDomain();
+    }, 700);
+
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    isEditable,
+    isEditingCustomToken,
+    formData.integrationConfigWebView?.productionUrl,
+    formData.integrationConfigWebView?.verificationToken,
+    formData.verificationToken,
+    formData.isDomainVerified,
+    verifiedUrl,
+  ]);
 
   const handleGenerateToken = async () => {
     let newToken = generateClientVerificationToken();
@@ -643,34 +737,16 @@ export default function WebViewIntegrationForm({
               </div>
             )}
             {!isEditingCustomToken && (
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
                 {isEditable && (
                   <>
-                    {typeof window !== 'undefined' && localStorage.getItem('superapp_preverification_token') && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const saved = localStorage.getItem('superapp_preverification_token');
-                          if (saved && handleWebViewChange) {
-                            handleWebViewChange({
-                              target: { name: 'verificationToken', value: saved },
-                            } as any);
-                            toast.success('Pasted verification token from Settings.');
-                          }
-                        }}
-                        className={smallBtn}
-                        title="Use token pre-generated in Settings"
-                      >
-                        Paste from Settings
-                      </button>
-                    )}
                     <button
                       type="button"
                       onClick={() => setIsEditingCustomToken(true)}
                       className={smallBtn}
                       title="Paste or enter a custom token"
                     >
-                      Edit Token
+                      Edit
                     </button>
                     <button
                       type="button"
@@ -678,7 +754,7 @@ export default function WebViewIntegrationForm({
                       className={smallBtn}
                       title="Generate a fresh token"
                     >
-                      New token
+                      Regenerate
                     </button>
                   </>
                 )}

@@ -17,6 +17,8 @@ import {
   buildDynamicValidationStages,
 } from '../validation-stage.catalog';
 import { ScanFinalizerService } from '../scan-finalizer.service';
+import { PubspecPrecheckService } from '../../flutter/pubspec-precheck.service';
+import { StorageService } from '../../../storage/storage.service';
 
 @Injectable()
 export class FlutterPackageSecurityScanner {
@@ -36,6 +38,10 @@ export class FlutterPackageSecurityScanner {
     @Optional()
     private readonly pubVulnerabilityScanner?: PubVulnerabilityScannerService,
     @Optional() private readonly runs?: MiniAppRunsService,
+    @Optional()
+    private readonly pubspecPrecheckService?: PubspecPrecheckService,
+    @Optional()
+    private readonly storageService?: StorageService,
   ) {}
 
   private async delay(ms: number): Promise<void> {
@@ -244,16 +250,71 @@ export class FlutterPackageSecurityScanner {
           await this.issueRepository.save(issue);
         }
       } else {
-        stages.dependency_scan.status = 'COMPLETED';
-        stages.dependency_scan.details =
-          osvReport && osvReport.totalScanned > 0
-            ? `Dependency OSV audit passed: 0 critical/high CVEs detected across ${osvReport.totalScanned} packages.`
-            : 'Dependency CVE audit passed with 0 known vulnerabilities.';
-        checks.dependency_scan = {
-          passed: true,
-          details: stages.dependency_scan.details,
-          advisories: osvReport?.advisories || [],
-        };
+        let hostDryRunError: string | null = null;
+        const pkgStoragePath = app.integrationConfig?.packageStoragePath;
+        if (
+          pkgStoragePath &&
+          this.storageService &&
+          this.pubspecPrecheckService?.runHostDryRunForArchive
+        ) {
+          try {
+            const archiveBuffer = await this.storageService.getObjectBuffer(
+              this.storageService.packageSubmissionsBucket,
+              pkgStoragePath,
+            );
+            const dryRun =
+              await this.pubspecPrecheckService.runHostDryRunForArchive(
+                archiveBuffer,
+                app.integrationConfig?.packageName,
+              );
+            if (dryRun.executed && !dryRun.compatible) {
+              hostDryRunError = dryRun.message;
+            }
+          } catch (dryErr: any) {
+            this.logger.warn(
+              `Host dry-run check skipped for ${miniAppId}: ${dryErr.message}`,
+            );
+          }
+        }
+
+        if (hostDryRunError) {
+          stages.dependency_scan.status = 'FAILED';
+          stages.dependency_scan.details = hostDryRunError;
+          checks.dependency_scan = {
+            passed: false,
+            details: hostDryRunError,
+            advisories: osvReport?.advisories || [],
+          };
+          score = Math.max(0, score - 40);
+          findings.push({
+            id: 'HOST_COMPATIBILITY_ERROR',
+            title: 'Host-Merged Flutter Dry-Run Failed',
+            severity: 'HIGH',
+            category: 'DEPENDENCY',
+            description: hostDryRunError,
+            recommendation:
+              'Update pubspec.yaml dependency constraints or fix Dart compile errors against the SuperApp host, then re-upload your package.',
+          });
+          const issue = this.issueRepository.create({
+            miniAppId: app.id,
+            type: 'SECURITY_CHECK',
+            severity: 'HIGH',
+            description: `[HOST_COMPATIBILITY_ERROR] ${hostDryRunError}`,
+            status: 'OPEN',
+          });
+          await this.issueRepository.save(issue);
+        } else {
+          stages.dependency_scan.status = 'COMPLETED';
+          stages.dependency_scan.details =
+            osvReport && osvReport.totalScanned > 0
+              ? `Dependency OSV audit passed: 0 critical/high CVEs detected across ${osvReport.totalScanned} packages.`
+              : 'Dependency CVE audit passed with 0 known vulnerabilities.';
+          checks.dependency_scan = {
+            passed: true,
+            details: stages.dependency_scan.details,
+            advisories: osvReport?.advisories || [],
+          };
+        }
       }
       await emitUpdate('dependency_scan');
     }

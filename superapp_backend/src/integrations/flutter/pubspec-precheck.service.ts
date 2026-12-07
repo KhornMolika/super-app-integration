@@ -1,8 +1,11 @@
 import { Injectable, Logger, BadRequestException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import * as child_process from 'child_process';
+import { promisify } from 'util';
+import AdmZip from 'adm-zip';
 import * as YAML from 'yaml';
 import { PubspecInjectorService } from './pubspec-injector.service';
 import { PrecheckConflictDto } from './dto/pubspec-injector.dto';
@@ -22,6 +25,16 @@ export interface PrecheckConflictResult {
   message: string;
   rawOutput: string;
 }
+
+export interface HostDryRunResult {
+  executed: boolean;
+  compatible: boolean;
+  stage?: 'pub_get' | 'analyze';
+  message: string;
+  rawOutput?: string;
+}
+
+const execFileAsync = promisify(child_process.execFile);
 
 @Injectable()
 export class PubspecPrecheckService {
@@ -285,6 +298,181 @@ export class PubspecPrecheckService {
         }
       }
       releaseLock();
+    }
+  }
+
+  /**
+   * Extracts a Flutter package zip into an isolated temp directory, merges it
+   * into a temporary copy of the SuperApp host pubspec.yaml, and runs
+   * `flutter pub get` + `dart analyze` so transitive dependency or compile errors
+   * (e.g., flutter_html / csslib mismatches) are caught before Jenkins release assembly.
+   */
+  async runHostDryRunForArchive(
+    archiveBuffer: Buffer,
+    expectedPackageName?: string,
+  ): Promise<HostDryRunResult> {
+    const hostPubspecPath = this.pubspecService.getPubspecPath();
+    if (!hostPubspecPath || !fs.existsSync(hostPubspecPath)) {
+      return {
+        executed: false,
+        compatible: true,
+        message: 'Host dry-run skipped: super-app pubspec.yaml is not present on this server.',
+      };
+    }
+
+    const flutterBin = process.platform === 'win32' ? 'flutter.bat' : 'flutter';
+    const dartBin = process.platform === 'win32' ? 'dart.bat' : 'dart';
+
+    try {
+      await execFileAsync(flutterBin, ['--version'], {
+        timeout: 15000,
+        windowsHide: true,
+      });
+    } catch {
+      return {
+        executed: false,
+        compatible: true,
+        message: 'Host dry-run skipped: Flutter SDK CLI is not available on this server.',
+      };
+    }
+
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'superapp-dryrun-'));
+    const pkgDir = path.join(tmpRoot, 'miniapp');
+    const hostDir = path.join(tmpRoot, 'host');
+
+    try {
+      fs.mkdirSync(pkgDir, { recursive: true });
+      fs.mkdirSync(hostDir, { recursive: true });
+
+      const zip = new AdmZip(archiveBuffer);
+      zip.extractAllTo(pkgDir, true);
+
+      // Locate package root (either at root or one subfolder deep)
+      let packageRoot = pkgDir;
+      if (!fs.existsSync(path.join(packageRoot, 'pubspec.yaml'))) {
+        const subdirs = fs
+          .readdirSync(pkgDir, { withFileTypes: true })
+          .filter((d) => d.isDirectory() && !d.name.startsWith('__MACOSX'));
+        const found = subdirs.find((d) =>
+          fs.existsSync(path.join(pkgDir, d.name, 'pubspec.yaml')),
+        );
+        if (found) {
+          packageRoot = path.join(pkgDir, found.name);
+        }
+      }
+
+      const miniPubspecFile = path.join(packageRoot, 'pubspec.yaml');
+      if (!fs.existsSync(miniPubspecFile)) {
+        return {
+          executed: false,
+          compatible: true,
+          message: 'Host dry-run skipped: no pubspec.yaml found in archive.',
+        };
+      }
+
+      const miniDoc = YAML.parseDocument(fs.readFileSync(miniPubspecFile, 'utf-8'));
+      const pkgName = String(miniDoc.get('name') || expectedPackageName || '').trim();
+      if (!pkgName) {
+        return {
+          executed: false,
+          compatible: true,
+          message: 'Host dry-run skipped: package name missing in pubspec.yaml.',
+        };
+      }
+
+      // Build isolated copy of host pubspec.yaml with path dependencies resolved to real super-app dir
+      const realHostRoot = path.dirname(hostPubspecPath);
+      const hostDoc = YAML.parseDocument(fs.readFileSync(hostPubspecPath, 'utf-8'));
+
+      const rewritePathDeps = (mapNode: YAML.YAMLMap | null) => {
+        if (!mapNode || !mapNode.items) return;
+        for (const item of mapNode.items) {
+          const val = item.value as any;
+          if (val && typeof val.get === 'function') {
+            const rel = val.get('path');
+            if (typeof rel === 'string' && !path.isAbsolute(rel)) {
+              val.set('path', path.resolve(realHostRoot, rel).replace(/\\/g, '/'));
+            }
+          }
+        }
+      };
+
+      const deps = hostDoc.get('dependencies') as YAML.YAMLMap | null;
+      const overrides = hostDoc.get('dependency_overrides') as YAML.YAMLMap | null;
+      rewritePathDeps(deps);
+      rewritePathDeps(overrides);
+
+      let targetDeps = deps;
+      if (!targetDeps) {
+        targetDeps = new YAML.YAMLMap();
+        hostDoc.set('dependencies', targetDeps);
+      }
+      targetDeps.set(pkgName, { path: packageRoot.replace(/\\/g, '/') });
+
+      fs.writeFileSync(path.join(hostDir, 'pubspec.yaml'), hostDoc.toString(), 'utf-8');
+
+      // 1. Run `flutter pub get` in isolated temp host
+      try {
+        await execFileAsync(flutterBin, ['pub', 'get'], {
+          cwd: hostDir,
+          timeout: 90000,
+          maxBuffer: 4 * 1024 * 1024,
+          windowsHide: true,
+        });
+      } catch (err: any) {
+        const rawOut = `${err.stdout || ''}\n${err.stderr || ''}`.trim();
+        const snippet = rawOut.split('\n').slice(-12).join('\n');
+        return {
+          executed: true,
+          compatible: false,
+          stage: 'pub_get',
+          message: `Host-merged "flutter pub get" failed for "${pkgName}": ${snippet || err.message}`,
+          rawOutput: rawOut,
+        };
+      }
+
+      // 2. Copy resolved .dart_tool/package_config.json into mini-app and run `dart analyze`
+      const hostPkgConfig = path.join(hostDir, '.dart_tool', 'package_config.json');
+      if (fs.existsSync(hostPkgConfig)) {
+        const miniDartTool = path.join(packageRoot, '.dart_tool');
+        fs.mkdirSync(miniDartTool, { recursive: true });
+        fs.copyFileSync(hostPkgConfig, path.join(miniDartTool, 'package_config.json'));
+      }
+
+      try {
+        await execFileAsync(dartBin, ['analyze', '--no-fatal-warnings', '.'], {
+          cwd: packageRoot,
+          timeout: 90000,
+          maxBuffer: 4 * 1024 * 1024,
+          windowsHide: true,
+        });
+      } catch (err: any) {
+        const rawOut = `${err.stdout || ''}\n${err.stderr || ''}`.trim();
+        const errorLines = rawOut
+          .split('\n')
+          .filter((l) => /\berror\b/i.test(l))
+          .slice(0, 8)
+          .join('\n');
+        return {
+          executed: true,
+          compatible: false,
+          stage: 'analyze',
+          message: `Host-merged "dart analyze" failed for "${pkgName}": ${errorLines || rawOut.split('\n').slice(-10).join('\n') || err.message}`,
+          rawOutput: rawOut,
+        };
+      }
+
+      return {
+        executed: true,
+        compatible: true,
+        message: `Host-merged "flutter pub get" and "dart analyze" passed for "${pkgName}".`,
+      };
+    } finally {
+      try {
+        fs.rmSync(tmpRoot, { recursive: true, force: true });
+      } catch {
+        // best-effort temp cleanup
+      }
     }
   }
 }
