@@ -107,6 +107,15 @@ describe('SdkArtifactUploadService (MinIO Quarantine & Nexus Flow)', () => {
       filename: "spa.aar",
       size: buffer.length,
       detectedPermissions: ["CAMERA"],
+      compatibility: expect.objectContaining({
+        compatible: true,
+        checks: expect.arrayContaining([
+          expect.objectContaining({
+            code: "ANDROID_PACKAGE_CONFLICT",
+            passed: true,
+          }),
+        ]),
+      }),
     });
     expect(storage.uploadSdkArchive).not.toHaveBeenCalled();
     expect(nexus.uploadMavenAar).not.toHaveBeenCalled();
