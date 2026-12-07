@@ -1,3 +1,4 @@
+import * as dns from 'dns';
 import { CapabilityGateService } from '../../../capabilities/capability-gate.service';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
@@ -100,6 +101,9 @@ describe('WebViewSecurityScanner', () => {
   });
 
   it('executes active checks, paces steps, and delegates to scanFinalizer', async () => {
+    const lookupSpy = jest
+      .spyOn(dns.promises, 'lookup')
+      .mockResolvedValue({ address: '93.184.216.34', family: 4 } as any);
     const mockApp = {
       id: 'app-valid-web',
       name: 'Secure Banking WebApp',
@@ -108,7 +112,11 @@ describe('WebViewSecurityScanner', () => {
     };
     mockMiniappRepo.findOne.mockResolvedValue(mockApp);
 
-    await scanner.scan('app-valid-web');
+    try {
+      await scanner.scan('app-valid-web');
+    } finally {
+      lookupSpy.mockRestore();
+    }
 
     expect(mockPipelinePacerService.paceValidationStart).toHaveBeenCalled();
     expect(mockMiniappRepo.save).toHaveBeenCalled();
