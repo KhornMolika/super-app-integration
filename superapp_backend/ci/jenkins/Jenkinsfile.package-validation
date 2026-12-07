@@ -425,24 +425,39 @@ pipeline {
                             HOST_DIR="$S/super-app-host"
                             rm -rf "$HOST_DIR"
                             if docker run --rm $MOUNT "${GIT_IMAGE:-alpine/git:2.45.2}" clone --depth 1 --branch "${MOBILE_GIT_BRANCH:-development}" "$MOBILE_REPO_URL" "$HOST_DIR" > "$S/host-clone.log" 2>&1; then
-                                PKG_NAME=$(python3 -c 'import re,sys; txt=open(sys.argv[1]).read(); m=re.search(r"^name:\s*([A-Za-z0-9_]+)",txt,re.M); print(m.group(1) if m else "")' "$PKG/pubspec.yaml" 2>/dev/null || true)
+                                PKG_NAME=$(node -e 'const fs=require("fs"); const m=fs.readFileSync(process.argv[1],"utf8").match(/^name:[ \t]*([A-Za-z0-9_]+)/m); if(m) console.log(m[1]);' "$PKG/pubspec.yaml" 2>/dev/null || true)
                                 if [ -n "$PKG_NAME" ]; then
                                     node -e '
-                                        const fs = require("fs");
-                                        const p = process.argv[1], pkgName = process.argv[2], pkgPath = process.argv[3];
+                                        const fs = require("fs"), path = require("path");
+                                        const p = process.argv[1], pkgName = process.argv[2], pkgPath = process.argv[3], hostDir = process.argv[4];
+                                        const nl = String.fromCharCode(10);
                                         let y = fs.readFileSync(p, "utf8");
-                                        const entry = `  ${pkgName}:\n    path: ${pkgPath}\n`;
-                                        if (y.includes("dependencies:")) {
-                                            y = y.replace(/dependencies:\r?\n/, "dependencies:\n" + entry);
-                                            fs.writeFileSync(p, y, "utf8");
+                                        const entry = `  ${pkgName}:${nl}    path: ${pkgPath}${nl}`;
+                                        const idx = y.indexOf("dependencies:");
+                                        if (idx !== -1) {
+                                            const lineEnd = y.indexOf(nl, idx);
+                                            if (lineEnd !== -1) {
+                                                y = y.slice(0, lineEnd + 1) + entry + y.slice(lineEnd + 1);
+                                                fs.writeFileSync(p, y, "utf8");
+                                            }
                                         }
-                                    ' "$HOST_DIR/pubspec.yaml" "$PKG_NAME" "$PKG"
+                                        const libDir = path.join(pkgPath, "lib");
+                                        let imp = `package:${pkgName}/${pkgName}.dart`;
+                                        if (fs.existsSync(libDir)) {
+                                            const files = fs.readdirSync(libDir).filter((f) => f.endsWith(".dart")).sort();
+                                            if (files.includes(`${pkgName}.dart`)) imp = `package:${pkgName}/${pkgName}.dart`;
+                                            else if (files.includes("main.dart")) imp = `package:${pkgName}/main.dart`;
+                                            else if (files.length > 0) imp = `package:${pkgName}/${files[0]}`;
+                                        }
+                                        fs.mkdirSync(path.join(hostDir, "lib"), { recursive: true });
+                                        fs.writeFileSync(path.join(hostDir, "lib", "__scan_entry.dart"), `// ignore_for_file: unused_import${nl}import "${imp}";${nl}void main() {}${nl}`, "utf8");
+                                    ' "$HOST_DIR/pubspec.yaml" "$PKG_NAME" "$PKG" "$HOST_DIR"
                                     export FSA_PUB_TOKEN="${CALLBACK_TOKEN:-}"
                                     if ! docker run --rm $MOUNT -w "$HOST_DIR" -e PUB_CACHE="$S/pub-cache" -e FSA_PUB_TOKEN -e PUB_GATEWAY_URL \
                                         -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" "${FLUTTER_IMAGE:-ghcr.io/cirruslabs/flutter:stable}" bash -c '
                                             trap "chown -R $HOST_UID:$HOST_GID . $PUB_CACHE 2>/dev/null || true" EXIT
                                             dart pub token add "$PUB_GATEWAY_URL" --env-var FSA_PUB_TOKEN >/dev/null 2>&1 || true
-                                            flutter pub get && flutter build bundle --no-pub
+                                            flutter pub get && flutter build bundle --no-pub -t lib/__scan_entry.dart
                                         ' > "$S/host-bundle.log" 2>&1; then
                                         echo "Host-merged flutter pub get / build bundle failed:"
                                         tail -n 25 "$S/host-bundle.log" | tee "$S/deps-unresolved.txt" > "$R/error-dependency_scan.txt"
