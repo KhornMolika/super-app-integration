@@ -131,7 +131,7 @@ export function PipelineTimingCard({
 
         {/* Duration Input Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="p-4 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900/60 space-y-2 shadow-xs">
+          <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-950/70 space-y-2 shadow-xs">
             <div className="flex items-center justify-between">
               <Label className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
                 <ClockIcon className="w-3.5 h-3.5 text-slate-500" />
@@ -146,7 +146,7 @@ export function PipelineTimingCard({
               min="0"
               max="60"
               step="1"
-              value={pipelineTiming.validationStartDelaySec}
+              value={pipelineTiming.validationStartDelaySec ?? 0}
               onChange={(e) => {
                 const val = Math.max(0, parseInt(e.target.value) || 0);
                 setPipelineTiming({
@@ -162,7 +162,7 @@ export function PipelineTimingCard({
             </p>
           </div>
 
-          <div className="p-4 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900/60 space-y-2 shadow-xs">
+          <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-950/70 space-y-2 shadow-xs">
             <div className="flex items-center justify-between">
               <Label className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
                 <SearchIcon className="w-3.5 h-3.5 text-slate-500" />
@@ -177,7 +177,7 @@ export function PipelineTimingCard({
               min="0"
               max="60"
               step="1"
-              value={pipelineTiming.securityScanPacingSec}
+              value={pipelineTiming.securityScanPacingSec ?? 0}
               onChange={(e) => {
                 const val = Math.max(0, parseInt(e.target.value) || 0);
                 setPipelineTiming({
@@ -193,7 +193,7 @@ export function PipelineTimingCard({
             </p>
           </div>
 
-          <div className="p-4 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900/60 space-y-2 shadow-xs">
+          <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-950/70 space-y-2 shadow-xs">
             <div className="flex items-center justify-between">
               <Label className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
                 <DotBadge color="emerald" pulse />
@@ -208,7 +208,7 @@ export function PipelineTimingCard({
               min="0"
               max="60"
               step="1"
-              value={pipelineTiming.validationPassDelaySec}
+              value={pipelineTiming.validationPassDelaySec ?? 0}
               onChange={(e) => {
                 const val = Math.max(0, parseInt(e.target.value) || 0);
                 setPipelineTiming({
@@ -224,7 +224,7 @@ export function PipelineTimingCard({
             </p>
           </div>
 
-          <div className="p-4 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900/60 space-y-2 shadow-xs">
+          <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-950/70 space-y-2 shadow-xs">
             <div className="flex items-center justify-between">
               <Label className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
                 <HammerIcon className="w-3.5 h-3.5 text-slate-500" />
@@ -239,7 +239,7 @@ export function PipelineTimingCard({
               min="0"
               max="60"
               step="1"
-              value={pipelineTiming.buildTriggerDelaySec}
+              value={pipelineTiming.buildTriggerDelaySec ?? 0}
               onChange={(e) => {
                 const val = Math.max(0, parseInt(e.target.value) || 0);
                 setPipelineTiming({
@@ -257,14 +257,14 @@ export function PipelineTimingCard({
         </div>
 
         {/* Telegram UI Style & Buttons Options */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-4 rounded-xl bg-slate-50/70 dark:bg-slate-900/40 border border-slate-200/80 dark:border-slate-800">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-4 rounded-xl bg-slate-50/70 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-700/80">
           <div className="space-y-1.5">
             <Label className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
               <DevicePhoneIcon className="w-3.5 h-3.5 text-slate-500" />
               <span>Telegram Notification Style</span>
             </Label>
             <Select
-              value={pipelineTiming.telegramStyle}
+              value={pipelineTiming.telegramStyle ?? 'rich_cards'}
               onChange={(e) =>
                 setPipelineTiming({
                   ...pipelineTiming,
@@ -293,7 +293,7 @@ export function PipelineTimingCard({
             </div>
             <input
               type="checkbox"
-              checked={pipelineTiming.enableTelegramActionButtons}
+              checked={Boolean(pipelineTiming.enableTelegramActionButtons)}
               onChange={(e) =>
                 setPipelineTiming({
                   ...pipelineTiming,

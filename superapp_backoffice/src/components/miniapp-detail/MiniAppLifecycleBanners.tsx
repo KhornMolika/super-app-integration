@@ -221,9 +221,9 @@ export default function MiniAppLifecycleBanners({
       )}
 
       {/* 0. Staged Revision in Review Banner for Live or Testing Apps */}
-      {pendingRevision && (actions.isLive || status === 'TESTING' || status === 'TEST_PASSED') && (() => {
-        const revStatus = String(pendingRevision.revisionStatus || 'IN_REVIEW').toUpperCase();
-        const isTestingRev = revStatus === 'TESTING' || revStatus === 'TEST_PASSED';
+      {pendingRevision && (actions.isLive || status === 'TESTING' || status === 'READY_TO_PUBLISH' || status === 'TEST_PASSED') && (() => {
+        const revStatus = String(pendingRevision.revisionStatus || 'PENDING_REVIEW').toUpperCase();
+        const isTestingRev = revStatus === 'TESTING' || revStatus === 'READY_TO_PUBLISH' || revStatus === 'TEST_PASSED';
         return (
         <div className="mb-6 p-4 sm:p-5 rounded-2xl border border-amber-200/90 dark:border-amber-900/50 bg-amber-50/80 dark:bg-amber-950/35 flex flex-col xl:flex-row xl:items-center justify-between gap-4 shadow-sm animate-in fade-in">
           <div className="flex items-start gap-3.5 min-w-0 flex-1">
@@ -327,9 +327,9 @@ export default function MiniAppLifecycleBanners({
         </div>
         );
       })()}
-      {/* 1. Review & Action Banner for IN_REVIEW (New App vs Update Proposal).
-          After a failed security scan: no Approve, only Request Changes / Reject. */}
-      {status === 'IN_REVIEW' && (
+      {/* 1. Review & Action Banner for PENDING_REVIEW / IN_REVIEW (New App vs Update Proposal).
+          After a failed security scan: no Approve, only Request Changes. */}
+      {(status === 'PENDING_REVIEW' || status === 'IN_REVIEW') && (
         <div className={`mb-6 p-4 sm:p-5 rounded-2xl border shadow-sm animate-in fade-in flex flex-col xl:flex-row xl:items-center justify-between gap-4 ${
           isUpdateProposal
             ? 'border-amber-200/90 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/35'
@@ -375,7 +375,7 @@ export default function MiniAppLifecycleBanners({
                     ? 'bg-amber-100/90 text-amber-800 border-amber-200 dark:bg-amber-900/50 dark:text-amber-300 dark:border-amber-800/60'
                     : 'bg-blue-100/90 text-blue-700 border-blue-200 dark:bg-blue-900/50 dark:text-blue-300 dark:border-blue-800/60'
                 }`}>
-                  In Review
+                  Pending Review
                 </span>
               </div>
               <p className={`text-xs sm:text-sm mt-1 leading-relaxed ${
@@ -478,7 +478,7 @@ export default function MiniAppLifecycleBanners({
       )}
 
       {/* 3. Building & Compiling Banner */}
-      {status === 'BUILDING' && buildStatus !== 'FAILED' && (
+      {(status === 'BUILDING' || (status === 'TESTING' && (buildStatus === 'BUILDING' || buildStatus === 'QUEUED'))) && buildStatus !== 'FAILED' && (
         <div className="mb-6 p-5 rounded-2xl border border-accent-200 dark:border-accent-900/50 bg-accent-50/80 dark:bg-accent-950/40 shadow-sm animate-in fade-in space-y-4">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div className="flex items-start gap-3.5">
@@ -741,7 +741,7 @@ export default function MiniAppLifecycleBanners({
               </svg>
             </div>
             <div>
-              <h4 className="text-base font-bold text-emerald-900 dark:text-emerald-200">Testing Passed</h4>
+              <h4 className="text-base font-bold text-emerald-900 dark:text-emerald-200">Ready to Publish</h4>
               <p className="text-sm text-emerald-800 dark:text-emerald-200 mt-1 leading-relaxed">
                 {isDynamicMethod
                   ? `${dynamicLabel} sandbox testing was verified. Activating publishes the MiniApp directly to the SuperApp catalog.`

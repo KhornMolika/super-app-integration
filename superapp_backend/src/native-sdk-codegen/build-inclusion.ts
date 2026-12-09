@@ -85,12 +85,15 @@ export function buildExclusionReason(
     return 'security scan failed';
   }
 
+  const build = String(app.buildStatus || '').toUpperCase();
   if (AWAITING_TEST_BUILD.has(stage)) {
-    const build = String(app.buildStatus || '').toUpperCase();
     if (BUILD_IN_PROGRESS.has(build)) return null;
     return build === 'FAILED'
       ? 'its last test build failed (retry the test build for this app)'
       : 'approved, but its test build has not been started';
+  }
+  if (stage === 'TESTING' && build === 'FAILED') {
+    return 'its last test build failed (retry the test build for this app)';
   }
   return null;
 }

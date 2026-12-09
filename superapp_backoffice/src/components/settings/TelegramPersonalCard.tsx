@@ -114,7 +114,7 @@ export function TelegramPersonalCard({
       {/* Connected State View */}
       {isConnected ? (
         <div className="my-5 space-y-5">
-          <div className="p-5 bg-slate-50/70 dark:bg-slate-900/40 rounded-xl border border-slate-200/80 dark:border-slate-800/80">
+          <div className="p-5 bg-slate-50 dark:bg-slate-950/70 rounded-xl border border-slate-200 dark:border-slate-700/80">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 text-xs">
               <div>
                 <span className="font-bold uppercase text-slate-400 block tracking-wider text-xs">
@@ -212,7 +212,7 @@ export function TelegramPersonalCard({
         /* Disconnected State */
         <div className="my-5 space-y-5">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="p-4 rounded-xl bg-slate-50/70 dark:bg-slate-900/40 border border-slate-200/80 dark:border-slate-800/80">
+            <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-700/80">
               <div className="w-6 h-6 rounded-lg bg-sky-100 dark:bg-sky-950 text-sky-600 dark:text-sky-300 font-bold text-xs flex items-center justify-center mb-2">
                 1
               </div>
@@ -222,7 +222,7 @@ export function TelegramPersonalCard({
               </p>
             </div>
 
-            <div className="p-4 rounded-xl bg-slate-50/70 dark:bg-slate-900/40 border border-slate-200/80 dark:border-slate-800/80">
+            <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-700/80">
               <div className="w-6 h-6 rounded-lg bg-sky-100 dark:bg-sky-950 text-sky-600 dark:text-sky-300 font-bold text-xs flex items-center justify-center mb-2">
                 2
               </div>
@@ -232,7 +232,7 @@ export function TelegramPersonalCard({
               </p>
             </div>
 
-            <div className="p-4 rounded-xl bg-slate-50/70 dark:bg-slate-900/40 border border-slate-200/80 dark:border-slate-800/80">
+            <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-700/80">
               <div className="w-6 h-6 rounded-lg bg-sky-100 dark:bg-sky-950 text-sky-600 dark:text-sky-300 font-bold text-xs flex items-center justify-center mb-2">
                 3
               </div>
@@ -290,7 +290,7 @@ export function TelegramPersonalCard({
           {showManualTelegram && (
             <form
               onSubmit={onManualConnect}
-              className="p-4 bg-slate-50 dark:bg-slate-900/50 rounded-xl border border-slate-200 dark:border-slate-800 space-y-4 animate-in fade-in duration-200 text-xs"
+              className="p-4 bg-slate-50 dark:bg-slate-950/70 rounded-xl border border-slate-200 dark:border-slate-700/80 space-y-4 animate-in fade-in duration-200 text-xs"
             >
               <div className="font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider text-xs">
                 Manual Chat ID Entry

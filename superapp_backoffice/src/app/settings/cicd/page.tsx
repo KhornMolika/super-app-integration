@@ -15,9 +15,10 @@ export default function PipelineTimingPage() {
   const fetchPipelineTiming = async () => {
     try {
       setLoadingTiming(true);
-      const data = await settingsApi.getPipelineTiming();
-      if (data) {
-        setPipelineTiming(data as any);
+      const data: any = await settingsApi.getPipelineTiming();
+      const resolved = data?.data && data.validationStartDelaySec === undefined ? data.data : data;
+      if (resolved && typeof resolved === 'object') {
+        setPipelineTiming({ ...DEFAULT_PIPELINE_TIMING, ...resolved });
       }
     } catch (err: any) {
       if (err?.status !== 403 && err?.statusCode !== 403) {
@@ -69,9 +70,12 @@ export default function PipelineTimingPage() {
     if (e) e.preventDefault();
     setSavingTiming(true);
     try {
-      const data = await settingsApi.updatePipelineTiming(pipelineTiming as any);
-      setPipelineTiming(data as any);
-      const msg = `Pipeline automation timing updated successfully (Preset: ${(data as any).preset?.toUpperCase() || 'CUSTOM'})!`;
+      const data: any = await settingsApi.updatePipelineTiming(pipelineTiming as any);
+      const resolved = data?.data && data.validationStartDelaySec === undefined ? data.data : data;
+      if (resolved && typeof resolved === 'object') {
+        setPipelineTiming({ ...DEFAULT_PIPELINE_TIMING, ...resolved });
+      }
+      const msg = `Pipeline automation timing updated successfully (Preset: ${(resolved?.preset || pipelineTiming.preset || 'custom').toUpperCase()})!`;
       toast.success(msg, 'Timing Saved');
     } catch (err: any) {
       const msg = err.message || 'Network error saving pipeline settings.';

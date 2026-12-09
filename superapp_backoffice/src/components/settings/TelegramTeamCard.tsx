@@ -79,6 +79,7 @@ export function TelegramTeamCard({
   } | null>(null);
 
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
+  const [groupQueries, setGroupQueries] = useState<Record<string, string>>({});
 
   const toggleExpandGroup = (groupId: string) => {
     setExpandedGroups((prev) => ({ ...prev, [groupId]: !prev[groupId] }));
@@ -300,6 +301,11 @@ export function TelegramTeamCard({
               <span>{sendingTeamTest ? 'Sending Test...' : 'Send Test Alert'}</span>
             </Button>
           </div>
+          {/^\d+$/.test(teamChatIdInput.trim()) && (
+            <p className="text-xs text-amber-600 dark:text-amber-400 mt-2">
+              This looks like a personal DM ID. Telegram group IDs start with <code className="font-mono">-</code> (e.g. <code className="font-mono">-100...</code>) — use <strong>Personal Direct</strong> for 1-on-1 DMs.
+            </p>
+          )}
         </div>
       </form>
 
@@ -335,8 +341,19 @@ export function TelegramTeamCard({
               const profileAssoc = group.associatedWith?.find((a) => a.type === 'PROFILE');
               const superAppAssoc = group.associatedWith?.find((a) => a.type === 'SUPER_APP');
               const isExpanded = expandedGroups[group.id] || false;
-              const displayedMiniApps = isExpanded ? miniAppAssocs : miniAppAssocs.slice(0, 4);
-              const hiddenCount = miniAppAssocs.length - 4;
+              const query = (groupQueries[group.id] || '').trim().toLowerCase();
+              const filteredMiniApps = query
+                ? miniAppAssocs.filter(
+                    (a) =>
+                      (a.name || '').toLowerCase().includes(query) ||
+                      (a.appId || '').toLowerCase().includes(query) ||
+                      (a.status || '').toLowerCase().includes(query),
+                  )
+                : miniAppAssocs;
+              const defaultLimit = 6;
+              const displayedMiniApps =
+                isExpanded || query ? filteredMiniApps : filteredMiniApps.slice(0, defaultLimit);
+              const hiddenCount = filteredMiniApps.length - defaultLimit;
 
               return (
                 <div
@@ -345,36 +362,50 @@ export function TelegramTeamCard({
                     !group.isLive
                       ? 'bg-rose-50/20 dark:bg-rose-950/15 border-rose-200 dark:border-rose-900/60 shadow-xs'
                       : isDefault
-                      ? 'bg-linear-to-r from-sky-50/50 to-brand-50/40 dark:from-sky-950/20 dark:to-brand-950/20 border-sky-200/80 dark:border-sky-800/80 shadow-xs'
-                      : 'bg-white dark:bg-slate-900/60 border-slate-200/80 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 shadow-xs'
+                      ? 'bg-linear-to-r from-sky-50/60 to-brand-50/40 dark:from-sky-950/30 dark:to-brand-950/25 border-sky-200 dark:border-sky-700/70 shadow-xs'
+                      : 'bg-slate-50/60 dark:bg-slate-950/70 border-slate-200 dark:border-slate-700/80 hover:border-slate-300 dark:hover:border-slate-600 shadow-xs'
                   }`}
                 >
                   <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
                     <div className="space-y-2 flex-1 min-w-0">
-                      <div className="flex flex-wrap items-center gap-2.5">
-                        <span className="font-bold text-slate-900 dark:text-slate-100 text-base sm:text-lg">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {group.isLive && (
+                          <span
+                            className="w-2 h-2 rounded-full bg-emerald-500 shrink-0"
+                            title="Verified Active"
+                          />
+                        )}
+                        <span className="font-bold text-slate-900 dark:text-slate-100 text-base">
                           {group.title}
                         </span>
-                        <span className="font-mono text-xs px-2.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold">
-                          {group.id}
-                        </span>
-                        {group.isLive ? (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                            <span>Verified Active</span>
-                          </span>
-                        ) : (
+                        <button
+                          type="button"
+                          onClick={() => onCopyTeamChatId(group.id)}
+                          title="Click to copy Group ID"
+                          className="inline-flex items-center gap-1.5 font-mono text-xs px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 transition-colors cursor-pointer"
+                        >
+                          <span>{group.id}</span>
+                          <svg className="w-3 h-3 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2" />
+                          </svg>
+                        </button>
+                        {!group.isLive && (
                           <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-200 border border-rose-300 dark:border-rose-800">
                             <svg className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
                             </svg>
-                            <span>Group Deleted / Inaccessible</span>
+                            <span>Inaccessible</span>
                           </span>
                         )}
                         {isDefault && (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-sky-100 text-sky-800 dark:bg-sky-900/60 dark:text-sky-300">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-sky-100 text-sky-800 dark:bg-sky-900/60 dark:text-sky-300">
                             <StarIcon className="w-3 h-3 text-amber-500 fill-amber-500" />
-                            <span>Default Channel</span>
+                            <span>Default</span>
+                          </span>
+                        )}
+                        {superAppAssoc && (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-accent-50 text-accent-800 dark:bg-accent-950/50 dark:text-accent-300 border border-accent-200 dark:border-accent-800">
+                            Operations
                           </span>
                         )}
                       </div>
@@ -390,123 +421,6 @@ export function TelegramTeamCard({
                           </span>
                         </div>
                       )}
-
-                      {/* Profile & Platform Associations */}
-                      {(profileAssoc || isDefault || superAppAssoc) && (
-                        <div className="flex flex-wrap items-center gap-2 pt-1">
-                          {(profileAssoc || isDefault) && (
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-sky-50 text-sky-800 dark:bg-sky-950/50 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
-                              <svg className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-                              </svg>
-                              <span>Default Profile Channel</span>
-                            </span>
-                          )}
-                          {superAppAssoc && (
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-accent-50 text-accent-800 dark:bg-accent-950/50 dark:text-accent-300 border border-accent-200 dark:border-accent-800">
-                              <svg className="w-3.5 h-3.5 text-accent-600 dark:text-accent-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
-                              </svg>
-                              <span>SuperApp Operations Channel</span>
-                            </span>
-                          )}
-                        </div>
-                      )}
-
-                      {/* Associated MiniApps Section */}
-                      {miniAppAssocs.length > 0 ? (
-                        <div className="pt-2">
-                          <div className="flex items-center gap-2 mb-2">
-                            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-400">
-                              <svg className="w-3.5 h-3.5 text-sky-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z" />
-                              </svg>
-                              <span>Connected MiniApps</span>
-                              <span className="px-1.5 py-0.2 text-xs font-bold rounded-full bg-sky-100 dark:bg-sky-900/60 text-sky-700 dark:text-sky-300">
-                                {miniAppAssocs.length}
-                              </span>
-                            </div>
-                            {miniAppAssocs.length > 4 && (
-                              <button
-                                type="button"
-                                onClick={() => toggleExpandGroup(group.id)}
-                                className="text-xs font-semibold text-sky-600 dark:text-sky-400 hover:text-sky-800 dark:hover:text-sky-300 flex items-center gap-1 transition-colors px-1.5 py-0.5 rounded hover:bg-sky-50 dark:hover:bg-sky-950/40"
-                              >
-                                {isExpanded ? (
-                                  <>
-                                    <span>Show less</span>
-                                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 15l7-7 7 7" />
-                                    </svg>
-                                  </>
-                                ) : (
-                                  <>
-                                    <span>+{hiddenCount} more</span>
-                                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
-                                    </svg>
-                                  </>
-                                )}
-                              </button>
-                            )}
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-2">
-                            {displayedMiniApps.map((assoc, idx) => {
-                              const s = assoc.status?.toUpperCase();
-                              const statusBg =
-                                s === 'APPROVED' || s === 'LIVE' || s === 'ACTIVE'
-                                  ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
-                                  : s === 'TESTING' || s === 'DRAFT' || s === 'REVIEW'
-                                  ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300 border-amber-200 dark:border-amber-800'
-                                  : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border-slate-200 dark:border-slate-700';
-
-                              return (
-                                <div
-                                  key={assoc.id || idx}
-                                  className="inline-flex items-center gap-2 pl-2.5 pr-1.5 py-1 rounded-xl text-xs bg-white dark:bg-slate-800/90 border border-slate-200/90 dark:border-slate-700/80 shadow-xs hover:border-sky-300 dark:hover:border-sky-800 transition-all group/app"
-                                >
-                                  <span className="w-1.5 h-1.5 rounded-full bg-sky-500 shrink-0" />
-                                  <span className="font-semibold text-slate-800 dark:text-slate-200 max-w-32.5 truncate" title={assoc.name || assoc.appId}>
-                                    {assoc.name || assoc.appId}
-                                  </span>
-                                  {assoc.status && (
-                                    <span className={`text-xs px-1.5 py-0.5 rounded-md font-bold uppercase tracking-wider border ${statusBg}`}>
-                                      {assoc.status}
-                                    </span>
-                                  )}
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      setSelectedMiniAppForModal({
-                                        id: assoc.id || '',
-                                        name: assoc.name,
-                                        appId: assoc.appId,
-                                        currentChatId: group.id,
-                                      })
-                                    }
-                                    className="p-1 rounded-md text-slate-400 hover:text-sky-600 dark:hover:text-sky-400 hover:bg-slate-100 dark:hover:bg-slate-700/60 transition-colors"
-                                    title="Move / Reassign MiniApp to Another Group"
-                                  >
-                                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
-                                    </svg>
-                                  </button>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      ) : !profileAssoc && !isDefault && !superAppAssoc ? (
-                        <div className="pt-1">
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400">
-                            <svg className="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                            </svg>
-                            <span>Discovered via Bot Scan (No assigned apps)</span>
-                          </span>
-                        </div>
-                      ) : null}
                     </div>
 
                     {/* Action Buttons for this Group */}
@@ -518,7 +432,7 @@ export function TelegramTeamCard({
                             variant="outline"
                             onClick={() => handleTestSpecificGroup(group.id, group.title)}
                             disabled={isTestingThis}
-                            className="text-xs h-9 px-3 rounded-xl flex items-center gap-1.5"
+                            className="text-xs h-8 px-3 rounded-xl flex items-center gap-1.5"
                           >
                             <svg
                               className={`w-3.5 h-3.5 text-accent-500 ${isTestingThis ? 'animate-spin' : ''}`}
@@ -547,7 +461,7 @@ export function TelegramTeamCard({
                                   'Selected',
                                 );
                               }}
-                              className="text-xs h-9 px-3 rounded-xl flex items-center gap-1.5"
+                              className="text-xs h-8 px-3 rounded-xl flex items-center gap-1.5"
                             >
                               <svg className="w-3.5 h-3.5 text-amber-500" fill="currentColor" viewBox="0 0 24 24">
                                 <path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z" />
@@ -565,7 +479,7 @@ export function TelegramTeamCard({
                               variant="outline"
                               onClick={() => handleMigrateGroupToDefault(group.id)}
                               disabled={isMigratingThis}
-                              className="text-xs h-9 px-3 rounded-xl bg-sky-50 dark:bg-sky-950/50 border-sky-200 dark:border-sky-800 text-sky-700 dark:text-sky-300 hover:bg-sky-100 flex items-center gap-1.5"
+                              className="text-xs h-8 px-3 rounded-xl bg-sky-50 dark:bg-sky-950/50 border-sky-200 dark:border-sky-800 text-sky-700 dark:text-sky-300 hover:bg-sky-100 flex items-center gap-1.5"
                             >
                               <svg className={`w-3.5 h-3.5 ${isMigratingThis ? 'animate-spin' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
@@ -587,7 +501,7 @@ export function TelegramTeamCard({
                                   currentChatId: group.id,
                                 });
                               }}
-                              className="text-xs h-9 px-3 rounded-xl flex items-center gap-1.5"
+                              className="text-xs h-8 px-3 rounded-xl flex items-center gap-1.5"
                             >
                               <svg className="w-3.5 h-3.5 text-sky-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v16m8-8H4" />
@@ -602,7 +516,7 @@ export function TelegramTeamCard({
                               variant="outline"
                               onClick={() => handleUnlinkAllFromGroup(group.id)}
                               disabled={isMigratingThis}
-                              className="text-xs h-9 px-3 rounded-xl border-rose-200 text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950 flex items-center gap-1.5"
+                              className="text-xs h-8 px-3 rounded-xl border-rose-200 text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950 flex items-center gap-1.5"
                             >
                               <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
@@ -612,26 +526,127 @@ export function TelegramTeamCard({
                           )}
                         </div>
                       )}
-
-                      <button
-                        type="button"
-                        onClick={() => onCopyTeamChatId(group.id)}
-                        className="text-xs text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 font-semibold p-2 flex items-center gap-1"
-                        title="Copy Group ID"
-                      >
-                        <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" />
-                        </svg>
-                        <span>Copy ID</span>
-                      </button>
                     </div>
                   </div>
+
+                  {/* Associated MiniApps Section */}
+                  {miniAppAssocs.length > 0 ? (
+                    <div className="mt-3.5 pt-3.5 border-t border-slate-200/70 dark:border-slate-800/80 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-400">
+                          <span>Connected MiniApps</span>
+                          <span className="px-1.5 py-0.5 text-[11px] font-bold rounded-full bg-sky-100 dark:bg-sky-900/60 text-sky-700 dark:text-sky-300">
+                            {miniAppAssocs.length}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          {miniAppAssocs.length > defaultLimit && (
+                            <input
+                              type="text"
+                              value={groupQueries[group.id] || ''}
+                              onChange={(e) =>
+                                setGroupQueries((prev) => ({ ...prev, [group.id]: e.target.value }))
+                              }
+                              placeholder="Filter mini apps..."
+                              className="h-7 w-44 px-2.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500"
+                            />
+                          )}
+                          {!query && miniAppAssocs.length > defaultLimit && (
+                            <button
+                              type="button"
+                              onClick={() => toggleExpandGroup(group.id)}
+                              className="text-xs font-semibold text-sky-600 dark:text-sky-400 hover:underline cursor-pointer px-1.5 py-0.5"
+                            >
+                              {isExpanded ? 'Show less' : `Show all (${miniAppAssocs.length})`}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {displayedMiniApps.length > 0 ? (
+                        <div
+                          className={`grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2 ${
+                            isExpanded || query ? 'max-h-72 overflow-y-auto pr-0.5' : ''
+                          }`}
+                        >
+                          {displayedMiniApps.map((assoc, idx) => {
+                            const s = assoc.status?.toUpperCase();
+                            const statusBg =
+                              s === 'READY_TO_PUBLISH' || s === 'APPROVED' || s === 'LIVE' || s === 'ACTIVE'
+                                ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                                : s === 'PENDING_REVIEW' || s === 'TESTING' || s === 'DRAFT' || s === 'REVIEW'
+                                ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300 border-amber-200 dark:border-amber-800'
+                                : s === 'CHANGES_REQUESTED' || s === 'SUSPENDED'
+                                ? 'bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300 border-rose-200 dark:border-rose-800'
+                                : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border-slate-200 dark:border-slate-700';
+
+                            return (
+                              <div
+                                key={assoc.id || idx}
+                                className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs bg-white dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-700/80 hover:border-sky-300 dark:hover:border-sky-700 transition-colors min-w-0"
+                              >
+                                <div className="flex items-center gap-2 min-w-0 flex-1">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-sky-500 shrink-0" />
+                                  <span
+                                    className="font-semibold text-slate-800 dark:text-slate-100 truncate"
+                                    title={assoc.name || assoc.appId}
+                                  >
+                                    {assoc.name || assoc.appId}
+                                  </span>
+                                </div>
+
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  {assoc.status && (
+                                    <span className={`text-[10px] px-1.5 py-0.5 rounded-md font-bold uppercase tracking-wider border ${statusBg}`}>
+                                      {assoc.status}
+                                    </span>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setSelectedMiniAppForModal({
+                                        id: assoc.id || '',
+                                        name: assoc.name,
+                                        appId: assoc.appId,
+                                        currentChatId: group.id,
+                                      })
+                                    }
+                                    className="p-1 rounded-md text-slate-400 hover:text-sky-600 dark:hover:text-sky-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                                    title="Move / Reassign MiniApp to Another Group"
+                                  >
+                                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
+                                    </svg>
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <p className="text-xs text-slate-400 dark:text-slate-500">
+                          No matching MiniApps for &ldquo;{groupQueries[group.id]}&rdquo;.
+                        </p>
+                      )}
+
+                      {!query && !isExpanded && hiddenCount > 0 && (
+                        <p className="text-[11px] text-slate-400 dark:text-slate-500">
+                          Showing {defaultLimit} of {miniAppAssocs.length} MiniApps.
+                        </p>
+                      )}
+                    </div>
+                  ) : !profileAssoc && !isDefault && !superAppAssoc ? (
+                    <p className="text-xs text-slate-400 dark:text-slate-500 mt-3 pt-3 border-t border-slate-200/70 dark:border-slate-800/80">
+                      No MiniApps assigned to this group yet.
+                    </p>
+                  ) : null}
                 </div>
               );
             })}
           </div>
         ) : (
-          <div className="p-8 rounded-2xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200/80 dark:border-slate-800 text-center space-y-3">
+          <div className="p-8 rounded-2xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-700/80 text-center space-y-3">
             <div className="w-12 h-12 rounded-xl bg-sky-50 dark:bg-sky-950 text-sky-600 dark:text-sky-400 flex items-center justify-center mx-auto">
               <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path

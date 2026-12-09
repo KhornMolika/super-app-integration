@@ -188,8 +188,8 @@ describe('BuildMiniAppsService.plan', () => {
     const pkg = (name: string) => ({ sourceType: 'ARTIFACT', packageName: name, packageVersion: '1.0.0' });
     const { svc } = serviceWith([
       app('live', pkg('live_pkg')),
-      app('building', pkg('building_pkg'), { lifecycleStatus: 'APPROVED', buildStatus: 'BUILDING' }),
-      app('failed', pkg('failed_pkg'), { lifecycleStatus: 'APPROVED', buildStatus: 'FAILED' }),
+      app('building', pkg('building_pkg'), { lifecycleStatus: 'BUILDING', buildStatus: 'BUILDING' }),
+      app('failed', pkg('failed_pkg'), { lifecycleStatus: 'TESTING', buildStatus: 'FAILED' }),
       app('bad_scan', pkg('bad_scan_pkg'), { lifecycleStatus: 'TESTING', validationStatus: 'FAILED' }),
     ]);
     const r = await svc.plan('debug');

@@ -433,7 +433,7 @@ export default function VersionHistoryTab({
                   <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-extrabold uppercase ${
                     currentStatus === 'ACTIVE'
                       ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-300'
-                      : currentStatus === 'IN_REVIEW'
+                      : currentStatus === 'PENDING_REVIEW' || currentStatus === 'IN_REVIEW'
                       ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-300'
                       : 'bg-brand-100 text-brand-800 dark:bg-brand-900/60 dark:text-brand-300'
                   }`}>

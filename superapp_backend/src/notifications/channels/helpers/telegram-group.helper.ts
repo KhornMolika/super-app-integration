@@ -40,11 +40,16 @@ export class TelegramGroupHelper {
       });
     }
 
-    // 1. User's saved profile team chat ID
-    if (dbUser?.telegramChatId) {
-      const chatId = dbUser.telegramChatId.trim();
-      groupsMap.set(chatId, {
-        id: chatId,
+    // 1. User's saved profile team chat ID (only if it is a group/channel ID, not a personal DM)
+    const profileTeamChatId = (
+      (dbUser as { teamTelegramChatId?: string } | null)?.teamTelegramChatId ||
+      (dbUser?.telegramChatId?.trim().startsWith('-')
+        ? dbUser.telegramChatId
+        : undefined)
+    )?.trim();
+    if (profileTeamChatId) {
+      groupsMap.set(profileTeamChatId, {
+        id: profileTeamChatId,
         title: 'User Default Team Channel',
         type: 'group',
         isLive: true,
@@ -52,7 +57,7 @@ export class TelegramGroupHelper {
         associatedWith: [
           {
             type: 'PROFILE',
-            name: `${dbUser.name || 'Account'} Team Channel`,
+            name: `${dbUser?.name || 'Account'} Team Channel`,
             label: 'Default Account Channel',
           },
         ],
@@ -82,7 +87,7 @@ export class TelegramGroupHelper {
             id: app.id,
             name: app.name,
             appId: app.appId,
-            status: app.lifecycleStatus,
+            status: (app as { status?: string }).status || app.lifecycleStatus,
             category: app.tagline || (app as any).category,
             logo: app.logo,
             label: `MiniApp: ${app.name}`,
@@ -139,9 +144,10 @@ export class TelegramGroupHelper {
         const updates = await TelegramApiHelper.fetchUpdates(botToken);
         let newlyFound = false;
         for (const update of updates) {
+          const myChatMember = update.my_chat_member;
           const chat =
             update.message?.chat ||
-            update.my_chat_member?.chat ||
+            myChatMember?.chat ||
             update.channel_post?.chat;
           if (
             chat &&
@@ -150,6 +156,10 @@ export class TelegramGroupHelper {
               chat.type === 'channel')
           ) {
             const chatId = chat.id.toString();
+            const memberStatus = myChatMember?.new_chat_member?.status;
+            if (memberStatus === 'left' || memberStatus === 'kicked') {
+              continue;
+            }
             const existing = groupsMap.get(chatId);
             if (existing) {
               if (chat.title) existing.title = chat.title;
@@ -241,10 +251,19 @@ export class TelegramGroupHelper {
     );
 
     const resultList: TelegramGroupItem[] = [];
+    const invalidOrPrivateChatIds = new Set<string>();
     for (const val of validationResults) {
       if (val.status === 'fulfilled') {
         const { chatId, group, check } = val.value;
+        const isLinkedToMiniApp = group.associatedWith.some(
+          (a) => a.type === 'MINIAPP',
+        );
         if (check.isValid) {
+          // Exclude 1-on-1 personal DM chats from Team Channels unless explicitly linked to a MiniApp
+          if (check.type === 'private' && !isLinkedToMiniApp) {
+            invalidOrPrivateChatIds.add(chatId);
+            continue;
+          }
           resultList.push({
             ...group,
             id: chatId,
@@ -253,11 +272,9 @@ export class TelegramGroupHelper {
             isLive: true,
           });
         } else {
-          // If group is associated with User or MiniApp, include it with isLive: false and error explanation
-          const isLinkedToUserOrApp = group.associatedWith.some(
-            (a) => a.type === 'MINIAPP' || a.type === 'PROFILE',
-          );
-          if (isLinkedToUserOrApp) {
+          invalidOrPrivateChatIds.add(chatId);
+          // Only keep an inaccessible/deleted group if MiniApps still point to it (so admins can migrate/unlink)
+          if (isLinkedToMiniApp) {
             resultList.push({
               ...group,
               id: chatId,
@@ -272,6 +289,29 @@ export class TelegramGroupHelper {
             );
           }
         }
+      }
+    }
+
+    // Prune deleted/inaccessible or private chats from TELEGRAM_DISCOVERED_GROUPS cache
+    if (settingsService && invalidOrPrivateChatIds.size > 0) {
+      try {
+        const cached = await settingsService.getSetting<
+          TelegramDiscoveredGroup[]
+        >('TELEGRAM_DISCOVERED_GROUPS', []);
+        if (Array.isArray(cached)) {
+          const pruned = cached.filter(
+            (g) => g?.id && !invalidOrPrivateChatIds.has(g.id),
+          );
+          if (pruned.length !== cached.length) {
+            await settingsService.setSetting(
+              'TELEGRAM_DISCOVERED_GROUPS',
+              pruned,
+              'Persistently discovered Telegram groups and channels',
+            );
+          }
+        }
+      } catch {
+        // Ignore cache prune error
       }
     }
 
