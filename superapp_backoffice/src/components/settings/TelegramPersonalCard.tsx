@@ -57,7 +57,7 @@ export function TelegramPersonalCard({
   const isConnected = Boolean(telegramStatus?.user?.isConnected);
 
   return (
-    <Card className="p-6 sm:p-7 border border-slate-200/80 dark:border-slate-800/80 shadow-xs rounded-2xl">
+    <Card className="p-6 sm:p-7 rounded-2xl">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-100 dark:border-slate-800/80">
         <div className="flex items-center gap-3.5">
           <div className="w-12 h-12 rounded-xl bg-sky-500/10 dark:bg-sky-500/20 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0 border border-sky-500/20">

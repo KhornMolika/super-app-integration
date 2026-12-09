@@ -27,10 +27,15 @@ export function RegisterWizardHeader({
   return (
     <header className="mb-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="min-w-0">
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 truncate">
-            {miniAppName?.trim() || 'Register a mini app'}
+        <div className="min-w-0 flex items-center gap-2.5 flex-wrap">
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+            Register MiniApp
           </h1>
+          {miniAppName?.trim() && (
+            <span className="inline-flex items-center px-2.5 py-0.5 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700/80 truncate max-w-[260px] sm:max-w-xs">
+              {miniAppName.trim()}
+            </span>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">

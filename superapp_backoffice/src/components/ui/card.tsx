@@ -1,7 +1,7 @@
 import React from 'react';
 
 export const Card = ({ className = '', children, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
-  <div className={`bg-white dark:bg-slate-800/80 p-4 sm:p-6 lg:p-8 rounded-3xl shadow-sm border border-slate-100 dark:border-slate-700/50 relative overflow-hidden ${className}`} {...props}>
+  <div className={`bg-white dark:bg-slate-900/95 p-4 sm:p-6 lg:p-8 rounded-3xl shadow-sm dark:shadow-lg dark:shadow-black/30 border border-slate-200/90 dark:border-slate-700/80 dark:ring-1 dark:ring-white/[0.05] relative overflow-hidden ${className}`} {...props}>
     {children}
   </div>
 );

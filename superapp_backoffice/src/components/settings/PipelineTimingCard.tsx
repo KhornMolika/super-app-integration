@@ -33,7 +33,7 @@ export function PipelineTimingCard({
   onSavePipelineTiming,
 }: PipelineTimingCardProps) {
   return (
-    <Card className="p-6 sm:p-7 border-slate-200/80 dark:border-slate-800/80 shadow-xs rounded-2xl">
+    <Card className="p-6 sm:p-7 rounded-2xl">
       <form onSubmit={onSavePipelineTiming} className="space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-slate-100 dark:border-slate-800">
           <div className="flex items-center gap-3.5">

@@ -48,6 +48,9 @@ export const usersApi = {
 
   updateProfile: (data: {
     name?: string;
+    position?: string;
+    staffId?: string;
+    phoneNumber?: string;
     avatarUrl?: string;
     telegramChatId?: string;
     telegramUsername?: string;

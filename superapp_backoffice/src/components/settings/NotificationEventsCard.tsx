@@ -6,7 +6,7 @@ import { ShieldCheckIcon, PackageIcon, ClipboardCheckIcon, BellIcon } from '@/co
 
 export function NotificationEventsCard() {
   return (
-    <Card className="p-6 sm:p-7 border-slate-200/80 dark:border-slate-800/80 shadow-xs rounded-2xl">
+    <Card className="p-6 sm:p-7 rounded-2xl">
       <div className="flex items-center gap-3.5 pb-5 border-b border-slate-100 dark:border-slate-800">
         <div className="w-11 h-11 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center border border-blue-500/20 shrink-0">
           <BellIcon className="w-5 h-5" />

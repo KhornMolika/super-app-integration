@@ -149,7 +149,7 @@ export function AccessTokensCard() {
   return (
     <div className="space-y-6">
       {/* Main Card */}
-      <Card className="p-6 border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/50 shadow-xs">
+      <Card className="p-6 border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-900/95 shadow-sm dark:shadow-xl dark:shadow-black/35 dark:ring-1 dark:ring-white/[0.06]">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-slate-100 dark:border-slate-800">
           <div className="flex items-start gap-3.5">
             <div className="w-10 h-10 rounded-xl bg-brand-500/10 border border-brand-500/20 text-brand-600 dark:text-brand-400 flex items-center justify-center shrink-0 mt-0.5">

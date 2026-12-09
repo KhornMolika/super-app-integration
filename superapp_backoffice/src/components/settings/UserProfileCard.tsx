@@ -1,26 +1,26 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { createPortal } from 'react-dom';
 import { useAuth } from '@/lib/auth';
 import { Card } from '@/components/ui/card';
 import { Button, Input, Label } from '@/components/ui/inputs';
 import { usersApi } from '@/api/users.api';
+import { authApi } from '@/api/auth.api';
 import { toast } from '@/components/ui/Toast';
 import { AvatarUpload } from '@/components/users/AvatarUpload';
 import { UserAvatar } from '@/components/users/UserAvatar';
 import {
   ShieldCheckIcon,
-  BuildingIcon,
   CopyIcon,
   CheckIcon,
-  KeyIcon,
   ArrowRightIcon,
   UserIcon,
   MailIcon,
   LockIcon,
-  SendIcon,
+  EyeIcon,
+  EyeOffIcon,
 } from 'lucide-react';
 import { copyText } from '@/lib/clipboard';
 
@@ -30,6 +30,13 @@ interface UserProfileCardProps {
     name?: string;
     email?: string;
     avatarUrl?: string;
+    position?: string | null;
+    staffId?: string | null;
+    phoneNumber?: string | null;
+    accountType?: 'STAFF' | 'CONSUMER' | 'STAFF_AND_CONSUMER';
+    status?: string;
+    isActive?: boolean;
+    createdAt?: string;
     organization?: { name?: string; code?: string } | null;
   } | null;
   role: string;
@@ -49,14 +56,54 @@ export function UserProfileCard({
 }: UserProfileCardProps) {
   const { refreshSession, updateUserAvatar } = useAuth();
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
   const [isEmailModalOpen, setIsEmailModalOpen] = useState(false);
   const [testEmailAddress, setTestEmailAddress] = useState(user?.email || '');
   const [saving, setSaving] = useState(false);
+  const [savingPassword, setSavingPassword] = useState(false);
   const [copiedId, setCopiedId] = useState(false);
   const [formData, setFormData] = useState({
     name: user?.name || '',
+    position: user?.position || '',
+    staffId: user?.staffId || '',
+    phoneNumber: user?.phoneNumber || '',
     avatarUrl: user?.avatarUrl || '',
   });
+  const [stagedAvatarFile, setStagedAvatarFile] = useState<File | null>(null);
+  const [stagedPreviewUrl, setStagedPreviewUrl] = useState<string | null>(null);
+  const [isPendingAvatarRemoval, setIsPendingAvatarRemoval] = useState(false);
+
+  const [passwordForm, setPasswordForm] = useState({
+    currentPassword: '',
+    newPassword: '',
+    confirmPassword: '',
+  });
+  const [showPasswords, setShowPasswords] = useState({
+    current: false,
+    next: false,
+    confirm: false,
+  });
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (stagedPreviewUrl) {
+        URL.revokeObjectURL(stagedPreviewUrl);
+      }
+    };
+  }, [stagedPreviewUrl]);
+
+  useEffect(() => {
+    if (!isEditModalOpen && !isPasswordModalOpen && !isEmailModalOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (isEditModalOpen && !saving) setIsEditModalOpen(false);
+      if (isPasswordModalOpen && !savingPassword) setIsPasswordModalOpen(false);
+      if (isEmailModalOpen && !sendingTestEmail) setIsEmailModalOpen(false);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isEditModalOpen, isPasswordModalOpen, isEmailModalOpen, saving, savingPassword, sendingTestEmail]);
 
   const handleAvatarUpload = async (file: File) => {
     const res = await usersApi.uploadMyAvatar(file);
@@ -78,6 +125,25 @@ export function UserProfileCard({
   const userEmail = user?.email || '';
   const userId = user?.id || '';
   const orgName = user?.organization?.name || 'Financial Services Authority (FSA)';
+  const orgCode = user?.organization?.code || '';
+  const userPosition = user?.position?.trim() || '';
+  const userStaffId = user?.staffId?.trim() || '';
+  const userPhone = user?.phoneNumber?.trim() || '';
+  const accountTypeLabel =
+    user?.accountType === 'STAFF_AND_CONSUMER'
+      ? 'Staff & Consumer'
+      : user?.accountType === 'CONSUMER'
+      ? 'Consumer'
+      : 'Staff';
+  const isAccountActive =
+    user?.status ? user.status.toUpperCase() === 'ACTIVE' : user?.isActive !== false;
+  const memberSince = user?.createdAt
+    ? new Date(user.createdAt).toLocaleDateString(undefined, {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+      })
+    : '';
 
   const roleBadgeStyle =
     role === 'SUPER_ADMIN'
@@ -90,13 +156,6 @@ export function UserProfileCard({
     .split('_')
     .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
     .join(' ');
-
-  const initials = userDisplayName
-    .split(' ')
-    .map((w) => w.charAt(0))
-    .join('')
-    .substring(0, 2)
-    .toUpperCase();
 
   const accessScopeLabel =
     role === 'SUPER_ADMIN'
@@ -116,11 +175,84 @@ export function UserProfileCard({
   };
 
   const handleOpenEdit = () => {
+    if (stagedPreviewUrl) {
+      URL.revokeObjectURL(stagedPreviewUrl);
+    }
+    setStagedAvatarFile(null);
+    setStagedPreviewUrl(null);
+    setIsPendingAvatarRemoval(false);
     setFormData({
       name: user?.name || '',
+      position: user?.position || '',
+      staffId: user?.staffId || '',
+      phoneNumber: user?.phoneNumber || '',
       avatarUrl: user?.avatarUrl || '',
     });
     setIsEditModalOpen(true);
+  };
+
+  const handleStageAvatarSelect = (file: File) => {
+    if (stagedPreviewUrl) {
+      URL.revokeObjectURL(stagedPreviewUrl);
+    }
+    setStagedAvatarFile(file);
+    setStagedPreviewUrl(URL.createObjectURL(file));
+    setIsPendingAvatarRemoval(false);
+  };
+
+  const handleStageAvatarRemove = () => {
+    if (stagedPreviewUrl) {
+      URL.revokeObjectURL(stagedPreviewUrl);
+    }
+    setStagedAvatarFile(null);
+    setStagedPreviewUrl(null);
+    setIsPendingAvatarRemoval(true);
+  };
+
+  const handleOpenPasswordModal = () => {
+    setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
+    setShowPasswords({ current: false, next: false, confirm: false });
+    setPasswordError(null);
+    setIsPasswordModalOpen(true);
+  };
+
+  const handleChangePasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const { currentPassword, newPassword, confirmPassword } = passwordForm;
+    if (!currentPassword) {
+      setPasswordError('Enter your current password.');
+      return;
+    }
+    if (newPassword.length < 8) {
+      setPasswordError('New password must be at least 8 characters.');
+      return;
+    }
+    if (newPassword === currentPassword) {
+      setPasswordError('New password must be different from your current password.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPasswordError('New passwords do not match.');
+      return;
+    }
+
+    setPasswordError(null);
+    setSavingPassword(true);
+    try {
+      await authApi.changePassword({
+        oldPassword: currentPassword,
+        newPassword,
+      });
+      toast.success('Your password has been updated.', 'Password Updated');
+      setIsPasswordModalOpen(false);
+      setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
+    } catch (err: any) {
+      const msg = err?.message || 'Failed to update password.';
+      setPasswordError(msg);
+      toast.error(msg, 'Password Update Failed');
+    } finally {
+      setSavingPassword(false);
+    }
   };
 
   const handleOpenEmailModal = () => {
@@ -144,10 +276,21 @@ export function UserProfileCard({
 
     setSaving(true);
     try {
+      if (stagedAvatarFile) {
+        await handleAvatarUpload(stagedAvatarFile);
+      } else if (isPendingAvatarRemoval) {
+        await handleAvatarDelete();
+      }
+      const payload = {
+        name: formData.name.trim(),
+        position: formData.position.trim(),
+        staffId: formData.staffId.trim(),
+        phoneNumber: formData.phoneNumber.trim(),
+      };
       if (user?.id) {
-        await usersApi.update(user.id, { name: formData.name.trim() });
+        await usersApi.update(user.id, payload);
       } else {
-        await usersApi.updateProfile({ name: formData.name.trim() });
+        await usersApi.updateProfile(payload);
       }
       toast.success('Your profile information has been updated successfully!');
       setIsEditModalOpen(false);
@@ -162,10 +305,7 @@ export function UserProfileCard({
   return (
     <div className="space-y-6">
       {/* 1. Hero Profile Card */}
-      <Card className="p-6 sm:p-8 overflow-hidden relative border-slate-200/80 dark:border-slate-800/80 bg-gradient-to-br from-white via-slate-50/50 to-slate-100/40 dark:from-slate-900/90 dark:via-slate-900/70 dark:to-slate-950/90 shadow-xl rounded-3xl">
-        {/* Subtle Decorative Ambient Glow */}
-        <div className="absolute -top-24 -right-24 w-80 h-80 bg-brand-500/10 rounded-full blur-3xl pointer-events-none" />
-        <div className="absolute -bottom-24 -left-24 w-80 h-80 bg-indigo-500/10 rounded-full blur-3xl pointer-events-none" />
+      <Card className="p-6 sm:p-8 rounded-3xl">
 
         <div className="relative flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           {/* Avatar and Primary Identity Info */}
@@ -201,40 +341,28 @@ export function UserProfileCard({
                   <ShieldCheckIcon className="w-3.5 h-3.5" />
                   <span>{roleBadgeLabel}</span>
                 </span>
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                  <span>Active &amp; Verified</span>
-                </span>
               </div>
 
-              {/* Subtitle / Meta Details */}
-              <div className="flex flex-wrap items-center gap-y-1.5 gap-x-4 text-xs text-slate-500 dark:text-slate-400">
-                <div className="flex items-center gap-1.5">
-                  <MailIcon className="w-3.5 h-3.5 text-slate-400" />
-                  <span className="font-mono text-slate-700 dark:text-slate-300">{userEmail}</span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <BuildingIcon className="w-3.5 h-3.5 text-slate-400" />
-                  <span className="font-medium text-slate-700 dark:text-slate-300">{orgName}</span>
-                </div>
-                {userId && (
-                  <button
-                    type="button"
-                    onClick={handleCopyId}
-                    className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md font-mono text-xs bg-slate-100 hover:bg-slate-200 dark:bg-slate-800/80 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer border border-slate-200/60 dark:border-slate-700/60"
-                    title="Click to copy User ID"
-                  >
-                    <CopyIcon className="w-3 h-3 text-slate-400" />
-                    <span>ID: {userId.substring(0, 8)}...</span>
-                    {copiedId && <span className="text-emerald-500 font-bold ml-0.5">Copied!</span>}
-                  </button>
+              {/* Subtitle: Email & Position */}
+              <div className="flex flex-wrap items-center gap-y-1 gap-x-3 text-xs text-slate-500 dark:text-slate-400">
+                {userEmail && (
+                  <div className="flex items-center gap-1.5">
+                    <MailIcon className="w-3.5 h-3.5 text-slate-400" />
+                    <span className="font-mono text-slate-700 dark:text-slate-300">{userEmail}</span>
+                  </div>
+                )}
+                {userPosition && (
+                  <>
+                    <span className="text-slate-300 dark:text-slate-700">•</span>
+                    <span className="font-medium text-slate-700 dark:text-slate-300">{userPosition}</span>
+                  </>
                 )}
               </div>
             </div>
           </div>
 
           {/* Top Actions */}
-          <div className="flex items-center gap-2.5 shrink-0 pt-2 lg:pt-0">
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0 pt-2 lg:pt-0">
             <Button
               type="button"
               onClick={handleOpenEdit}
@@ -242,6 +370,16 @@ export function UserProfileCard({
             >
               <UserIcon className="w-3.5 h-3.5" />
               <span>Edit Profile</span>
+            </Button>
+
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleOpenPasswordModal}
+              className="text-xs h-9 px-3.5 rounded-xl border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800/80 font-semibold flex items-center gap-2 cursor-pointer"
+            >
+              <LockIcon className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+              <span>Change Password</span>
             </Button>
 
             {userEmail && (
@@ -260,11 +398,8 @@ export function UserProfileCard({
         </div>
       </Card>
 
-      {/* 2. Structured Bento Grid: Credentials & Integrations */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Left Column (7 cols): Account & Security Specifications */}
-        <div className="lg:col-span-7">
-          <Card className="p-6 sm:p-7 rounded-3xl border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-slate-900/60 shadow-xs h-full flex flex-col justify-between">
+      {/* 2. Account & Profile Details */}
+      <Card className="p-6 sm:p-7 rounded-3xl flex flex-col justify-between">
             <div>
               <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
                 <div className="flex items-center gap-2.5">
@@ -273,43 +408,85 @@ export function UserProfileCard({
                   </div>
                   <div>
                     <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                      Credentials &amp; Access Scope
+                      Account &amp; Profile Details
                     </h4>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Primary administrative authorization parameters
+                      Organization, staff metadata, and access permissions
                     </p>
                   </div>
                 </div>
-                <span className="text-xs font-mono text-slate-400 dark:text-slate-500 uppercase tracking-wider">
-                  Verified Identity
-                </span>
               </div>
 
               {/* Specification Rows */}
               <div className="divide-y divide-slate-100 dark:divide-slate-800/70 text-xs mt-2">
-                <div className="py-3 flex items-center justify-between gap-4">
-                  <span className="text-slate-500 dark:text-slate-400 font-medium">Full Name</span>
-                  <span className="font-semibold text-slate-800 dark:text-slate-200 text-right">{userDisplayName}</span>
-                </div>
+                {userId && (
+                  <div className="py-3 flex items-center justify-between gap-4">
+                    <span className="text-slate-500 dark:text-slate-400 font-medium">User ID</span>
+                    <button
+                      type="button"
+                      onClick={handleCopyId}
+                      className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md font-mono text-xs bg-slate-100 hover:bg-slate-200 dark:bg-slate-800/80 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 transition-colors cursor-pointer border border-slate-200/60 dark:border-slate-700/60"
+                      title="Click to copy full User ID"
+                    >
+                      <span>{userId}</span>
+                      <CopyIcon className="w-3 h-3 text-slate-400 shrink-0" />
+                      {copiedId && <span className="text-emerald-500 font-bold ml-0.5">Copied!</span>}
+                    </button>
+                  </div>
+                )}
 
                 <div className="py-3 flex items-center justify-between gap-4">
-                  <span className="text-slate-500 dark:text-slate-400 font-medium">Primary Email</span>
+                  <span className="text-slate-500 dark:text-slate-400 font-medium">Organization</span>
                   <div className="flex items-center gap-2 text-right">
-                    <span className="font-mono text-slate-800 dark:text-slate-200">{userEmail}</span>
-                    <span className="text-xs font-bold px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-500 border border-emerald-500/20">
-                      Verified
-                    </span>
+                    <span className="font-semibold text-slate-800 dark:text-slate-200">{orgName}</span>
+                    {orgCode && (
+                      <span className="px-1.5 py-0.5 rounded font-mono text-[11px] bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/70 dark:border-slate-700/70">
+                        {orgCode}
+                      </span>
+                    )}
                   </div>
                 </div>
 
                 <div className="py-3 flex items-center justify-between gap-4">
-                  <span className="text-slate-500 dark:text-slate-400 font-medium">Organization</span>
-                  <span className="font-semibold text-slate-800 dark:text-slate-200 text-right">{orgName}</span>
+                  <span className="text-slate-500 dark:text-slate-400 font-medium">Position / Title</span>
+                  <span className="font-semibold text-slate-800 dark:text-slate-200 text-right">
+                    {userPosition || '—'}
+                  </span>
                 </div>
 
                 <div className="py-3 flex items-center justify-between gap-4">
-                  <span className="text-slate-500 dark:text-slate-400 font-medium">Role Authority</span>
-                  <span className="font-semibold text-brand-600 dark:text-brand-400 text-right">{roleBadgeLabel}</span>
+                  <span className="text-slate-500 dark:text-slate-400 font-medium">Staff ID</span>
+                  <span className="font-mono text-slate-800 dark:text-slate-200 text-right">
+                    {userStaffId || '—'}
+                  </span>
+                </div>
+
+                <div className="py-3 flex items-center justify-between gap-4">
+                  <span className="text-slate-500 dark:text-slate-400 font-medium">Phone Number</span>
+                  <span className="font-mono text-slate-800 dark:text-slate-200 text-right">
+                    {userPhone || '—'}
+                  </span>
+                </div>
+
+                <div className="py-3 flex items-center justify-between gap-4">
+                  <span className="text-slate-500 dark:text-slate-400 font-medium">Account Type</span>
+                  <span className="font-semibold text-slate-800 dark:text-slate-200 text-right">
+                    {accountTypeLabel}
+                  </span>
+                </div>
+
+                <div className="py-3 flex items-center justify-between gap-4">
+                  <span className="text-slate-500 dark:text-slate-400 font-medium">Account Status</span>
+                  <span
+                    className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-semibold border ${
+                      isAccountActive
+                        ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
+                        : 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20'
+                    }`}
+                  >
+                    <span className={`w-1.5 h-1.5 rounded-full ${isAccountActive ? 'bg-emerald-500' : 'bg-rose-500'}`} />
+                    <span>{isAccountActive ? 'Active' : 'Inactive'}</span>
+                  </span>
                 </div>
 
                 <div className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -320,124 +497,66 @@ export function UserProfileCard({
                 </div>
 
                 <div className="py-3 flex items-center justify-between gap-4">
-                  <span className="text-slate-500 dark:text-slate-400 font-medium">Session Security</span>
-                  <div className="flex items-center gap-1.5 text-right">
-                    <LockIcon className="w-3.5 h-3.5 text-emerald-500" />
-                    <span className="font-medium text-slate-800 dark:text-slate-200">Active Authentication Session</span>
+                  <span className="text-slate-500 dark:text-slate-400 font-medium">Telegram Alerts</span>
+                  <div className="flex items-center gap-3">
+                    {isConnected ? (
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                        <span className="font-mono">
+                          {telegramStatus?.user?.telegramUsername ? `@${telegramStatus.user.telegramUsername}` : 'Connected'}
+                        </span>
+                      </span>
+                    ) : (
+                      <span className="text-slate-400 dark:text-slate-500">Not connected</span>
+                    )}
+                    <Link
+                      href="/settings/telegram"
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-brand-600 dark:text-brand-400 hover:underline"
+                    >
+                      <span>Configure</span>
+                      <ArrowRightIcon className="w-3.5 h-3.5" />
+                    </Link>
                   </div>
                 </div>
+
+                {memberSince && (
+                  <div className="py-3 flex items-center justify-between gap-4">
+                    <span className="text-slate-500 dark:text-slate-400 font-medium">Member Since</span>
+                    <span className="font-medium text-slate-800 dark:text-slate-200 text-right">{memberSince}</span>
+                  </div>
+                )}
               </div>
             </div>
 
-            <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs text-slate-400">
+            <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 text-xs text-slate-400">
               <span>Account updates synchronized in real time.</span>
-              <button
-                type="button"
-                onClick={handleOpenEdit}
-                className="text-brand-600 dark:text-brand-400 font-bold hover:underline cursor-pointer"
-              >
-                Modify Name
-              </button>
             </div>
           </Card>
-        </div>
-
-        {/* Right Column (5 cols): Connected Services & Tokens */}
-        <div className="lg:col-span-5 space-y-6 flex flex-col justify-between">
-          {/* Developer Tokens (PAT) Quick Card */}
-          <Card className="p-6 rounded-3xl border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-slate-900/60 shadow-xs flex-1 flex flex-col justify-between hover:border-brand-500/40 transition-colors group">
-            <div>
-              <div className="flex items-center justify-between pb-3">
-                <div className="w-10 h-10 rounded-xl bg-amber-500/10 text-amber-500 flex items-center justify-center border border-amber-500/20">
-                  <KeyIcon className="w-5 h-5" />
-                </div>
-                <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
-                  SDK &amp; CLI
-                </span>
-              </div>
-              <h4 className="text-base font-bold text-slate-900 dark:text-slate-100 mt-2">
-                Developer Tokens (PAT)
-              </h4>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                Generate your personal developer token (<code className="font-mono text-brand-600 dark:text-brand-400">fsa_pat_...</code>) to install private SDK packages and authenticate CLI tools.
-              </p>
-            </div>
-
-            <div className="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800">
-              <Link
-                href="/settings/tokens"
-                className="inline-flex items-center justify-between w-full text-xs font-bold text-brand-600 dark:text-brand-400 hover:text-brand-500 transition-colors group-hover:translate-x-0.5 duration-150"
-              >
-                <span>Manage Developer Tokens</span>
-                <ArrowRightIcon className="w-4 h-4" />
-              </Link>
-            </div>
-          </Card>
-
-          {/* Telegram Alert Channel Quick Card */}
-          <Card className="p-6 rounded-3xl border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-slate-900/60 shadow-xs flex-1 flex flex-col justify-between hover:border-sky-500/40 transition-colors group">
-            <div>
-              <div className="flex items-center justify-between pb-3">
-                <div className="w-10 h-10 rounded-xl bg-sky-500/10 text-sky-500 flex items-center justify-center border border-sky-500/20">
-                  <SendIcon className="w-5 h-5" />
-                </div>
-                {isConnected ? (
-                  <span className="inline-flex items-center gap-1.5 text-xs font-bold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-500 border border-emerald-500/20">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                    <span>Connected</span>
-                  </span>
-                ) : (
-                  <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-500 border border-amber-500/20">
-                    Not Connected
-                  </span>
-                )}
-              </div>
-              <h4 className="text-base font-bold text-slate-900 dark:text-slate-100 mt-2">
-                Telegram &amp; Alert Channels
-              </h4>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                {isConnected ? (
-                  <span>
-                    Direct notifications linked to{' '}
-                    <strong className="text-sky-400 font-mono">
-                      {telegramStatus?.user?.telegramUsername ? `@${telegramStatus.user.telegramUsername}` : 'Direct Chat'}
-                    </strong>
-                    . Instant alerts for SAST reviews and submissions.
-                  </span>
-                ) : (
-                  <span>
-                    Link your Telegram account to receive instant notifications when security scans pass or build packages are ready.
-                  </span>
-                )}
-              </p>
-            </div>
-
-            <div className="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800">
-              <Link
-                href="/settings/telegram"
-                className="inline-flex items-center justify-between w-full text-xs font-bold text-sky-600 dark:text-sky-400 hover:text-sky-500 transition-colors group-hover:translate-x-0.5 duration-150"
-              >
-                <span>Configure Alert Channels</span>
-                <ArrowRightIcon className="w-4 h-4" />
-              </Link>
-            </div>
-          </Card>
-        </div>
-      </div>
 
       {/* Edit Profile Modal */}
       {isEditModalOpen && typeof document !== 'undefined' && createPortal(
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800 p-6 space-y-5">
+        <div
+          className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs animate-in fade-in duration-150"
+          onClick={() => !saving && setIsEditModalOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="edit-profile-title"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-700/80 dark:ring-1 dark:ring-white/10 p-6 space-y-5"
+          >
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
               <div>
-                <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">Edit User Profile</h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400">Update your public display name</p>
+                <h3 id="edit-profile-title" className="text-lg font-bold text-slate-900 dark:text-slate-100">Edit User Profile</h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">Update your photo and public display name</p>
               </div>
               <button
                 type="button"
                 onClick={() => setIsEditModalOpen(false)}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                disabled={saving}
+                aria-label="Close modal"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
               >
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
@@ -451,15 +570,18 @@ export function UserProfileCard({
                 <AvatarUpload
                   currentAvatarUrl={user?.avatarUrl}
                   name={userDisplayName}
-                  onUpload={handleAvatarUpload}
-                  onDelete={handleAvatarDelete}
+                  stagedFile={stagedAvatarFile}
+                  previewUrl={stagedPreviewUrl}
+                  isPendingRemoval={isPendingAvatarRemoval}
+                  onFileSelect={handleStageAvatarSelect}
+                  onRemove={handleStageAvatarRemove}
                   disabled={saving}
                   size="md"
                 />
               </div>
 
               <div>
-                <Label htmlFor="edit-name">Full Name / Display Name</Label>
+                <Label htmlFor="edit-name" className="mb-1.5 block">Full Name / Display Name</Label>
                 <Input
                   id="edit-name"
                   type="text"
@@ -471,26 +593,38 @@ export function UserProfileCard({
               </div>
 
               <div>
-                <Label htmlFor="edit-email">Account Email</Label>
+                <Label htmlFor="edit-position" className="mb-1.5 block">Position / Title</Label>
                 <Input
-                  id="edit-email"
-                  type="email"
-                  value={userEmail}
-                  disabled
-                  className="bg-slate-100 dark:bg-slate-800/80 cursor-not-allowed opacity-75 font-mono text-xs"
+                  id="edit-position"
+                  type="text"
+                  value={formData.position}
+                  onChange={(e) => setFormData({ ...formData, position: e.target.value })}
+                  placeholder="e.g. Software Engineer"
                 />
-                <p className="text-xs text-slate-500 mt-1">Official domain email cannot be altered self-service.</p>
               </div>
 
-              <div>
-                <Label htmlFor="edit-role">Active Role</Label>
-                <Input
-                  id="edit-role"
-                  type="text"
-                  value={roleBadgeLabel}
-                  disabled
-                  className="bg-slate-100 dark:bg-slate-800/80 cursor-not-allowed opacity-75 text-xs font-semibold"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <Label htmlFor="edit-phone" className="mb-1.5 block">Phone Number</Label>
+                  <Input
+                    id="edit-phone"
+                    type="tel"
+                    value={formData.phoneNumber}
+                    onChange={(e) => setFormData({ ...formData, phoneNumber: e.target.value })}
+                    placeholder="e.g. +855 12 345 678"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="edit-staff-id" className="mb-1.5 block">Staff ID</Label>
+                  <Input
+                    id="edit-staff-id"
+                    type="text"
+                    value={formData.staffId}
+                    onChange={(e) => setFormData({ ...formData, staffId: e.target.value })}
+                    placeholder="e.g. FSA-0042"
+                    className="font-mono"
+                  />
+                </div>
               </div>
 
               <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-slate-100 dark:border-slate-800">
@@ -516,17 +650,173 @@ export function UserProfileCard({
         document.body
       )}
 
+      {/* Change Password Modal */}
+      {isPasswordModalOpen && typeof document !== 'undefined' && createPortal(
+        <div
+          className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs animate-in fade-in duration-150"
+          onClick={() => !savingPassword && setIsPasswordModalOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="change-password-title"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-700/80 dark:ring-1 dark:ring-white/10 p-6 space-y-5"
+          >
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
+              <div className="flex items-center gap-3">
+                <div className="p-2.5 rounded-xl bg-brand-50 dark:bg-brand-950/50 text-brand-600 dark:text-brand-400 border border-brand-200 dark:border-brand-800">
+                  <LockIcon className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 id="change-password-title" className="text-lg font-bold text-slate-900 dark:text-slate-100">Change Password</h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">Use at least 8 characters</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsPasswordModalOpen(false)}
+                disabled={savingPassword}
+                aria-label="Close modal"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+              >
+                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+
+            <form onSubmit={handleChangePasswordSubmit} className="space-y-4">
+              {passwordError && (
+                <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300">
+                  {passwordError}
+                </div>
+              )}
+
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <Label htmlFor="current-password">Current Password</Label>
+                  <Link
+                    href="/forgot-password"
+                    onClick={() => setIsPasswordModalOpen(false)}
+                    className="text-xs font-semibold text-brand-600 dark:text-brand-400 hover:underline"
+                  >
+                    Forgot password?
+                  </Link>
+                </div>
+                <div className="relative">
+                  <Input
+                    id="current-password"
+                    type={showPasswords.current ? 'text' : 'password'}
+                    autoComplete="current-password"
+                    value={passwordForm.currentPassword}
+                    onChange={(e) => setPasswordForm({ ...passwordForm, currentPassword: e.target.value })}
+                    placeholder="Enter current password"
+                    className="pr-10"
+                    required
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPasswords((s) => ({ ...s, current: !s.current }))}
+                    aria-label={showPasswords.current ? 'Hide current password' : 'Show current password'}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                  >
+                    {showPasswords.current ? <EyeOffIcon className="w-4 h-4" /> : <EyeIcon className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <Label htmlFor="new-password" className="mb-1.5 block">New Password</Label>
+                <div className="relative">
+                  <Input
+                    id="new-password"
+                    type={showPasswords.next ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    value={passwordForm.newPassword}
+                    onChange={(e) => setPasswordForm({ ...passwordForm, newPassword: e.target.value })}
+                    placeholder="At least 8 characters"
+                    className="pr-10"
+                    required
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPasswords((s) => ({ ...s, next: !s.next }))}
+                    aria-label={showPasswords.next ? 'Hide new password' : 'Show new password'}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                  >
+                    {showPasswords.next ? <EyeOffIcon className="w-4 h-4" /> : <EyeIcon className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <Label htmlFor="confirm-password" className="mb-1.5 block">Confirm New Password</Label>
+                <div className="relative">
+                  <Input
+                    id="confirm-password"
+                    type={showPasswords.confirm ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    value={passwordForm.confirmPassword}
+                    onChange={(e) => setPasswordForm({ ...passwordForm, confirmPassword: e.target.value })}
+                    placeholder="Re-enter new password"
+                    className="pr-10"
+                    required
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPasswords((s) => ({ ...s, confirm: !s.confirm }))}
+                    aria-label={showPasswords.confirm ? 'Hide confirm password' : 'Show confirm password'}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                  >
+                    {showPasswords.confirm ? <EyeOffIcon className="w-4 h-4" /> : <EyeIcon className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-slate-100 dark:border-slate-800">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setIsPasswordModalOpen(false)}
+                  disabled={savingPassword}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  disabled={savingPassword}
+                  className="bg-brand-600 hover:bg-brand-700 text-white font-semibold"
+                >
+                  {savingPassword ? 'Updating...' : 'Update Password'}
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>,
+        document.body
+      )}
+
       {/* Send Test Email Modal */}
       {isEmailModalOpen && typeof document !== 'undefined' && createPortal(
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800 p-6 space-y-5">
+        <div
+          className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs animate-in fade-in duration-150"
+          onClick={() => !sendingTestEmail && setIsEmailModalOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="test-email-title"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-700/80 dark:ring-1 dark:ring-white/10 p-6 space-y-5"
+          >
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
               <div className="flex items-center gap-3">
                 <div className="p-2.5 rounded-xl bg-brand-50 dark:bg-brand-950/50 text-brand-600 dark:text-brand-400 border border-brand-200 dark:border-brand-800">
                   <MailIcon className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">Send Test Email</h3>
+                  <h3 id="test-email-title" className="text-lg font-bold text-slate-900 dark:text-slate-100">Send Test Email</h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400">Dispatch a live HTML test notification</p>
                 </div>
               </div>
