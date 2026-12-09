@@ -3,9 +3,7 @@
 import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { Section, IntegrationMethodTab } from "@/types";
-import { GuidelinesHeader } from "@/components/guidelines/GuidelinesHeader";
 import { GuidelinesSidebar } from "@/components/guidelines/GuidelinesSidebar";
-import { GuidelinesTableOfContents } from "@/components/guidelines/GuidelinesTableOfContents";
 import {
   Section01Overview,
   Section02GeneralRequirements,
@@ -17,68 +15,8 @@ import {
   Section08ValidationLifecycle,
   Section09Troubleshooting,
 } from "@/components/guidelines/sections";
-import { copyText } from '@/lib/clipboard';
-import { Copy, Check, ArrowRight } from 'lucide-react';
+import { ArrowRight, ArrowUp } from 'lucide-react';
 import { PageHeader } from '@/components/ui/PageHeader';
-
-interface QuickstartStack {
-  id: IntegrationMethodTab;
-  title: string;
-  runtime: string;
-  desc: string;
-  command: string;
-  copyKey: string;
-  cta: string;
-  accentText: string;
-  badgeClass: string;
-}
-
-const QUICKSTART_STACKS: QuickstartStack[] = [
-  {
-    id: 'webview',
-    title: 'Web MiniApp',
-    runtime: 'React / Vue',
-    desc: 'Modern web apps running in secure SuperApp WebViews.',
-    command: 'pnpm add @fsasuperapp/miniapp-web-sdk',
-    copyKey: 'web',
-    cta: 'View Web Contract',
-    accentText: 'text-brand-600 dark:text-brand-400',
-    badgeClass: 'bg-brand-50 dark:bg-brand-950/60 text-brand-700 dark:text-brand-300 border-brand-200/70 dark:border-brand-800/60',
-  },
-  {
-    id: 'flutter',
-    title: 'Flutter MiniApp',
-    runtime: 'Dart / Pub',
-    desc: 'Modular Flutter packages embedded in the SuperApp host shell.',
-    command: 'flutter pub add fsa_superapp_miniapp_flutter_sdk',
-    copyKey: 'flutter',
-    cta: 'View Flutter Contract',
-    accentText: 'text-indigo-600 dark:text-indigo-400',
-    badgeClass: 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border-indigo-200/70 dark:border-indigo-800/60',
-  },
-  {
-    id: 'native',
-    title: 'Native SDK',
-    runtime: 'Android / iOS',
-    desc: 'Compiled AAR & XCFramework libraries with native performance.',
-    command: "implementation 'com.fsasuperapp:miniapp-native-sdk:1.0.0'",
-    copyKey: 'native',
-    cta: 'View Native Contract',
-    accentText: 'text-emerald-600 dark:text-emerald-400',
-    badgeClass: 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200/70 dark:border-emerald-800/60',
-  },
-  {
-    id: 'deeplink',
-    title: 'Deep Link',
-    runtime: 'URI Protocol',
-    desc: 'Seamless app-to-app handoff with cryptographic callbacks.',
-    command: 'pnpm add @fsasuperapp/miniapp-deeplink-sdk',
-    copyKey: 'deeplink',
-    cta: 'View Deep Link Contract',
-    accentText: 'text-amber-600 dark:text-amber-400',
-    badgeClass: 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200/70 dark:border-amber-800/60',
-  },
-];
 
 const CATEGORY_FRIENDLY_NAMES: Record<string, string> = {
   GENERAL: "Fundamentals",
@@ -95,7 +33,22 @@ export default function GuidelinesPage() {
   const [activeSection, setActiveSection] = useState<string>("overview");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [activeMethodTab, setActiveMethodTab] = useState<IntegrationMethodTab>("webview");
-  const [copiedStack, setCopiedStack] = useState<string | null>(null);
+  const [showBackToTop, setShowBackToTop] = useState(false);
+
+  useEffect(() => {
+    const mainEl = document.querySelector("main");
+    const onScroll = () => {
+      const y = mainEl ? mainEl.scrollTop : window.scrollY;
+      setShowBackToTop(y > 320);
+    };
+    onScroll();
+    mainEl?.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      mainEl?.removeEventListener("scroll", onScroll);
+      window.removeEventListener("scroll", onScroll);
+    };
+  }, []);
 
   // Hash & Query Parameter Deep Linking
   useEffect(() => {
@@ -170,7 +123,7 @@ export default function GuidelinesPage() {
         summary:
           "Runtime mental model, 3-step integration roadmap, and architectural boundaries.",
         badge: "Core Governance",
-        content: <Section01Overview />,
+        content: <Section01Overview activeMethodTab={activeMethodTab} />,
       },
       {
         id: "general-requirements",
@@ -180,7 +133,7 @@ export default function GuidelinesPage() {
         category: "GENERAL",
         summary:
           "Global conventions, naming syntax, SemVer rules, and environment segregation.",
-        content: <Section02GeneralRequirements />,
+        content: <Section02GeneralRequirements activeMethodTab={activeMethodTab} />,
       },
       {
         id: "methods",
@@ -254,11 +207,11 @@ export default function GuidelinesPage() {
       {
         id: "validation-lifecycle",
         number: "08",
-        title: "State Progression & Validation Lifecycle",
+        title: "App Status & Version Lifecycle",
         shortTitle: "Validation Lifecycle",
         category: "LIFECYCLE",
         summary:
-          "State machine flow from DRAFT submission to CI build, dual manual testing, and final ACTIVATION.",
+          "App Status (Draft, Live, Suspended, Archived) and simplified Version Status flow from DRAFT through PENDING_REVIEW, TESTING, READY_TO_PUBLISH, and ACTIVE.",
         content: <Section08ValidationLifecycle />,
       },
       {
@@ -283,42 +236,24 @@ export default function GuidelinesPage() {
     );
   }, [sections, searchQuery]);
 
-  const copyCommand = (text: string, stack: string) => {
-    copyText(text);
-    setCopiedStack(stack);
-    setTimeout(() => setCopiedStack(null), 2000);
-  };
-
-  const jumpToMethod = (tab: IntegrationMethodTab) => {
-    setActiveMethodTab(tab);
-    setActiveSection("methods");
-    const el = document.getElementById("methods");
-    if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+  const scrollToTop = () => {
+    const mainEl = document.querySelector("main");
+    if (mainEl && mainEl.scrollTop > 0) {
+      mainEl.scrollTo({ top: 0, behavior: "smooth" });
+    } else {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
   };
 
   return (
-    <div className="fixed inset-0 z-[100] flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 font-sans h-screen overflow-hidden antialiased">
-      {/* Top Navbar */}
-      <GuidelinesHeader />
-
-      {/* 3-Column Layout */}
-      <div className="flex flex-1 overflow-hidden relative">
-        {/* Left Navigation Sidebar */}
-        <GuidelinesSidebar
-          sections={sections}
-          activeSection={activeSection}
-          setActiveSection={setActiveSection}
-          searchQuery={searchQuery}
-          setSearchQuery={setSearchQuery}
-          activeMethodTab={activeMethodTab}
-          setActiveMethodTab={setActiveMethodTab}
-        />
-
+    <div className="w-full max-w-7xl mx-auto min-w-0 pb-16">
+      {/* Main Content + Right Guideline Sidebar (Left Nav Menu stays visible from Backoffice shell) */}
+      <div className="flex items-start gap-6 xl:gap-8">
         {/* Center Content Area */}
-        <main className="flex-1 overflow-y-auto no-scrollbar [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none] bg-white dark:bg-slate-950 relative scroll-smooth px-6 sm:px-10 lg:px-12 py-10">
-          <div className="max-w-4xl mx-auto pb-24">
-            {/* Quickstart Header & Stack Cards */}
-            <div className="mb-10 space-y-6">
+        <div className="flex-1 min-w-0">
+          <div className="w-full min-w-0">
+            {/* Clean Page Header */}
+            <div className="mb-8">
               <PageHeader
                 title="FSA SuperApp Developer Guidelines"
                 description="Build, test in sandbox, and integrate your MiniApp. Choose your tech stack below for installation commands, live code contracts, and UX/UI rules."
@@ -332,76 +267,10 @@ export default function GuidelinesPage() {
                   </Link>
                 }
               />
-
-              {/* 4 Clean Interactive Framework Quickstart Cards */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {QUICKSTART_STACKS.map((stack) => {
-                  const isActive = activeMethodTab === stack.id;
-                  const isCopied = copiedStack === stack.copyKey;
-                  return (
-                    <div
-                      key={stack.id}
-                      onClick={() => setActiveMethodTab(stack.id)}
-                      className={`p-5 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between gap-4 ${
-                        isActive
-                          ? 'bg-white dark:bg-slate-900 border-brand-500 ring-1 ring-brand-500/20 shadow-sm'
-                          : 'bg-white/80 dark:bg-slate-900/70 border-slate-200/80 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
-                      }`}
-                    >
-                      <div className="space-y-2.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className={`text-sm font-bold ${stack.accentText}`}>
-                            {stack.title}
-                          </span>
-                          <span className={`text-xs px-2 py-0.5 rounded-md font-semibold border shrink-0 ${stack.badgeClass}`}>
-                            {stack.runtime}
-                          </span>
-                        </div>
-                        <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                          {stack.desc}
-                        </p>
-                      </div>
-
-                      <div className="space-y-3">
-                        <div
-                          onClick={(e) => e.stopPropagation()}
-                          className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-950 text-slate-800 dark:text-slate-200 font-mono text-xs flex items-center justify-between gap-2 border border-slate-200/80 dark:border-slate-800"
-                        >
-                          <span className="truncate">{stack.command}</span>
-                          <button
-                            type="button"
-                            onClick={() => copyCommand(stack.command, stack.copyKey)}
-                            className="p-1 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors shrink-0 cursor-pointer"
-                            title="Copy command"
-                          >
-                            {isCopied ? (
-                              <Check className="w-3.5 h-3.5 text-emerald-500" />
-                            ) : (
-                              <Copy className="w-3.5 h-3.5" />
-                            )}
-                          </button>
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            jumpToMethod(stack.id);
-                          }}
-                          className={`text-xs font-semibold ${stack.accentText} hover:underline inline-flex items-center gap-1.5 cursor-pointer`}
-                        >
-                          <span>{stack.cta}</span>
-                          <ArrowRight className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
             </div>
 
             {/* Sticky Global Tech Stack Focus Bar */}
-            <div className="sticky top-0 z-30 mb-10 px-4 py-3 rounded-2xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200/80 dark:border-slate-800 shadow-xs flex items-center justify-between gap-4 flex-wrap">
+            <div className="sticky top-24 z-[5] mb-10 px-4 py-3 rounded-2xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200 dark:border-slate-700/80 shadow-sm dark:shadow-lg dark:shadow-black/25 flex items-center justify-between gap-4 flex-wrap">
               <div className="flex items-center gap-2.5">
                 <span className="w-2 h-2 rounded-full bg-emerald-500" />
                 <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
@@ -441,51 +310,82 @@ export default function GuidelinesPage() {
             </div>
 
             {/* Sections Content */}
-            {filteredSections.map((sec, index) => (
-              <section key={sec.id} id={sec.id} className="scroll-mt-24 mb-24">
-                <div className="flex items-center gap-2 mb-2">
-                  <span className="text-sm font-mono font-bold text-brand-600 dark:text-brand-400">
-                    Section {sec.number}
-                  </span>
-                  <span className="text-slate-300 dark:text-slate-700">•</span>
-                  <span className="text-sm font-medium text-slate-500 uppercase tracking-wider">
-                    {CATEGORY_FRIENDLY_NAMES[sec.category] || sec.category}
-                  </span>
-                  {sec.badge && (
-                    <span className="ml-auto text-xs font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700">
-                      {sec.badge}
-                    </span>
-                  )}
-                </div>
-
-                <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight mb-3">
-                  {sec.title}
-                </h2>
-                <p className="text-base text-slate-500 dark:text-slate-400 mb-8 leading-relaxed">
-                  {sec.summary}
+            {filteredSections.length === 0 ? (
+              <div className="p-8 rounded-2xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-900/95 text-center space-y-2">
+                <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+                  No guidelines matched &ldquo;{searchQuery}&rdquo;
                 </p>
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  className="text-xs font-semibold text-brand-600 dark:text-brand-400 hover:underline cursor-pointer"
+                >
+                  Clear search filter
+                </button>
+              </div>
+            ) : (
+              filteredSections.map((sec, index) => (
+                <section key={sec.id} id={sec.id} className="scroll-mt-40 mb-20">
+                  <div className="flex items-center gap-2 mb-2">
+                    <span className="text-sm font-mono font-bold text-brand-600 dark:text-brand-400">
+                      Section {sec.number}
+                    </span>
+                    <span className="text-slate-300 dark:text-slate-700">•</span>
+                    <span className="text-sm font-medium text-slate-500 uppercase tracking-wider">
+                      {CATEGORY_FRIENDLY_NAMES[sec.category] || sec.category}
+                    </span>
+                    {sec.badge && (
+                      <span className="ml-auto text-xs font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700">
+                        {sec.badge}
+                      </span>
+                    )}
+                  </div>
 
-                {/* Section Content */}
-                <div className="pt-2">{sec.content}</div>
+                  <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight mb-3">
+                    {sec.title}
+                  </h2>
+                  <p className="text-base text-slate-500 dark:text-slate-400 mb-8 leading-relaxed">
+                    {sec.summary}
+                  </p>
 
-                {/* Subtle Divider */}
-                {index !== filteredSections.length - 1 && (
-                  <div className="mt-24 h-px bg-slate-200/80 dark:bg-slate-800 w-full" />
-                )}
-              </section>
-            ))}
+                  {/* Section Content */}
+                  <div className="pt-2">{sec.content}</div>
+
+                  {/* Subtle Divider */}
+                  {index !== filteredSections.length - 1 && (
+                    <div className="mt-20 h-px bg-slate-200/80 dark:bg-slate-800 w-full" />
+                  )}
+                </section>
+              ))
+            )}
           </div>
-        </main>
+        </div>
 
-        {/* Right Sticky Table of Contents */}
-        <GuidelinesTableOfContents
-          sections={filteredSections}
+        {/* Right Sticky Guideline Navigation Bar */}
+        <GuidelinesSidebar
+          sections={sections}
           activeSection={activeSection}
           setActiveSection={setActiveSection}
+          searchQuery={searchQuery}
+          setSearchQuery={setSearchQuery}
           activeMethodTab={activeMethodTab}
           setActiveMethodTab={setActiveMethodTab}
         />
       </div>
+
+      {/* Floating Back-to-Top Button */}
+      {showBackToTop && (
+        <button
+          type="button"
+          onClick={scrollToTop}
+          aria-label="Back to top"
+          title="Back to top"
+          className="fixed bottom-6 right-6 z-40 inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-full bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold shadow-lg shadow-brand-600/25 transition-all cursor-pointer animate-in fade-in zoom-in-95 duration-150"
+        >
+          <ArrowUp className="w-4 h-4" />
+          <span>Top</span>
+        </button>
+      )}
     </div>
   );
 }

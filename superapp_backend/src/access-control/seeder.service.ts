@@ -50,7 +50,6 @@ export class SeederService implements OnApplicationBootstrap {
     try {
       await this.dataSource.query(`
         ALTER TABLE "organizations" ALTER COLUMN "parentAuthority" DROP NOT NULL;
-        ALTER TABLE "organizations" ALTER COLUMN "domain" DROP NOT NULL;
       `);
     } catch (err: any) {
       this.logger.debug(

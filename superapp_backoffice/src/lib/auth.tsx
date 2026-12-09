@@ -407,13 +407,3 @@ export function useAuth() {
   }
   return context;
 }
-
-export function useHeaderAvatar() {
-  const { avatarUrl, setAvatarPreview, clearAvatarPreview, updateUserAvatar } = useAuth();
-  return {
-    avatarUrl,
-    setAvatarPreview,
-    clearAvatarPreview,
-    updateUserAvatar,
-  };
-}
