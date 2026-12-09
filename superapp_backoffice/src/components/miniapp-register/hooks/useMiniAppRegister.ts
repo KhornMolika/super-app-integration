@@ -1017,8 +1017,8 @@ export function useMiniAppRegister() {
     setIsSubmitting(true);
     const valid = await validateStep(step);
     // Name is set on step 1; for Deep link / Flutter / Native SDK the App ID is
-    // re-derived from the package name on step 3, so re-check both there.
-    const unique = valid && (step === 1 || step === 3) ? await ensureUnique() : true;
+    // re-derived from the package name on Integration (step 2), so re-check both there.
+    const unique = valid && (step === 1 || step === 2) ? await ensureUnique() : true;
     setIsSubmitting(false);
     if (valid && unique) {
       setStep((prev) => prev + 1);
@@ -1198,7 +1198,7 @@ export function useMiniAppRegister() {
     if (!(await ensureUnique())) {
       setIsSubmitting(false);
       setErrorSteps((prev) => ({ ...prev, 1: true }));
-      toast.error('Step 1 (Basics): Please use a unique MiniApp name and App ID.', 'Validation Error');
+      toast.error('Step 1 (Basic Information): Please use a unique MiniApp name and App ID.', 'Validation Error');
       setStep(1);
       return;
     }

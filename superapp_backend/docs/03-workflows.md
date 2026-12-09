@@ -6,37 +6,31 @@ This document describes the state machines and business rules behind the platfor
 
 ## 1. MiniApp Onboarding & Version Governance
 
-Every MiniApp separates **catalog presence** (`mini_apps.status` / `AppStatus`) from **version progress** (`mini_app_versions.status` / `VersionStage` + released states). This lets a MiniApp go `LIVE` once while future updates move independently through review and testing.
+Every MiniApp separates **catalog presence** (`mini_apps.status` / `AppStatus`) from **version progress** (`mini_app_versions.status` / `VersionStatus`). This lets a MiniApp go `LIVE` once while future updates move independently through review and testing.
 
 ```mermaid
 stateDiagram-v2
     [*] --> DRAFT
-    DRAFT --> SUBMITTED: submit (CI Gate 1)
-    SUBMITTED --> IN_REVIEW: scan PASSED
-    SUBMITTED --> CHANGES_REQUESTED: scan FAILED
-    IN_REVIEW --> APPROVED: Super Admin approves
-    IN_REVIEW --> CHANGES_REQUESTED: request changes
-    IN_REVIEW --> REJECTED: reject
-    CHANGES_REQUESTED --> DRAFT: developer updates
-    APPROVED --> TESTING: start testing (Stage 1)
-    TESTING --> TEST_PASSED: QA passed
+    DRAFT --> PENDING_REVIEW: submit (CI Gate 1)
+    PENDING_REVIEW --> CHANGES_REQUESTED: scan FAILED or request changes
+    CHANGES_REQUESTED --> PENDING_REVIEW: developer edits & resubmits
+    PENDING_REVIEW --> TESTING: Approve (compiled)
+    PENDING_REVIEW --> READY_TO_PUBLISH: Approve (non-compiled)
+    TESTING --> READY_TO_PUBLISH: QA pass testing
     TESTING --> CHANGES_REQUESTED: defects found
-    TEST_PASSED --> ACTIVE: activate / publish
+    READY_TO_PUBLISH --> ACTIVE: activate / publish
     ACTIVE --> [*]
 ```
 
-### 1.1 Version stages & released states
+### 1.1 Version statuses (`VersionStatus`)
 
 | Status | Scope | Meaning |
 |---|---|---|
-| `DRAFT` | `VersionStage` | Being authored or updated by the developer; editable; not yet in review |
-| `SUBMITTED` | `VersionStage` | Submitted for CI Gate 1 automated security validation |
-| `IN_REVIEW` | `VersionStage` | Passed automated scans; awaiting Super Admin governance, capability, and legal sign-off |
-| `CHANGES_REQUESTED` | `VersionStage` | Returned by automated scan or reviewer with `structuredFeedback`; developer edits and resubmits |
-| `REJECTED` | `VersionStage` | Rejected during governance review with reason |
-| `APPROVED` | `VersionStage` | Governance sign-off granted; capabilities marked `APPROVED`; package/codegen prepared |
-| `TESTING` | `VersionStage` | Included in Stage 1 SuperApp test build (`buildType=debug`) for sandbox & device QA |
-| `TEST_PASSED` | `VersionStage` | Passed QA verification; eligible for production activation |
+| `DRAFT` | Working | Being authored or updated by the developer; editable; not yet in review |
+| `PENDING_REVIEW` | Working | Submitted for review; automated security scan (`QUEUED`/`RUNNING`/`PASSED`/`FAILED`) and Super Admin governance run here |
+| `CHANGES_REQUESTED` | Working | Returned by automated scan or reviewer with `structuredFeedback`; developer edits and resubmits |
+| `TESTING` | Working | Approved for compiled apps (`FLUTTER_PACKAGE`, `NATIVE_SDK`) and included in Stage 1 SuperApp test build (`buildType=debug`) |
+| `READY_TO_PUBLISH` | Working | Approved & verified (directly for non-compiled apps, or after QA pass testing for compiled apps); eligible for production activation |
 | `ACTIVE` | Released | Live version served to end users (`mini_apps.liveVersionId` points here; `AppStatus = LIVE`) |
 | `PREVIOUS` | Released | Prior live version displaced by a newer `ACTIVE` release; kept for instant rollback |
 | `DEPRECATED` | Released | End-of-life historical release retained for audit traceability |
@@ -46,11 +40,11 @@ stateDiagram-v2
 | Action | Roles / Access | Effect |
 |---|---|---|
 | **Create / Edit** | Owner, `DEVELOPER` / `MAINTAINER` collaborator, Org Admin, Super Admin | Updates metadata, `integrationConfig`, `homeWidget`, and `MiniAppVersionCapability` rows (`REQUESTED`). |
-| **Submit** | Owner, `MAINTAINER`, Org Admin, Super Admin (`MiniAppAccess.MAINTAIN`) | Locks working stage into `SUBMITTED`, records `submittedAt`, and starts a `MiniAppScan`. |
-| **Approve** | Super Admin (`MiniAppAccess.ADMIN`, `miniapp:approve`) | Moves `IN_REVIEW` → `APPROVED`, marks version capabilities `APPROVED`, publishes `FLUTTER_PACKAGE` to Nexus `pub-hosted` (if applicable), or runs `NATIVE_SDK` codegen. |
-| **Request Changes / Reject** | Super Admin (`miniapp:reject`) | Stores `structuredFeedback` (category, remediation checklist, notes, `targetFiles`), audits decision, and notifies the developer. |
-| **Start / Pass Testing** | Super Admin (`miniapp:approve`) | Advances `APPROVED` → `TESTING` → `TEST_PASSED` after Stage 1 test build QA. |
-| **Activate** | Super Admin (`miniapp:approve`) | Promotes `TEST_PASSED` → `ACTIVE`, sets `AppStatus = LIVE`, updates `liveVersionId`, and demotes any prior `ACTIVE` row to `PREVIOUS`. |
+| **Submit** | Owner, `MAINTAINER`, Org Admin, Super Admin (`MiniAppAccess.MAINTAIN`) | Moves working version into `PENDING_REVIEW`, records `submittedAt`, and starts a `MiniAppScan`. |
+| **Approve** | Super Admin (`MiniAppAccess.ADMIN`, `miniapp:approve`) | Blocked if scan `FAILED` or running. Marks version capabilities `APPROVED` and transitions compiled apps to `TESTING` or non-compiled apps to `READY_TO_PUBLISH`. |
+| **Request Changes** | Super Admin (`miniapp:reject`) | Stores `structuredFeedback` (category, remediation checklist, notes, `targetFiles`), sets unreleased version to `CHANGES_REQUESTED` (or live pending version back to `DRAFT`), audits decision, and notifies the developer. |
+| **Pass Testing** | Super Admin (`miniapp:approve`) | Advances `TESTING` → `READY_TO_PUBLISH` after Stage 1 test build QA. |
+| **Activate / Publish** | Super Admin (`miniapp:approve`) | Promotes `READY_TO_PUBLISH` → `ACTIVE`, sets `AppStatus = LIVE`, updates `liveVersionId`, and demotes any prior `ACTIVE` row to `PREVIOUS`. |
 
 ---
 
@@ -66,8 +60,8 @@ flowchart TB
     C -->|Jenkins| E[miniapp-validation pipeline]
     D --> F[Normalize report & findings]
     E -->|POST /validation/stage + callback<br/>x-callback-token| F
-    F -->|PASSED| G[Stage -> IN_REVIEW<br/>Unlock Super Admin review]
-    F -->|FAILED| H[Create MiniAppIssues<br/>Stage -> CHANGES_REQUESTED]
+    F -->|PASSED| G[validationStatus -> PASSED<br/>Unlock Super Admin review in PENDING_REVIEW]
+    F -->|FAILED| H[Create MiniAppIssues<br/>Reset to DRAFT / CHANGES_REQUESTED]
     F -->|Malware detected| I[executeMalwarePurge<br/>Quarantine & alert admins]
 ```
 

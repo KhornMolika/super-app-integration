@@ -50,7 +50,7 @@ sequenceDiagram
    - Automated Jenkins validation (`miniapp-validation`) runs secret/SAST/SCA/capability checks.
    - If `CHANGES_REQUESTED`, open `/miniapps/[id]/remediation`, resolve all checklist items, and resubmit.
 4. **Preview & Testing:**
-   - Once `IN_REVIEW` / `APPROVED`, inspect the live embedded `/preview` (`superapp-sandbox`) or download the Stage 1 test APK (`/api/download-apk`) before production release.
+   - Once in `TESTING` / `READY_TO_PUBLISH`, inspect the live embedded `/preview` (`superapp-sandbox`) or download the Stage 1 test APK (`/api/download-apk`) before production release.
 
 ---
 
@@ -58,7 +58,7 @@ sequenceDiagram
 
 1. **Governance Review (`/miniapps/[id]/review`):**
    - Inspect automated security scan reports (`/miniapps/[id]/security`), domain verification proofs, and requested capabilities.
-   - **Approve** (`IN_REVIEW → APPROVED`), **Request Changes** (with structured feedback checklist), or **Reject** (with mandatory reason).
+   - **Approve** (`PENDING_REVIEW → TESTING` for compiled apps or `READY_TO_PUBLISH` for non-compiled apps), or **Request Changes** (with structured feedback checklist).
 2. **Capability Proposal Approval (`/capabilities`):**
    - Review new capability proposals; approving triggers `CapabilityCodeGeneratorService` to open a GitLab Merge Request (`capa/add-...`) on `super-app` and notify the SuperApp mobile team.
 3. **SuperApp Release Assembly (`/releases`):**

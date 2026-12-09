@@ -251,7 +251,7 @@ export default function BasicInfoForm({ formData, handleChange, allErrors = {}, 
               </span>
             ) : (
               <span className="text-slate-400 italic">
-                App ID: configured via integration method in Step 3
+                App ID: configured via integration method in Step 2
               </span>
             )}
             {formData.slug && (

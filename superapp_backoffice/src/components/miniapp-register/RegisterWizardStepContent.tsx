@@ -41,13 +41,6 @@ export function RegisterWizardStepContent({
     case 2:
       return (
         <Card>
-          <LegalPolicyForm formData={formData} handleChange={handleChange} allErrors={allErrors} />
-        </Card>
-      );
-
-    case 3:
-      return (
-        <Card>
           <IntegrationForm
             formData={formData}
             handleChange={handleChange}
@@ -63,7 +56,7 @@ export function RegisterWizardStepContent({
         </Card>
       );
 
-    case 4:
+    case 3:
       return (
         <Card>
           <CapabilitiesForm
@@ -79,19 +72,24 @@ export function RegisterWizardStepContent({
         </Card>
       );
 
-    case 5:
+    case 4:
       return (
         <Card>
           <SecurityForm formData={formData} setFormData={setFormData} allErrors={allErrors} />
         </Card>
       );
 
-    case 6:
+    case 5:
       return (
         <Card>
-          {/* The review's edit links name validation sections; open the step that shows each. */}
-          <ReviewSummaryStep formData={formData} onEditStep={(section) => setStep(stepOfSection(section))} />
+          <LegalPolicyForm formData={formData} handleChange={handleChange} allErrors={allErrors} />
         </Card>
+      );
+
+    case 6:
+      return (
+        /* The review's edit links name validation sections; open the step that shows each. */
+        <ReviewSummaryStep formData={formData} onEditStep={(section) => setStep(stepOfSection(section))} />
       );
 
     default:

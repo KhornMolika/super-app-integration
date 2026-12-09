@@ -261,7 +261,7 @@ Requirements are written in the form **ID | Requirement | Priority (`MH`=Must-Ha
 
 | ID | Requirement | Priority |
 | :--- | :--- | :---: |
-| FR-033 | **Finite State Machine:** Mini-apps shall transition deterministically across `MiniAppLifecycleStatus` (`DRAFT` ➔ `SUBMITTED` ➔ `IN_REVIEW` ➔ `APPROVED` ➔ `APPROVED_FOR_TESTING`, with `BUILDING` and branching `CHANGES_REQUESTED`, `REJECTED`, and `SUSPENDED` states) paired with availability stages (`TESTING`, `PRODUCTION`, `SUSPENDED`). | MH |
+| FR-033 | **Finite State Machine:** Mini-apps shall separate catalog presence (`AppStatus`: `DRAFT`, `LIVE`, `SUSPENDED`, `ARCHIVED`) from version lifecycle (`VersionStatus` working: `DRAFT` ➔ `PENDING_REVIEW` ⇄ `CHANGES_REQUESTED` ➔ `TESTING` *(compiled)* / `READY_TO_PUBLISH`; released: `ACTIVE` ➔ `PREVIOUS` ➔ `DEPRECATED`). | MH |
 | FR-034 | **Structured Change Request Modal:** Reviewers shall return applications with structured change requests selecting from 6 standardized tags: Security, Compliance, UI/UX, Performance, Metadata, or Capabilities. | MH |
 | FR-035 | **Remediation Quick-Fix Snippets:** The review modal shall provide pre-written regulatory guidance snippets that populate directly into developer feedback. | S |
 | FR-036 | **Gated Developer Resubmission:** In the partner portal, the "Resubmit for Review" action shall remain cryptographically and visually disabled until all checklist items are checked off. | MH |

@@ -53,7 +53,7 @@ const LIFECYCLE_OPTIONS = [
   { value: 'CHANGES_REQUESTED', label: 'Changes requested' },
   { value: 'TESTING', label: 'Testing' },
   { value: 'READY_TO_PUBLISH', label: 'Ready to publish' },
-  { value: 'ACTIVE', label: 'Released' },
+  { value: 'ACTIVE', label: 'Active' },
 ];
 
 /** mini_apps.status (the `availability` query). */

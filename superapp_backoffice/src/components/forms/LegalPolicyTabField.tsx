@@ -129,13 +129,11 @@ export default function LegalPolicyTabField({
       <div className="flex items-center justify-between gap-3">
         <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
           {title}
-          {isConfigured ? (
+          {isConfigured && (
             <span className="inline-flex items-center gap-1 text-xs font-medium text-brand-600 dark:text-brand-400">
               <CheckIcon className="w-3 h-3" />
               Added
             </span>
-          ) : (
-            <span className="text-xs font-normal text-slate-400">Optional</span>
           )}
         </h3>
         <div className="inline-flex p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 shrink-0" role="tablist">
@@ -159,6 +157,7 @@ export default function LegalPolicyTabField({
             optional={true}
             externalError={urlError}
             disabled={!isEditable}
+            hideLabel={true}
           />
           {!hasUrl && hasDoc && (
             <p className="text-xs text-slate-500 dark:text-slate-400">
