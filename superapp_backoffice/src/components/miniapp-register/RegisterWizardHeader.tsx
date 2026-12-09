@@ -19,6 +19,8 @@ export function RegisterWizardHeader({
   onSelectStep,
   onCancel,
   onSaveDraft,
+  onSubmitReview,
+  canSubmitReview = false,
 }: RegisterWizardHeaderProps) {
   const total = STEP_TITLES.length;
 
@@ -48,6 +50,16 @@ export function RegisterWizardHeader({
           >
             Save draft
           </button>
+          {step === total && canSubmitReview && onSubmitReview && (
+            <button
+              type="button"
+              onClick={onSubmitReview}
+              disabled={isSubmitting}
+              className="h-9 px-4 rounded-xl text-sm font-semibold bg-brand-600 hover:bg-brand-700 text-white shadow-sm disabled:opacity-50 transition-colors cursor-pointer"
+            >
+              {isSubmitting ? 'Submitting...' : 'Submit for review'}
+            </button>
+          )}
         </div>
       </div>
 

@@ -95,6 +95,8 @@ function RegisterMiniAppContent() {
           onSelectStep={setStep}
           onCancel={() => router.push('/miniapps')}
           onSaveDraft={handleSaveDraft}
+          onSubmitReview={() => handleSubmit()}
+          canSubmitReview={canSubmitReview}
         />
 
         <form

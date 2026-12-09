@@ -125,23 +125,23 @@ export default function ReviewSummaryStep({ formData, onEditStep }: ReviewSummar
 
   const methodMeta = getMethodBadge(formData.integrationMethod);
 
-  return (
-    <div className="space-y-8 p-6 lg:p-8">
-      {/* ─── Hero Overview Header Card ─── */}
-      <div className="relative overflow-hidden rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-gradient-to-br from-white via-slate-50/50 to-slate-100/30 dark:from-slate-900 dark:via-slate-900/90 dark:to-slate-950 p-6 shadow-sm">
-        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-5">
-          <div className="flex items-center gap-4">
-            {/* Logo Display */}
-            <AppLogoAvatar logo={formData.logo} name={formData.name || 'M'} size="xl" />
+  const cardClass =
+    'rounded-2xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-800/75 shadow-sm dark:shadow-lg dark:shadow-black/25 ring-1 ring-slate-900/[0.03] dark:ring-white/[0.06]';
 
-            {/* Title & Identifiers */}
+  return (
+    <div className="space-y-4">
+      {/* ─── Hero Overview Header Card (includes Registrant metadata strip) ─── */}
+      <div className={`${cardClass} p-5 space-y-4`}>
+        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+          <div className="flex items-center gap-4">
+            <AppLogoAvatar logo={formData.logo} name={formData.name || 'M'} size="xl" />
             <div>
               <div className="flex flex-wrap items-center gap-2 mb-1">
-                <h3 className="text-xl font-extrabold text-slate-900 dark:text-white tracking-tight">
+                <h3 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white tracking-tight">
                   {formData.name || 'Untitled MiniApp'}
                 </h3>
-                {(formData.organization) && (
-                  <span 
+                {formData.organization && (
+                  <span
                     className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-50 text-slate-700 dark:bg-slate-950/60 dark:text-slate-300 border border-slate-200/60 dark:border-slate-800"
                     title={getOrganizationFullName(formData.organization)}
                   >
@@ -150,47 +150,20 @@ export default function ReviewSummaryStep({ formData, onEditStep }: ReviewSummar
                   </span>
                 )}
                 <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold border ${methodMeta.color}`}>
-                  <span className={`w-1.5 h-1.5 rounded-full ${methodMeta.dot} animate-pulse`} />
+                  <span className={`w-1.5 h-1.5 rounded-full ${methodMeta.dot}`} />
                   {methodMeta.label}
-                </span>
-                <span
-                  className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold border ${
-                    formData.targetAudience === 'ORGANIZATION_ONLY'
-                      ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400 border-amber-200 dark:border-amber-800'
-                      : formData.targetAudience === 'ALL_FSA_STAFF'
-                      ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-400 border-indigo-200 dark:border-indigo-800'
-                      : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800'
-                  }`}
-                  title="Target Audience Scope"
-                >
-                  <span
-                    className={`w-1.5 h-1.5 rounded-full ${
-                      formData.targetAudience === 'ORGANIZATION_ONLY'
-                        ? 'bg-amber-500'
-                        : formData.targetAudience === 'ALL_FSA_STAFF'
-                        ? 'bg-indigo-500'
-                        : 'bg-emerald-500'
-                    }`}
-                  />
-                  <span>
-                    {formData.targetAudience === 'ORGANIZATION_ONLY'
-                      ? 'Private Authority'
-                      : formData.targetAudience === 'ALL_FSA_STAFF'
-                      ? 'All FSA Staff'
-                      : 'Public Store'}
-                  </span>
                 </span>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">App ID:</span>
-                <code className="font-mono text-xs font-bold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700">
+                <code className="font-mono text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700">
                   {formData.appId || 'miniapp_unassigned'}
                 </code>
                 <button
                   type="button"
                   onClick={handleCopyAppId}
-                  className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors p-1"
+                  className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors p-1 cursor-pointer"
                   title="Copy App ID"
                 >
                   {copiedAppId ? (
@@ -209,72 +182,46 @@ export default function ReviewSummaryStep({ formData, onEditStep }: ReviewSummar
               </div>
             </div>
           </div>
-
-          <div className="flex items-center gap-3">
-            <div className="hidden sm:flex items-center gap-2 bg-brand-50 dark:bg-brand-950/40 border border-brand-200 dark:border-brand-800 px-3.5 py-2 rounded-xl text-xs font-semibold text-brand-700 dark:text-brand-300">
-              <svg className="w-4 h-4 text-brand-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-              </svg>
-              <span>Ready for Submission</span>
-            </div>
-          </div>
         </div>
-      </div>
 
-      {/* ─── Registrant & Ownership Banner (Auto-populated from User) ─── */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 p-5 shadow-xs">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5">
-            <div className="w-10 h-10 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/60 dark:border-slate-800 flex items-center justify-center text-slate-600 dark:text-slate-400 shrink-0">
-              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-              </svg>
-            </div>
-            <div>
-              <span className="text-xs font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider block">
-                App Registrant &amp; Technical Ownership
+        {/* Merged Registrant & Support Strip */}
+        <div className="pt-3 border-t border-slate-100 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-slate-400 dark:text-slate-500">Owner:</span>
+            <span className="font-semibold text-slate-800 dark:text-slate-200">
+              {formData.ownerName || 'Active User'}
+            </span>
+            {formData.ownerEmail && (
+              <span className="font-mono text-slate-500 dark:text-slate-400">
+                ({formData.ownerEmail})
               </span>
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="font-bold text-sm text-slate-900 dark:text-slate-100">
-                  {formData.ownerName || 'Active User'}
-                </span>
-                {formData.ownerEmail && (
-                  <span className="text-xs text-slate-500 dark:text-slate-400 font-mono">
-                    ({formData.ownerEmail})
-                  </span>
-                )}
-                {formData.teamName && formData.teamName !== formData.ownerName && (
-                  <span className="text-xs text-slate-400 dark:text-slate-500">
-                    • {formData.teamName}
-                  </span>
-                )}
-              </div>
-            </div>
+            )}
+            {formData.teamName && formData.teamName !== formData.ownerName && (
+              <span>· {formData.teamName}</span>
+            )}
           </div>
-
-          <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400 flex-wrap">
+          <div className="flex items-center gap-3 flex-wrap">
             {formData.supportEmail && (
-              <div className="px-3 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-700/60 flex items-center gap-1.5">
-                <span className="text-slate-400">Support:</span>
-                <span className="font-medium text-slate-700 dark:text-slate-300">{formData.supportEmail}</span>
-              </div>
+              <span>
+                Support: <span className="font-medium text-slate-700 dark:text-slate-300">{formData.supportEmail}</span>
+              </span>
             )}
             {(formData.alertTelegramChatId || formData.teamTelegramChatId) && (
-              <div className="px-3 py-1.5 rounded-lg bg-slate-50/70 dark:bg-slate-950/40 border border-slate-200/60 dark:border-slate-800/60 text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-                <svg className="w-3.5 h-3.5 text-slate-500" fill="currentColor" viewBox="0 0 24 24">
+              <span className="inline-flex items-center gap-1 text-slate-600 dark:text-slate-300">
+                <svg className="w-3.5 h-3.5 text-slate-400" fill="currentColor" viewBox="0 0 24 24">
                   <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.64 6.8c-.15 1.58-.8 5.42-1.13 7.19-.14.75-.42 1-.68 1.03-.58.05-1.02-.38-1.58-.75-.88-.58-1.38-.94-2.23-1.5-.99-.65-.35-1.01.22-1.59.15-.15 2.71-2.48 2.76-2.69a.2.2 0 00-.05-.18c-.06-.05-.14-.03-.21-.02-.09.02-1.49.95-4.22 2.79-.4.27-.76.41-1.08.4-.36-.01-1.04-.2-1.55-.37-.63-.2-1.12-.31-1.08-.66.02-.18.27-.36.75-.55 2.92-1.27 4.86-2.11 5.83-2.51 2.78-1.16 3.35-1.36 3.73-1.36.08 0 .27.02.39.12.1.08.13.19.14.27-.01.06.01.24 0 .38z"/>
                 </svg>
                 <span>Alerts Linked</span>
-              </div>
+              </span>
             )}
           </div>
         </div>
       </div>
 
       {/* ─── Row 1: Basic Information (1) & Integration (3) ─── */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {/* 1. Basic Information Card */}
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 p-6 shadow-sm">
+        <div className={`${cardClass} p-6`}>
           <div className="flex items-center justify-between pb-4 mb-4 border-b border-slate-100 dark:border-slate-800/80">
             <div className="flex items-center gap-2.5">
               <div className="w-8 h-8 rounded-xl bg-brand-50 dark:bg-brand-950/50 border border-brand-200/60 dark:border-brand-800 flex items-center justify-center text-brand-600 dark:text-brand-400">
@@ -356,7 +303,7 @@ export default function ReviewSummaryStep({ formData, onEditStep }: ReviewSummar
         </div>
 
         {/* 2. Integration Details Card */}
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 p-6 shadow-sm">
+        <div className={`${cardClass} p-6`}>
           <div className="flex items-center justify-between pb-4 mb-4 border-b border-slate-100 dark:border-slate-800/80">
             <div className="flex items-center gap-2.5">
               <div className="w-8 h-8 rounded-xl bg-brand-50 dark:bg-brand-950/50 border border-brand-200/60 dark:border-brand-800 flex items-center justify-center text-brand-600 dark:text-brand-400">
@@ -704,7 +651,7 @@ export default function ReviewSummaryStep({ formData, onEditStep }: ReviewSummar
       {/* ─── Row 2: Capabilities (4) & Security & Compliance (5) ─── */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* 3. Capabilities Card */}
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 p-6 shadow-sm flex flex-col justify-between">
+        <div className={`${cardClass} p-6 flex flex-col justify-between`}>
           <div>
             <div className="flex items-center justify-between pb-4 mb-4 border-b border-slate-100 dark:border-slate-800/80">
               <div className="flex items-center gap-2.5">
@@ -758,7 +705,7 @@ export default function ReviewSummaryStep({ formData, onEditStep }: ReviewSummar
         </div>
 
         {/* 4. Security & Compliance Card */}
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 p-6 shadow-sm">
+        <div className={`${cardClass} p-6`}>
           <div className="flex items-center justify-between pb-4 mb-4 border-b border-slate-100 dark:border-slate-800/80">
             <div className="flex items-center gap-2.5">
               <div className="w-8 h-8 rounded-xl bg-brand-50 dark:bg-brand-950/50 border border-brand-200/60 dark:border-brand-800 flex items-center justify-center text-brand-600 dark:text-brand-400">
@@ -797,7 +744,7 @@ export default function ReviewSummaryStep({ formData, onEditStep }: ReviewSummar
       </div>
 
       {/* ─── Row 3: Terms & Privacy (2) ─── */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 p-6 shadow-sm">
+      <div className={`${cardClass} p-6`}>
         <div className="flex items-center justify-between pb-4 mb-4 border-b border-slate-100 dark:border-slate-800/80">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-xl bg-slate-50 dark:bg-slate-950/50 border border-slate-200/60 dark:border-slate-800 flex items-center justify-center text-slate-600 dark:text-slate-400">
@@ -840,7 +787,7 @@ export default function ReviewSummaryStep({ formData, onEditStep }: ReviewSummar
                 )}
               </div>
               {formData.termsDescription && (
-                <div className="max-h-28 overflow-y-auto pr-1 pt-1 border-t border-slate-200/60 dark:border-slate-700/60 text-xs">
+                <div className="max-h-60 overflow-y-auto pr-1 pt-2 border-t border-slate-200/60 dark:border-slate-700/60 text-xs">
                   <MarkdownRenderer content={formData.termsDescription} />
                 </div>
               )}
@@ -872,7 +819,7 @@ export default function ReviewSummaryStep({ formData, onEditStep }: ReviewSummar
                 )}
               </div>
               {formData.privacyPolicyDescription && (
-                <div className="max-h-28 overflow-y-auto pr-1 pt-1 border-t border-slate-200/60 dark:border-slate-700/60 text-xs">
+                <div className="max-h-60 overflow-y-auto pr-1 pt-2 border-t border-slate-200/60 dark:border-slate-700/60 text-xs">
                   <MarkdownRenderer content={formData.privacyPolicyDescription} />
                 </div>
               )}

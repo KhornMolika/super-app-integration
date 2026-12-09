@@ -5,14 +5,13 @@ import { RegisterWizardBottomBarProps } from './types';
 import { STEP_TITLES } from './constants';
 
 /**
- * Previous (left) / Continue or Submit for review (right), pinned to the bottom.
- * On the last step, Submit for review appears only when all required fields are complete.
+ * Previous (left) / Continue (right), pinned to the bottom.
+ * On the last step, Continue is hidden and Submit for review lives next to Save draft in the header.
  */
 export function RegisterWizardBottomBar({
   step,
   isSubmitting,
   isCurrentStepComplete = true,
-  canSubmitReview = false,
   missing = [],
   onPrevStep,
   onNextStep,
@@ -43,7 +42,7 @@ export function RegisterWizardBottomBar({
           Previous
         </button>
 
-        {!last ? (
+        {!last && (
           <button
             key="next"
             type="button"
@@ -61,21 +60,7 @@ export function RegisterWizardBottomBar({
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
             </svg>
           </button>
-        ) : canSubmitReview ? (
-          <button
-            key="submit"
-            type="submit"
-            data-submit-intent="review"
-            disabled={isSubmitting}
-            className={`h-10 px-5 rounded-xl text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors sm:shrink-0 ${
-              isSubmitting
-                ? 'bg-slate-100 text-slate-400 border border-slate-200 dark:bg-slate-800/80 dark:text-slate-500 dark:border-slate-700/80 cursor-not-allowed'
-                : 'bg-brand-600 hover:bg-brand-700 text-white shadow-sm cursor-pointer'
-            }`}
-          >
-            {isSubmitting ? 'Submitting...' : 'Submit for review'}
-          </button>
-        ) : null}
+        )}
       </div>
     </div>
   );

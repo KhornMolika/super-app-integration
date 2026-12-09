@@ -19,6 +19,8 @@ export interface RegisterWizardHeaderProps {
   onSelectStep: (step: number) => void;
   onCancel: () => void;
   onSaveDraft: () => void;
+  onSubmitReview?: () => void;
+  canSubmitReview?: boolean;
 }
 
 export interface RegisterWizardBottomBarProps {
