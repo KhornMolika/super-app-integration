@@ -91,24 +91,53 @@ export default function GuidelinesPage() {
     return () => window.removeEventListener("hashchange", handleDeepLink);
   }, []);
 
-  // ScrollSpy for Active Section
+  // ScrollSpy for Active Section (deterministic for both short and tall sections)
   useEffect(() => {
-    const observer = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) {
-            setActiveSection(entry.target.id);
-          }
-        });
-      },
-      { rootMargin: "-10% 0px -60% 0px" }
-    );
+    const mainEl = document.querySelector("main");
+    let rafId = 0;
 
-    const sectionElements = document.querySelectorAll("section[data-guideline-section]");
-    sectionElements.forEach((el) => observer.observe(el));
+    const updateActiveFromScroll = () => {
+      rafId = 0;
+      const sectionElements = Array.from(
+        document.querySelectorAll<HTMLElement>("section[data-guideline-section]")
+      );
+      if (sectionElements.length === 0) return;
+
+      const atBottom = mainEl
+        ? mainEl.scrollTop + mainEl.clientHeight >= mainEl.scrollHeight - 24
+        : window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 24;
+
+      if (atBottom) {
+        setActiveSection(sectionElements[sectionElements.length - 1].id);
+        return;
+      }
+
+      // Trigger line right below the sticky header/tech-stack bar
+      const triggerY = 210;
+      let currentId = sectionElements[0].id;
+      for (const el of sectionElements) {
+        if (el.getBoundingClientRect().top <= triggerY) {
+          currentId = el.id;
+        } else {
+          break;
+        }
+      }
+      setActiveSection(currentId);
+    };
+
+    const onScroll = () => {
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(updateActiveFromScroll);
+    };
+
+    updateActiveFromScroll();
+    mainEl?.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("scroll", onScroll, { passive: true });
 
     return () => {
-      sectionElements.forEach((el) => observer.unobserve(el));
+      if (rafId) window.cancelAnimationFrame(rafId);
+      mainEl?.removeEventListener("scroll", onScroll);
+      window.removeEventListener("scroll", onScroll);
     };
   }, [searchQuery]);
 
