@@ -144,7 +144,7 @@ The platform supports multi-tenant governance across FSA's General Secretariat, 
 5. **Users, Roles & Multi-Tenancy** — Organization hierarchy, custom RBAC permission matrices, developer Personal Access Tokens (PATs), and immutable audit logging.
 6. **Notifications & Developer Alerts** — In-app notification center, announcements feed, Resend Email, and Telegram Bot alerts.
 
-Primary BackOffice navigation routes include: `Dashboard` (`/`), `SuperApp & Releases` (`/releases`), `Banners` (`/banners`), `MiniApps` (`/miniapps`), `Issues` (`/issues`), `Capabilities` (`/capabilities`), `Guidelines` (`/guidelines`), `Preview` (`/preview`), `Notifications` (`/notifications`), `Users` (`/users`), `Roles` (`/roles`), `Organizations` (`/organizations`), `Audit Logs` (`/audit-logs`), and `Settings` (`/settings`).
+Primary BackOffice navigation routes include: `Dashboard` (`/`), `SuperApp Releases` (`/releases`), `Banners` (`/banners`), `MiniApps` (`/miniapps`), `Issues` (`/issues`), `Capabilities` (`/capabilities`), `Guidelines` (`/guidelines`), `Preview` (`/preview`), `Notifications` (`/notifications`), `Users` (`/users`), `Roles` (`/roles`), `Organizations` (`/organizations`), `Audit Logs` (`/audit-logs`), and `Settings` (`/settings`).
 
 ### 2.4 Operating Environment & Tech Stack
 - **Deployment:** Containerized services (Docker / Harbor OCI registry) behind HTTPS (TLS 1.2+).
@@ -387,7 +387,7 @@ Requirements are written in the form **ID | Requirement | Priority (`MH`=Must-Ha
 
 | ID | Requirement | Priority |
 | :--- | :--- | :---: |
-| FR-126 | **SuperApp Ecosystem & Release Navigation:** The Backoffice shall provide a dedicated top-level `SuperApp & Releases` route (`/releases`, with automatic `/superapp` redirection) in `SidebarNav.tsx` under the `ECOSYSTEM` navigation group, protected by `super_app:read` permissions. | MH |
+| FR-126 | **SuperApp Ecosystem & Release Navigation:** The Backoffice shall provide a dedicated top-level `SuperApp Releases` route (`/releases`, with automatic `/superapp` redirection) in `SidebarNav.tsx` under the `ECOSYSTEM` navigation group, protected by `super_app:read` permissions. | MH |
 | FR-127 | **Ecosystem Health & Version Tracking:** The endpoints `GET /super-app/ecosystem-status` and `GET /super-app/info` shall expose real-time metrics including live production version (`v0.0.1`), next candidate assembly (`v0.0.3`), total bundled mini-apps, and infrastructure health. | MH |
 | FR-128 | **Security Gate 2 Checksum Verification & Assembly:** The `ReleaseAssemblyVerificationController` (`/release-assembly`) and `POST /release-assembly/build-callback` shall execute Security Gate 2 verification, validating SHA-256 checksums and build stages for bundled mini-apps when assembling official SuperApp builds. | MH |
 | FR-129 | **SuperApp Release Comparison - SA vs SA:** The endpoint `GET /super-app/releases/compare?base=v1&target=v2` and `SuperAppReleaseCompareModal` shall calculate side-by-side release diffs, highlighting bundled mini-app additions/removals, version upgrades, and capability changes. | S |

@@ -287,7 +287,10 @@ export default function BasicInfoForm({ formData, handleChange, allErrors = {}, 
                 userAffiliatedOrg.name
               )}
             </span>
-            <LockIcon className="w-3.5 h-3.5 text-slate-400 ml-auto shrink-0" />
+            <span className="ml-auto inline-flex items-center gap-1 text-[11px] font-medium text-slate-400 dark:text-slate-500 shrink-0">
+              <LockIcon className="w-3.5 h-3.5" />
+              <span>Assigned</span>
+            </span>
           </div>
         ) : (
           <Select

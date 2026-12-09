@@ -37,13 +37,14 @@ import {
   isWizardStepComplete,
   getStepsCompletionMap,
   getWizardStepMissing,
+  joinMissing,
 } from '../utils/stepValidation.utils';
 import {
   clearGitFieldsForArtifact,
   sanitizeFlutterConfigForSubmit,
   GIT_ONLY_FLUTTER_KEYS,
 } from '../utils/flutterConfig.utils';
-import { STEP_SECTIONS, TOTAL_STEPS } from '../constants';
+import { STEP_SECTIONS, STEP_TITLES, TOTAL_STEPS } from '../constants';
 
 export const DRAFT_STORAGE_KEY = 'fsa_register_miniapp_draft';
 
@@ -64,6 +65,18 @@ export function useMiniAppRegister() {
   const [hasRestoredDraft, setHasRestoredDraft] = useState(false);
   const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null);
   const [allowedCapabilityKeys, setAllowedCapabilityKeys] = useState<string[]>([]);
+  const [errorSteps, setErrorSteps] = useState<Record<number, boolean>>({});
+  const draftId = searchParams?.get('draftId') || null;
+
+  const buildRegisterUrl = useCallback(
+    (targetStep: number) => {
+      const params = new URLSearchParams();
+      if (draftId) params.set('draftId', draftId);
+      params.set('step', String(targetStep));
+      return `/miniapps/register?${params.toString()}`;
+    },
+    [draftId],
+  );
 
   useEffect(() => {
     permissionsApi
@@ -72,9 +85,9 @@ export function useMiniAppRegister() {
       .catch(() => setAllowedCapabilityKeys([]));
   }, []);
 
-  // Restore draft from localStorage on initial mount
+  // Restore draft from localStorage on initial mount (unless editing a server draftId)
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || draftId) return;
     try {
       const raw = localStorage.getItem(DRAFT_STORAGE_KEY);
       if (raw) {
@@ -121,6 +134,68 @@ export function useMiniAppRegister() {
       console.warn('[RegistrationDraft] Failed to restore draft:', e);
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Load server draft when ?draftId= is present and route to the first incomplete step
+  useEffect(() => {
+    if (!draftId) return;
+    let cancelled = false;
+    miniappsApi
+      .getById(draftId)
+      .then((app: any) => {
+        if (cancelled || !app) return;
+        const hydrated: Partial<CreateMiniAppDto> = {
+          ...getInitialRegisterFormData(),
+          name: app.name || '',
+          slug: app.slug || app.appId || '',
+          appId: app.appId || app.slug || '',
+          tagline: app.tagline || '',
+          description: app.description || '',
+          logo: app.logo || '',
+          organization: app.organization?.name || app.organization || '',
+          organizationId: app.organizationId || app.organization?.id || '',
+          organizationCode: app.organizationCode || app.organization?.code || '',
+          targetAudience: app.targetAudience || 'PUBLIC',
+          integrationMethod: app.integrationMethod || IntegrationMethod.WEBVIEW,
+          integrationConfigWebView: app.integrationConfigWebView || app.integrationConfig?.webView,
+          integrationConfigFlutter: app.integrationConfigFlutter || app.integrationConfig?.flutter,
+          integrationConfigNativeSdk: app.integrationConfigNativeSdk || app.integrationConfig?.nativeSdk,
+          integrationConfigDeepLink: app.integrationConfigDeepLink || app.integrationConfig?.deepLink,
+          permissions: Array.isArray(app.permissions) ? app.permissions : [],
+          termsUrl: app.termsUrl || '',
+          termsDescription: app.termsDescription || '',
+          privacyPolicyUrl: app.privacyPolicyUrl || '',
+          privacyPolicyDescription: app.privacyPolicyDescription || '',
+          ownerName: app.ownerName || app.owner?.name || '',
+          ownerEmail: app.ownerEmail || app.owner?.email || '',
+          supportEmail: app.supportEmail || '',
+          supportUrl: app.supportUrl || '',
+          teamName: app.teamName || '',
+          teamTelegramChatId: app.teamTelegramChatId || '',
+          alertTelegramChatId: app.alertTelegramChatId || '',
+        };
+        setFormData(hydrated);
+        setModalState((prev) => ({ ...prev, createdId: app.id || draftId }));
+
+        if (!searchParams?.get('step')) {
+          let firstIncomplete: number = TOTAL_STEPS;
+          for (let s = 1; s < TOTAL_STEPS; s++) {
+            if (!isWizardStepComplete(s, hydrated)) {
+              firstIncomplete = s;
+              break;
+            }
+          }
+          setStepState(firstIncomplete);
+          setMaxVisitedStep(firstIncomplete);
+          router.replace(buildRegisterUrl(firstIncomplete), { scroll: false });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) toast.error('Could not load saved draft.');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [draftId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Auto-bind ownership and alert contacts directly from active authenticated user session
   useEffect(() => {
@@ -175,7 +250,7 @@ export function useMiniAppRegister() {
         if (!isWizardStepComplete(s, formData, pendingArchiveFile)) {
           toast.warning(`Finish step ${s} first.`, 'Missing information');
           setStepState(s);
-          router.replace(`/miniapps/register?step=${s}`, { scroll: false });
+          router.replace(buildRegisterUrl(s), { scroll: false });
           return;
         }
       }
@@ -183,7 +258,10 @@ export function useMiniAppRegister() {
 
     setStepState(clamped);
     setMaxVisitedStep((oldMax) => Math.max(oldMax, clamped));
-    router.replace(`/miniapps/register?step=${clamped}`, { scroll: false });
+    router.replace(buildRegisterUrl(clamped), { scroll: false });
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   };
 
   useEffect(() => {
@@ -295,12 +373,12 @@ export function useMiniAppRegister() {
       for (let s = 1; s < step; s++) {
         if (!isWizardStepComplete(s, formData, pendingArchiveFile)) {
           setStepState(s);
-          router.replace(`/miniapps/register?step=${s}`, { scroll: false });
+          router.replace(buildRegisterUrl(s), { scroll: false });
           break;
         }
       }
     }
-  }, [step, formData, pendingArchiveFile, router]);
+  }, [step, formData, pendingArchiveFile, router, buildRegisterUrl]);
 
   // Auto-populate owner & Telegram details from telegram profile and auth user
   useEffect(() => {
@@ -980,7 +1058,10 @@ export function useMiniAppRegister() {
     const payload = await prepareDraftPayload(formData, pendingArchiveFile, sdkFiles);
 
     try {
-      const draft = await miniappsApi.createDraft(payload);
+      const existingId = draftId || modalState.createdId;
+      const draft = existingId
+        ? await miniappsApi.update(existingId, payload)
+        : await miniappsApi.createDraft(payload);
       try {
         if (typeof window !== 'undefined') {
           localStorage.removeItem(DRAFT_STORAGE_KEY);
@@ -989,14 +1070,11 @@ export function useMiniAppRegister() {
       setHasRestoredDraft(false);
       setDraftSavedAt(null);
 
-      if (draft?.id) {
-        await sendSdkFiles(draft.id, payload);
-        toast.success('Draft saved successfully.');
-        router.push(`/miniapps/${draft.id}`);
-      } else {
-        toast.success('Draft saved successfully.');
-        router.push('/miniapps');
+      if (draft?.id || existingId) {
+        await sendSdkFiles(draft?.id || existingId!, payload);
       }
+      toast.success('Draft saved successfully.');
+      router.push('/miniapps');
     } catch (err: any) {
       setIsSubmitting(false);
       const msg = err?.response?.data?.message || err?.message || 'Failed to save draft.';
@@ -1089,21 +1167,38 @@ export function useMiniAppRegister() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [watchingId]);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSubmit = async (e?: React.FormEvent) => {
+    e?.preventDefault();
     setIsSubmitting(true);
 
+    const nextErrorSteps: Record<number, boolean> = {};
+    let firstInvalidStep: number | null = null;
     for (let s = 1; s < TOTAL_STEPS; s++) {
       const valid = await validateStep(s);
       if (!valid) {
-        setIsSubmitting(false);
-        setStep(s);
-        return;
+        nextErrorSteps[s] = true;
+        if (firstInvalidStep === null) firstInvalidStep = s;
       }
+    }
+    setErrorSteps(nextErrorSteps);
+
+    if (firstInvalidStep !== null) {
+      setIsSubmitting(false);
+      const missingItems = getWizardStepMissing(firstInvalidStep, formData, pendingArchiveFile);
+      const stepLabel = STEP_TITLES[firstInvalidStep - 1] || `Step ${firstInvalidStep}`;
+      const detail =
+        missingItems.length > 0
+          ? `Add ${joinMissing(missingItems)}.`
+          : 'Please fix the highlighted required fields.';
+      toast.error(`Step ${firstInvalidStep} (${stepLabel}): ${detail}`, 'Incomplete Information');
+      setStep(firstInvalidStep);
+      return;
     }
 
     if (!(await ensureUnique())) {
       setIsSubmitting(false);
+      setErrorSteps((prev) => ({ ...prev, 1: true }));
+      toast.error('Step 1 (Basics): Please use a unique MiniApp name and App ID.', 'Validation Error');
       setStep(1);
       return;
     }
@@ -1229,6 +1324,7 @@ export function useMiniAppRegister() {
     isCurrentStepComplete,
     missingForStep,
     completionMap,
+    errorSteps,
     maxVisitedStep,
     isSubmitting,
     setIsSubmitting,

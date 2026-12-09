@@ -36,47 +36,10 @@ const mainNavGroups: NavGroup[] = [
     ]
   },
   {
-    label: 'ORGANIZATION',
-    items: [
-      {
-        name: 'Organizations',
-        href: '/organizations',
-        requiredPermission: 'organization:read',
-        icon: (
-          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" /></svg>
-        ),
-      },
-      {
-        name: 'Users',
-        href: '/users',
-        requiredPermission: 'user:read',
-        icon: (
-          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" /></svg>
-        ),
-      },
-      {
-        name: 'Roles',
-        href: '/roles',
-        requiredPermission: 'role:read',
-        icon: (
-          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" /></svg>
-        ),
-      },
-      {
-        name: 'Permissions',
-        href: '/permissions',
-        requiredPermission: 'role:read',
-        icon: (
-          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" /></svg>
-        ),
-      }
-    ]
-  },
-  {
     label: 'ECOSYSTEM',
     items: [
       {
-        name: 'SuperApp & Releases',
+        name: 'SuperApp Releases',
         href: '/releases',
         requiredRole: ['SUPER_ADMIN', 'PLATFORM_ADMIN'],
         icon: (
@@ -129,6 +92,43 @@ const mainNavGroups: NavGroup[] = [
               d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"
             />
           </svg>
+        ),
+      }
+    ]
+  },
+  {
+    label: 'USER MANAGEMENT',
+    items: [
+      {
+        name: 'Organizations',
+        href: '/organizations',
+        requiredPermission: 'organization:read',
+        icon: (
+          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" /></svg>
+        ),
+      },
+      {
+        name: 'Users',
+        href: '/users',
+        requiredPermission: 'user:read',
+        icon: (
+          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" /></svg>
+        ),
+      },
+      {
+        name: 'Roles',
+        href: '/roles',
+        requiredPermission: 'role:read',
+        icon: (
+          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" /></svg>
+        ),
+      },
+      {
+        name: 'Permissions',
+        href: '/permissions',
+        requiredPermission: 'role:read',
+        icon: (
+          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" /></svg>
         ),
       }
     ]
@@ -223,7 +223,6 @@ import { useSearchParams } from 'next/navigation';
 
 type NavItemWithTab = NavItem & {
   tabKey?: string;
-  stepNumber?: number;
 };
 
 
@@ -231,57 +230,6 @@ type NavGroupWithTab = {
   label: string;
   items: NavItemWithTab[];
 };
-
-
-const miniAppRegisterNavGroups: NavGroupWithTab[] = [
-  {
-    label: 'REGISTER MINI APP',
-    items: [
-      {
-        name: 'Basics',
-        href: '/miniapps/register?step=1',
-        tabKey: '1',
-        stepNumber: 1,
-        icon: null as any,
-      },
-      {
-        name: 'Terms & privacy',
-        href: '/miniapps/register?step=2',
-        tabKey: '2',
-        stepNumber: 2,
-        icon: null as any,
-      },
-      {
-        name: 'Integration',
-        href: '/miniapps/register?step=3',
-        tabKey: '3',
-        stepNumber: 3,
-        icon: null as any,
-      },
-      {
-        name: 'Capabilities',
-        href: '/miniapps/register?step=4',
-        tabKey: '4',
-        stepNumber: 4,
-        icon: null as any,
-      },
-      {
-        name: 'Security profile',
-        href: '/miniapps/register?step=5',
-        tabKey: '5',
-        stepNumber: 5,
-        icon: null as any,
-      },
-      {
-        name: 'Review & submit',
-        href: '/miniapps/register?step=6',
-        tabKey: '6',
-        stepNumber: 6,
-        icon: null as any,
-      },
-    ],
-  },
-];
 
 
 const getMiniAppNavGroups = (miniAppId: string): NavGroupWithTab[] => [
@@ -444,7 +392,7 @@ function SidebarNavContent() {
   // Only the platform admin browses every organization; everyone else
   // (organization admins included) gets "My Organization"
   const isSuperOrAdmin = role === 'SUPER_ADMIN' || role === 'PLATFORM_ADMIN';
-  const { isCollapsed: desktopCollapsed, isMobileOpen, closeMobileSidebar, isWizardStepAllowed, completedWizardSteps } = useSidebar();
+  const { isCollapsed: desktopCollapsed, isMobileOpen, closeMobileSidebar } = useSidebar();
   const isCollapsed = desktopCollapsed && !isMobileOpen;
 
 
@@ -456,20 +404,19 @@ function SidebarNavContent() {
     pathname !== '/miniapps';
   const isCapabilityDetailMode =
     pathname.startsWith('/capabilities/') &&
-    pathname !== '/capabilities';
+    pathname !== '/capabilities' &&
+    !pathname.startsWith('/capabilities/new') &&
+    !pathname.startsWith('/capabilities/requests');
   const miniAppId = isMiniAppDetailMode ? pathname.split('/')[2] || '' : '';
   const capabilityId = isCapabilityDetailMode ? pathname.split('/')[2] || '' : '';
   const miniAppSubpage = isMiniAppDetailMode ? pathname.split('/')[3] || '' : '';
   const currentMiniAppTab = miniAppSubpage || searchParams?.get('tab') || 'overview';
   const currentTab = searchParams?.get('tab') || (isCapabilityDetailMode ? 'specs' : 'overview');
-  const currentStep = parseInt(searchParams?.get('step') || '1', 10);
 
 
   let activeNavGroups: (NavGroup | NavGroupWithTab)[] = mainNavGroups;
   if (isSettingsMode) {
     activeNavGroups = settingsNavGroups;
-  } else if (isMiniAppRegisterMode) {
-    activeNavGroups = miniAppRegisterNavGroups;
   } else if (isMiniAppDetailMode) {
     activeNavGroups = getMiniAppNavGroups(miniAppId);
   } else if (isCapabilityDetailMode) {
@@ -503,8 +450,8 @@ function SidebarNavContent() {
       )}
 
 
-      {/* Contextual Back Button when inside MiniApp Detail or Register */}
-      {(isMiniAppDetailMode || isMiniAppRegisterMode) && (
+      {/* Contextual Back Button when inside MiniApp Detail */}
+      {isMiniAppDetailMode && (
         <div className="mb-2 pb-2 border-b border-brand-900/60 dark:border-slate-800/80">
           <Link
             href="/miniapps"
@@ -555,23 +502,6 @@ function SidebarNavContent() {
 
 
 
-      {/* Registration Progress Summary (Expanded sidebar only) */}
-      {isMiniAppRegisterMode && !isCollapsed && (
-        <div className="mb-3 px-3 py-2.5 rounded-xl bg-brand-900/40 dark:bg-slate-900/60 border border-brand-800/40 dark:border-slate-800">
-          <div className="flex items-center justify-between text-xs mb-1.5">
-            <span className="font-semibold text-brand-200">Wizard Progress</span>
-            <span className="font-mono text-brand-400 font-bold">{Math.round((currentStep / 6) * 100)}%</span>
-          </div>
-          <div className="h-1.5 w-full bg-brand-950 dark:bg-slate-800 rounded-full overflow-hidden">
-            <div
-              className="h-full bg-brand-500 rounded-full transition-all duration-300 ease-out"
-              style={{ width: `${(currentStep / 6) * 100}%` }}
-            />
-          </div>
-        </div>
-      )}
-
-
       {activeNavGroups.map((group) => {
         // Filter items based on permissions and roles
         const visibleItems = group.items.filter((item: NavItemWithTab) => {
@@ -606,50 +536,10 @@ function SidebarNavContent() {
 
 
                 let isActive = false;
-                let itemIcon = item.icon;
+                const itemIcon = item.icon;
 
 
-                if (isMiniAppRegisterMode) {
-                  const stepNum = item.stepNumber || 1;
-                  isActive = currentStep === stepNum;
-                  const isCompleted = Boolean(completedWizardSteps[stepNum]);
-                  const isAllowed = isWizardStepAllowed(stepNum);
-
-
-                  itemIcon = isActive ? (
-                    <span className="w-5 h-5 flex items-center justify-center rounded-md text-xs font-bold bg-brand-500 text-white shadow-sm border border-brand-400">
-                      {stepNum}
-                    </span>
-                  ) : isCompleted ? (
-                    <span className="w-5 h-5 flex items-center justify-center rounded-md text-xs font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/40">
-                      <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-                      </svg>
-                    </span>
-                  ) : isAllowed ? (
-                    <span className="w-5 h-5 flex items-center justify-center rounded-md text-xs font-medium text-brand-300/80 border border-brand-700/80">
-                      {stepNum}
-                    </span>
-                  ) : (
-                    <span className="w-5 h-5 flex items-center justify-center rounded-md text-xs font-medium text-slate-500 border border-slate-700/50 bg-slate-900/30">
-                      {stepNum}
-                    </span>
-                  );
-
-
-                  if (!isAllowed) {
-                    return (
-                      <div
-                        key={item.href}
-                        title={isCollapsed ? `Step ${stepNum}: Complete required info to unlock` : 'Complete required information to unlock this step'}
-                        className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold opacity-35 cursor-not-allowed select-none text-slate-400"
-                      >
-                        <span className="shrink-0">{itemIcon}</span>
-                        {!isCollapsed && <span className="truncate tracking-wide">{displayName}</span>}
-                      </div>
-                    );
-                  }
-                } else if (isMiniAppDetailMode) {
+                if (isMiniAppDetailMode) {
                   if (miniAppSubpage) {
                     isActive = item.tabKey === miniAppSubpage;
                   } else {
@@ -667,7 +557,7 @@ function SidebarNavContent() {
                     key={item.href} 
                     href={targetHref} 
                     onClick={closeMobileSidebar}
-                    title={isCollapsed ? (isMiniAppRegisterMode ? `Step ${item.stepNumber}: ${displayName}` : displayName) : undefined}
+                    title={isCollapsed ? displayName : undefined}
                     className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold transition-all duration-200 group relative ${
                       isActive 
                         ? 'bg-brand-500/10 text-white font-bold border-l-2 border-brand-400 pl-[10px]' 

@@ -93,18 +93,13 @@ export default function DashboardMetricsGrid({
           href="/organizations"
           className="bg-white dark:bg-slate-800 p-5 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-700 hover:shadow-md hover:border-sky-500/50 transition-all relative overflow-hidden group"
         >
-          <div className="flex items-center justify-between mb-3">
-            <div className="w-10 h-10 rounded-xl bg-sky-50 dark:bg-sky-500/10 flex items-center justify-center text-sky-600 dark:text-sky-400 group-hover:scale-105 transition-transform">
+            <div className="w-10 h-10 rounded-xl bg-sky-50 dark:bg-sky-500/10 flex items-center justify-center text-sky-600 dark:text-sky-400 group-hover:scale-105 transition-transform mb-3">
               <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
               </svg>
             </div>
-            <span className="px-2 py-0.5 text-xs font-bold rounded-full bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300">
-              Regulators
-            </span>
-          </div>
           <h3 className="text-slate-500 dark:text-slate-400 font-semibold text-xs uppercase tracking-wider">
-            Authorities &amp; Orgs
+            Organizations
           </h3>
           <div className="mt-1 flex items-baseline space-x-2">
             <p className="text-3xl font-extrabold text-slate-800 dark:text-slate-100">{metrics.totalOrganizations}</p>
@@ -123,7 +118,7 @@ export default function DashboardMetricsGrid({
               </svg>
             </div>
             <span className="px-2 py-0.5 text-xs font-bold rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-              RBAC
+              Host APIs
             </span>
           </div>
           <h3 className="text-slate-500 dark:text-slate-400 font-semibold text-xs uppercase tracking-wider">
@@ -168,9 +163,15 @@ export default function DashboardMetricsGrid({
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z" />
               </svg>
             </div>
-            <span className="px-2 py-0.5 text-xs font-bold rounded-full bg-accent-50 text-accent-800 dark:bg-accent-950 dark:text-accent-300 border border-accent-300 dark:border-accent-800">
-              Production
-            </span>
+            {metrics.officialReleaseVersion && metrics.officialReleaseVersion !== 'None yet' ? (
+              <span className="px-2 py-0.5 text-xs font-bold rounded-full bg-accent-50 text-accent-800 dark:bg-accent-950 dark:text-accent-300 border border-accent-300 dark:border-accent-800">
+                Production
+              </span>
+            ) : (
+              <span className="px-2 py-0.5 text-xs font-bold rounded-full bg-slate-100 text-slate-600 dark:bg-slate-700/60 dark:text-slate-300">
+                Not released
+              </span>
+            )}
           </div>
           <h3 className="text-slate-500 dark:text-slate-400 font-semibold text-xs uppercase tracking-wider">
             Official Release
@@ -242,8 +243,11 @@ export default function DashboardMetricsGrid({
       </div>
 
       {/* Direct Telegram Alerts */}
-      <div className="bg-white dark:bg-slate-800 p-6 rounded-2xl shadow-sm border border-sky-200 dark:border-sky-900/50 hover:shadow-md transition-shadow">
-        <div className="w-12 h-12 rounded-xl bg-sky-50 dark:bg-sky-500/10 flex items-center justify-center mb-4 text-sky-600 dark:text-sky-400">
+      <Link
+        href="/settings/telegram"
+        className="block bg-white dark:bg-slate-800 p-6 rounded-2xl shadow-sm border border-sky-200 dark:border-sky-900/50 hover:shadow-md hover:border-sky-400 dark:hover:border-sky-700 transition-all group"
+      >
+        <div className="w-12 h-12 rounded-xl bg-sky-50 dark:bg-sky-500/10 flex items-center justify-center mb-4 text-sky-600 dark:text-sky-400 group-hover:scale-105 transition-transform">
           <svg className="w-6 h-6" fill="currentColor" viewBox="0 0 24 24">
             <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.64 6.8c-.15 1.58-.8 5.42-1.13 7.19-.14.75-.42 1-.68 1.03-.58.05-1.02-.38-1.58-.75-.88-.58-1.38-.94-2.23-1.5-.99-.65-.35-1.01.22-1.59.15-.15 2.71-2.48 2.76-2.69a.2.2 0 00-.05-.18c-.06-.05-.14-.03-.21-.02-.09.02-1.49.95-4.22 2.79-.4.27-.76.41-1.08.4-.36-.01-1.04-.2-1.55-.37-.63-.2-1.12-.31-1.08-.66.02-.18.27-.36.75-.55 2.92-1.27 4.86-2.11 5.83-2.51 2.78-1.16 3.35-1.36 3.73-1.36.08 0 .27.02.39.12.1.08.13.19.14.27-.01.06.01.24 0 .38z"/>
           </svg>
@@ -267,10 +271,10 @@ export default function DashboardMetricsGrid({
             ? (telegramUsername ? `@${telegramUsername}` : 'Direct Chat Linked')
             : 'Not Linked'}
         </div>
-        <Link href="/settings" className="text-xs text-sky-600 dark:text-sky-400 hover:underline mt-1 block">
+        <span className="text-xs text-sky-600 dark:text-sky-400 group-hover:underline mt-1 block">
           {isTelegramConnected ? 'Manage notifications →' : 'Connect now (1-Click) →'}
-        </Link>
-      </div>
+        </span>
+      </Link>
     </div>
   );
 }

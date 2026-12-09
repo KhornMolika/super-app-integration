@@ -49,7 +49,9 @@ export default function ChangePasswordPage() {
       // eslint-disable-next-line @next/next/no-location-assign-relative-destination
       window.location.href = '/miniapps';
     } catch (err: any) {
-      setError(err?.message || 'The password could not be changed. Please try again.');
+      const msg = err?.message || 'The password could not be changed. Please try again.';
+      setError(msg);
+      toast.error(msg, 'Password Update Failed');
       setLoading(false);
     }
   };

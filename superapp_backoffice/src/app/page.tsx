@@ -48,7 +48,7 @@ export default function Dashboard() {
       <DashboardHeader
         isManager={isManager}
         pendingReviews={metrics.pendingReviews}
-        isTelegramConnected={isTelegramConnected}
+        pendingProposals={metrics.pendingProposals}
         canCreateMiniApp={can('miniapp:create')}
         canReviewPending={can('permission_proposal:read')}
       />

@@ -169,9 +169,17 @@ export default function CapabilityDetailPage({
         // Find associated mini apps by permission key
         const allApps = unwrapData<MiniApp>(appsRes);
         const capKey = (capData.key || '').toLowerCase();
+        const toKey = (item: unknown): string => {
+          if (typeof item === 'string') return item.toLowerCase();
+          if (item && typeof item === 'object') {
+            const obj = item as Record<string, unknown>;
+            return String(obj.key ?? obj.type ?? obj.permissionKey ?? obj.name ?? '').toLowerCase();
+          }
+          return '';
+        };
         const matching = allApps.filter((app: any) => {
-          const perms = (app.requiredPermissions || []).map((p: string) => p.toLowerCase());
-          const caps = (app.capabilities || []).map((c: string) => c.toLowerCase());
+          const perms = (app.requiredPermissions || []).map(toKey);
+          const caps = (app.capabilities || []).map(toKey);
           return perms.includes(capKey) || caps.includes(capKey);
         });
         setAssociatedApps(matching);

@@ -137,8 +137,8 @@ export default function FlutterContainerIntegrationSection({
       </div>
 
       {!hasPackageSource && (
-        <p className="text-xs text-amber-600 dark:text-amber-400">
-          Upload a Flutter package (.zip) or enter a Git repository URL first before checking compatibility.
+        <p className="text-xs text-slate-500 dark:text-slate-400">
+          Upload a Flutter package (.zip) or enter a Git repository URL first to check compatibility.
         </p>
       )}
 
@@ -154,7 +154,7 @@ export default function FlutterContainerIntegrationSection({
         </div>
       )}
 
-      {result && (
+      {hasPackageSource && result && (
         <div className="rounded-xl bg-slate-50 dark:bg-slate-900/60 p-3 text-sm space-y-2">
           <div className="flex items-start justify-between gap-2">
             <p className={`font-medium flex items-center gap-1.5 ${resultTone}`}>
@@ -196,13 +196,15 @@ export default function FlutterContainerIntegrationSection({
               ))}
             </div>
           )}
-          {conflicts.length > 0 && conflictDetails.length === 0 && (
-            <ul className="list-disc pl-5 space-y-0.5 font-mono text-xs text-slate-700 dark:text-slate-300">
-              {conflicts.map((c, i) => (
-                <li key={i}>{c}</li>
-              ))}
-            </ul>
-          )}
+          {conflicts.length > 0 &&
+            conflictDetails.length === 0 &&
+            !(conflicts.length === 1 && conflicts[0] === result.message) && (
+              <ul className="list-disc pl-5 space-y-0.5 font-mono text-xs text-slate-700 dark:text-slate-300">
+                {conflicts.map((c, i) => (
+                  <li key={i}>{c}</li>
+                ))}
+              </ul>
+            )}
           {newPackages.length > 0 && (
             <p className="text-xs text-slate-500 dark:text-slate-400">
               Adds: {newPackages.map((p: any) => `${p.package} ${p.version}`).join(", ")}

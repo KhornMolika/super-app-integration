@@ -495,14 +495,20 @@ export default function NativeSdkIntegrationForm({
     onChange: (e: React.ChangeEvent<HTMLInputElement>) => void,
   ) => (
     <label
-      className={`h-9 px-4 rounded-xl text-sm font-semibold inline-flex items-center shrink-0 ${
+      className={`h-9 px-4 rounded-xl text-sm font-semibold inline-flex items-center gap-2 shrink-0 ${
         busy || !isEditable
-          ? 'bg-slate-200 dark:bg-slate-800 text-slate-500 cursor-not-allowed'
+          ? 'bg-slate-100 dark:bg-slate-800/80 text-slate-400 dark:text-slate-500 border border-slate-200 dark:border-slate-700/80 cursor-not-allowed'
           : hasFile
             ? 'border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer'
             : 'bg-brand-600 hover:bg-brand-700 text-white cursor-pointer'
       }`}
     >
+      {busy && (
+        <svg className="w-4 h-4 animate-spin text-brand-500 shrink-0" fill="none" viewBox="0 0 24 24" aria-hidden="true">
+          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
+        </svg>
+      )}
       {busy ? 'Checking file...' : hasFile ? 'Replace file' : 'Choose file'}
       <input type="file" accept={accept} onChange={onChange} disabled={busy || !isEditable} className="sr-only" />
     </label>

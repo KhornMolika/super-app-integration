@@ -28,7 +28,7 @@ export const notificationsApi = {
     if (params?.search) query.set('search', params.search);
     if (params?.isRead !== undefined) query.set('isRead', String(params.isRead));
     if (params?.type) query.set('type', params.type);
-    return apiClient<any>(`/api/mini-apps/notifications?${query.toString()}`).then((res) =>
+    return apiClient<any>(`/api/notifications?${query.toString()}`).then((res) =>
       unwrapData<NotificationItem>(res)
     );
   },
@@ -37,20 +37,20 @@ export const notificationsApi = {
     if (!id || id === 'undefined' || id === 'null') {
       return Promise.reject(new Error('Invalid notification ID'));
     }
-    return apiClient<NotificationItem>(`/api/mini-apps/notifications/${id}`);
+    return apiClient<NotificationItem>(`/api/notifications/${id}`);
   },
 
   markAsRead: (id: string) => {
     if (!id || id === 'undefined' || id === 'null') {
       return Promise.resolve({ success: false });
     }
-    return apiClient<{ success: boolean }>(`/api/mini-apps/notifications/${id}/mark-read`, {
+    return apiClient<{ success: boolean }>(`/api/notifications/${id}/mark-read`, {
       method: 'POST',
     });
   },
 
   markAllAsRead: () =>
-    apiClient<{ success: boolean }>('/api/mini-apps/notifications/mark-all-read', {
+    apiClient<{ success: boolean }>('/api/notifications/mark-all-read', {
       method: 'POST',
     }),
 
@@ -59,7 +59,7 @@ export const notificationsApi = {
       return Promise.resolve({ success: true, updatedCount: 0 });
     }
     return apiClient<{ success: boolean; updatedCount: number }>(
-      '/api/mini-apps/notifications/bulk-read',
+      '/api/notifications/bulk-read',
       {
         method: 'POST',
         body: JSON.stringify({ ids }),
@@ -71,7 +71,7 @@ export const notificationsApi = {
     if (!id || id === 'undefined' || id === 'null') {
       return Promise.resolve({ success: false });
     }
-    return apiClient<{ success: boolean }>(`/api/mini-apps/notifications/${id}`, {
+    return apiClient<{ success: boolean }>(`/api/notifications/${id}`, {
       method: 'DELETE',
     });
   },
@@ -81,7 +81,7 @@ export const notificationsApi = {
       return Promise.resolve({ success: true, deletedCount: 0 });
     }
     return apiClient<{ success: boolean; deletedCount: number }>(
-      '/api/mini-apps/notifications/bulk',
+      '/api/notifications/bulk',
       {
         method: 'DELETE',
         body: JSON.stringify({ ids }),

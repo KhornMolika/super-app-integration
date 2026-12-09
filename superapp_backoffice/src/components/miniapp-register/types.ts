@@ -14,6 +14,9 @@ export interface RegisterWizardHeaderProps {
   stepDescription: string;
   miniAppName?: string;
   isSubmitting?: boolean;
+  completedSteps?: Record<number, boolean>;
+  errorSteps?: Record<number, boolean>;
+  onSelectStep: (step: number) => void;
   onCancel: () => void;
   onSaveDraft: () => void;
 }
@@ -22,6 +25,7 @@ export interface RegisterWizardBottomBarProps {
   step: number;
   isSubmitting: boolean;
   isCurrentStepComplete?: boolean;
+  canSubmitReview?: boolean;
   /** What still blocks Continue, e.g. ['a name', 'an icon']. */
   missing?: string[];
   onPrevStep: () => void;

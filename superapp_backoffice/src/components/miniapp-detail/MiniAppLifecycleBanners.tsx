@@ -83,7 +83,7 @@ export default function MiniAppLifecycleBanners({
   const isUpdateProposal = Boolean(
     hasActiveProduction ||
     (pendingRevision && actions.isLive) ||
-    (status === 'IN_REVIEW' && hasActiveProduction)
+    ((status === 'IN_REVIEW' || status === 'PENDING_REVIEW') && hasActiveProduction)
   );
 
   const btn = 'text-sm px-4 py-2 font-semibold rounded-xl shadow-sm flex items-center gap-1.5';

@@ -81,24 +81,24 @@ describe('MiniappLifecycleHelper - Revision & Approval Lifecycle', () => {
         mockLogActivityFn,
       );
 
-      expect(result.lifecycleStatus).toBe('SUBMITTED');
+      expect(result.lifecycleStatus).toBe('PENDING_REVIEW');
       expect(result.validationStatus).toBe('RUNNING');
       expect(mockMiniappRepo.save).toHaveBeenCalled();
     });
 
-    it('should approve an IN_REVIEW app and set status to APPROVED without leaving pending revision', async () => {
+    it('should approve a PENDING_REVIEW non-compiled app and set status to READY_TO_PUBLISH without leaving pending revision', async () => {
       const app: MiniApp = {
         id: 'app-1',
         appId: 'com.test.app',
         name: 'Test App',
-        status: 'IN_REVIEW',
+        status: 'PENDING_REVIEW',
         ownerId: 'user-1',
         ownerEmail: 'owner@test.com',
       } as any;
 
       const result = await helper.approve(app, 'admin-1', mockLogActivityFn);
 
-      expect(result.lifecycleStatus).toBe('APPROVED');
+      expect(result.lifecycleStatus).toBe('READY_TO_PUBLISH');
       expect(result.pendingRevision).toBeFalsy();
       expect(mockNotificationsService.createNotification).toHaveBeenCalledWith(
         'user-1',

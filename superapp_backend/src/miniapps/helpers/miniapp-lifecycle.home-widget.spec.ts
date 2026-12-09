@@ -180,7 +180,7 @@ describe('MiniappLifecycleHelper and homeWidget', () => {
 
       const result = await helper.approve(app, 'super-admin', log);
 
-      expect(result.status).toBe('APPROVED');
+      expect(result.status).toBe('READY_TO_PUBLISH');
       expect(result.homeWidget).toEqual({ widgetClass: 'HrHomeWidget' });
       expect(result.integrationConfig).toEqual({
         urlScheme: 'amsattendance://login',
@@ -339,7 +339,7 @@ describe('MiniappLifecycleHelper and homeWidget', () => {
 
       const result = await helper.approve(pkgApp(), 'super-admin', log);
 
-      expect(result.status).toBe('APPROVED');
+      expect(result.status).toBe('TESTING');
       expect(result.homeWidget).toEqual({ widgetClass: 'HrHomeWidget' });
     });
 
@@ -349,7 +349,7 @@ describe('MiniappLifecycleHelper and homeWidget', () => {
 
       const result = await helper.approve(pkgApp(), 'super-admin', log);
 
-      expect(result.status).toBe('APPROVED');
+      expect(result.status).toBe('TESTING');
       expect(result.homeWidget).toEqual({ widgetClass: 'HrHomeWidget' });
     });
 
@@ -822,7 +822,7 @@ describe('MiniappLifecycleHelper: package checks (MinIO to approve, Nexus to bui
 
     const result = await helper.approve(flutterApp(), 'super-admin', log);
 
-    expect(result.status).toBe('APPROVED');
+    expect(result.status).toBe('TESTING');
     expect(storageService.getObjectBuffer).toHaveBeenCalledWith('bucket', 'p.zip');
     expect(artifactPublisher.ensureFlutterPackagePublished).not.toHaveBeenCalled();
   });
@@ -861,7 +861,7 @@ describe('MiniappLifecycleHelper: package checks (MinIO to approve, Nexus to bui
 
     const result = await helper.approve(app, 'super-admin', log);
 
-    expect(result.status).toBe('APPROVED');
+    expect(result.status).toBe('TESTING');
   });
 
   it('activate (production release build) stops when the package cannot be confirmed in Nexus', async () => {
@@ -892,19 +892,19 @@ describe('MiniappLifecycleHelper: package checks (MinIO to approve, Nexus to bui
     expect(repo.save).not.toHaveBeenCalled();
   });
 
-  it('pass testing: TESTING -> TEST_PASSED, testers keep the app, owner notified', async () => {
+  it('pass testing: TESTING -> READY_TO_PUBLISH, testers keep the app, owner notified', async () => {
     const { helper, repo, notifications, log } = setup({ pubspecService });
     const app = flutterApp({ status: 'TESTING', lifecycleStatus: 'TESTING', availabilityStatus: 'TESTING', ownerId: 'dev-1' });
 
     const result: any = await helper.passTesting(app, 'super-admin', log);
 
-    expect(result.lifecycleStatus).toBe('TEST_PASSED');
+    expect(result.lifecycleStatus).toBe('READY_TO_PUBLISH');
     expect(result.availabilityStatus).toBe('TESTING');
     expect(repo.save).toHaveBeenCalledTimes(1);
     expect(notifications.createNotification).toHaveBeenCalledWith(
-      'dev-1', 'MiniApp Passed Testing', expect.any(String), 'MINIAPP_TEST_PASSED', 'app-hr',
+      'dev-1', 'MiniApp Ready to Publish', expect.any(String), 'MINIAPP_READY_TO_PUBLISH', 'app-hr',
     );
-    expect(log).toHaveBeenCalledWith('app-hr', 'super-admin', 'TEST_PASSED', 'Testing Passed', expect.any(String), 'PASS_TESTING', expect.anything(), expect.anything());
+    expect(log).toHaveBeenCalledWith('app-hr', 'super-admin', 'READY_TO_PUBLISH', 'Testing Passed', expect.any(String), 'PASS_TESTING', expect.anything(), expect.anything());
   });
 
   it('pass testing is refused outside TESTING or after a failed build', async () => {

@@ -152,7 +152,7 @@ describe('MobileCatalogService.list', () => {
     expect(params).toEqual({
       live: 'LIVE',
       draft: 'DRAFT',
-      testStages: ['TESTING', 'TEST_PASSED', 'ACTIVE'],
+      testStages: ['TESTING', 'READY_TO_PUBLISH', 'ACTIVE'],
     });
   });
 

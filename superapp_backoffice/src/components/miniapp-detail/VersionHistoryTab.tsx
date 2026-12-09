@@ -25,7 +25,7 @@ export interface VersionRecord {
   /** Released (ACTIVE, PREVIOUS, DEPRECATED) or the stage of the version being worked on. */
   status:
     | 'ACTIVE' | 'PREVIOUS' | 'DEPRECATED' | 'SUPERSEDED' | 'ARCHIVED'
-    | 'DRAFT' | 'SUBMITTED' | 'IN_REVIEW' | 'CHANGES_REQUESTED' | 'REJECTED' | 'APPROVED' | 'TESTING' | 'TEST_PASSED';
+    | 'DRAFT' | 'PENDING_REVIEW' | 'CHANGES_REQUESTED' | 'TESTING' | 'READY_TO_PUBLISH';
   changelog?: string;
   artifactUrl?: string;
   apkSize?: string;
@@ -84,21 +84,15 @@ const SOURCE_LABELS: Record<string, string> = {
 };
 
 /** Stages of the version being worked on, other than IN_REVIEW and TESTING (own badges). */
-const OTHER_STAGES = ['DRAFT', 'SUBMITTED', 'CHANGES_REQUESTED', 'REJECTED', 'APPROVED', 'TEST_PASSED'];
+const OTHER_STAGES = ['DRAFT', 'CHANGES_REQUESTED', 'READY_TO_PUBLISH'];
 
 /** Label of a version being worked on: its stage (a DRAFT row by its review state, as before). */
 function stageLabel(rec: { status: string; reviewStatus?: string | null }): string {
   switch (rec.status) {
-    case 'SUBMITTED':
-      return 'Submitted';
     case 'CHANGES_REQUESTED':
       return 'Changes requested';
-    case 'REJECTED':
-      return 'Rejected';
-    case 'APPROVED':
-      return 'Approved';
-    case 'TEST_PASSED':
-      return 'Test passed';
+    case 'READY_TO_PUBLISH':
+      return 'Ready to publish';
     default:
       return draftLabel(rec.reviewStatus);
   }
@@ -107,18 +101,15 @@ function stageLabel(rec: { status: string; reviewStatus?: string | null }): stri
 /** Label of a DRAFT row: the version being prepared, by where its review stands. */
 function draftLabel(reviewStatus?: string | null): string {
   switch ((reviewStatus || '').toUpperCase()) {
-    case 'IN_REVIEW':
-    case 'SUBMITTED':
-      return 'In review';
+    case 'PENDING_REVIEW':
+      return 'Pending review';
     case 'DRAFT':
     case 'CHANGES_REQUESTED':
       return 'Changes requested';
     case 'TESTING':
-    case 'APPROVED':
-    case 'TEST_PASSED':
       return 'Testing';
-    case 'REJECTED':
-      return 'Rejected';
+    case 'READY_TO_PUBLISH':
+      return 'Ready to publish';
     default:
       return 'Draft';
   }
@@ -330,8 +321,8 @@ export default function VersionHistoryTab({
       return [{ value: data?.currentReleaseVersion || '1.0.0', label: `v${data?.currentReleaseVersion || '1.0.0'} (Active)` }];
     }
     return versionsList.map((v) => {
-      const isActive = v.type === 'PRODUCTION' && (v.status === 'ACTIVE' || v.status === 'IN_REVIEW');
-      const isOld = v.type === 'PRODUCTION' && v.status !== 'ACTIVE' && v.status !== 'IN_REVIEW';
+      const isActive = v.type === 'PRODUCTION' && (v.status === 'ACTIVE' || v.status === 'PENDING_REVIEW');
+      const isOld = v.type === 'PRODUCTION' && v.status !== 'ACTIVE' && v.status !== 'PENDING_REVIEW';
       const tag = isActive ? '(Active)' : isOld ? '(Prev)' : '(Test)';
       return {
         value: v.version,
@@ -355,8 +346,8 @@ export default function VersionHistoryTab({
       });
     }
     for (const v of versionsList) {
-      const isActive = v.type === 'PRODUCTION' && (v.status === 'ACTIVE' || v.status === 'IN_REVIEW');
-      const isOld = v.type === 'PRODUCTION' && v.status !== 'ACTIVE' && v.status !== 'IN_REVIEW';
+      const isActive = v.type === 'PRODUCTION' && (v.status === 'ACTIVE' || v.status === 'PENDING_REVIEW');
+      const isOld = v.type === 'PRODUCTION' && v.status !== 'ACTIVE' && v.status !== 'PENDING_REVIEW';
       const isDraft = v.type === 'DRAFT';
       const tag = isActive ? '(Active)' : isOld ? '(Prev)' : isDraft ? '(Draft Revision)' : '(Test)';
       opts.push({
@@ -395,7 +386,7 @@ export default function VersionHistoryTab({
   const effectiveTarget = compareTarget || targetOptions[0]?.value || effectiveBase;
 
   const activeProductionRecord = versionsList.find(
-    (v) => v.type === 'PRODUCTION' && (v.status === 'ACTIVE' || v.status === 'IN_REVIEW'),
+    (v) => v.type === 'PRODUCTION' && (v.status === 'ACTIVE' || v.status === 'PENDING_REVIEW'),
   ) || versionsList.find((v) => v.type === 'PRODUCTION') || versionsList[0];
 
   const activeTestRecord = versionsList.find(
@@ -925,10 +916,10 @@ export default function VersionHistoryTab({
                             <DotBadge color="bg-emerald-500" pulse />
                             <span>ACTIVE</span>
                           </span>
-                        ) : rec.status === 'IN_REVIEW' ? (
+                        ) : rec.status === 'PENDING_REVIEW' ? (
                           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
                             <DotBadge color="bg-amber-500" pulse />
-                            <span>IN REVIEW</span>
+                            <span>PENDING REVIEW</span>
                           </span>
                         ) : rec.status === 'TESTING' ? (
                           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-brand-50 text-brand-800 dark:bg-brand-950/60 dark:text-brand-300 border border-brand-300 dark:border-brand-800">
@@ -944,8 +935,8 @@ export default function VersionHistoryTab({
                             }`}
                           >
                             <DotBadge
-                              color={stageLabel(rec) === 'In review' || stageLabel(rec) === 'Submitted' ? 'bg-amber-500' : 'bg-slate-400'}
-                              pulse={stageLabel(rec) === 'In review' || stageLabel(rec) === 'Submitted'}
+                              color={stageLabel(rec) === 'Pending review' ? 'bg-amber-500' : 'bg-slate-400'}
+                              pulse={stageLabel(rec) === 'Pending review'}
                             />
                             <span>{stageLabel(rec).toUpperCase()}</span>
                           </span>

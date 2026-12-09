@@ -97,9 +97,9 @@ export function generateDonutTabs(
 
   const lifecycleTab: DonutTab = {
     id: 'lifecycle',
-    label: 'Lifecycle',
+    label: 'Status',
     centerLabel: 'MiniApps',
-    footerLabel: 'Active Statuses',
+    footerLabel: 'MiniApp statuses',
     segments: [
       { label: 'Live', value: liveCount, color: '#10b981' },
       { label: 'In Review', value: reviewCount, color: '#f59e0b' },
@@ -117,8 +117,8 @@ export function generateDonutTabs(
   const integrationTab: DonutTab = {
     id: 'integration',
     label: 'Integrations',
-    centerLabel: 'Packages',
-    footerLabel: 'Active Architecture Types',
+    centerLabel: 'MiniApps',
+    footerLabel: 'Integration types',
     segments: [
       { label: 'Flutter', value: flutterCount, color: '#06b6d4' },
       { label: 'WebView', value: webviewCount, color: '#3b82f6' },
@@ -144,10 +144,10 @@ export function generateDonutTabs(
       id: 'user_roles',
       label: 'Roles',
       centerLabel: 'Users',
-      footerLabel: 'Active Roles',
+      footerLabel: 'User roles',
       segments: [
-        { label: 'MA Developers', value: devs, color: '#6366f1' },
-        { label: 'Regulators & Admins', value: admins, color: '#0ea5e9' },
+        { label: 'Developers', value: devs, color: '#6366f1' },
+        { label: 'Org Admins', value: admins, color: '#0ea5e9' },
         { label: 'Super Admins', value: superAdmins, color: '#8b5cf6' },
       ],
     };

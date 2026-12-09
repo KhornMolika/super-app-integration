@@ -67,7 +67,15 @@ export default function IntegrationForm({
   return (
     <div className="space-y-6">
       <fieldset>
-        <legend className="block text-sm font-semibold text-slate-800 dark:text-slate-200 mb-2">How it runs</legend>
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+          <legend className="block text-sm font-semibold text-slate-800 dark:text-slate-200">How it runs</legend>
+          {formData.appId && (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700/80">
+              <span className="text-slate-400 dark:text-slate-500">App ID:</span>
+              <code className="font-mono font-semibold text-slate-800 dark:text-slate-100">{formData.appId}</code>
+            </span>
+          )}
+        </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3" role="radiogroup">
           {METHOD_OPTIONS.map(({ value, title, hint, Icon }) => {
             const selected = formData.integrationMethod === value;
@@ -114,44 +122,46 @@ export default function IntegrationForm({
         </div>
       </fieldset>
 
-      {formData.integrationMethod === IntegrationMethod.WEBVIEW && (
-        <WebViewIntegrationForm
-          formData={formData}
-          allErrors={allErrors}
-          handleWebViewChange={handleWebViewChange}
-          onDomainVerified={onDomainVerified}
-          isEditable={isEditable}
-        />
-      )}
+      <div key={formData.integrationMethod} className="animate-in fade-in duration-150">
+        {formData.integrationMethod === IntegrationMethod.WEBVIEW && (
+          <WebViewIntegrationForm
+            formData={formData}
+            allErrors={allErrors}
+            handleWebViewChange={handleWebViewChange}
+            onDomainVerified={onDomainVerified}
+            isEditable={isEditable}
+          />
+        )}
 
-      {formData.integrationMethod === IntegrationMethod.FLUTTER_PACKAGE && (
-        <FlutterPackageIntegrationForm
-          formData={formData}
-          allErrors={allErrors}
-          handleFlutterChange={handleFlutterChange}
-          onUpdateFlutterConfig={onUpdateFlutterConfig}
-          isEditable={isEditable}
-        />
-      )}
+        {formData.integrationMethod === IntegrationMethod.FLUTTER_PACKAGE && (
+          <FlutterPackageIntegrationForm
+            formData={formData}
+            allErrors={allErrors}
+            handleFlutterChange={handleFlutterChange}
+            onUpdateFlutterConfig={onUpdateFlutterConfig}
+            isEditable={isEditable}
+          />
+        )}
 
-      {formData.integrationMethod === IntegrationMethod.NATIVE_SDK && (
-        <NativeSdkIntegrationForm
-          formData={formData}
-          allErrors={allErrors}
-          handleNativeSdkChange={handleNativeSdkChange}
-          onUpdateNativeSdkConfig={onUpdateNativeSdkConfig}
-          isEditable={isEditable}
-        />
-      )}
+        {formData.integrationMethod === IntegrationMethod.NATIVE_SDK && (
+          <NativeSdkIntegrationForm
+            formData={formData}
+            allErrors={allErrors}
+            handleNativeSdkChange={handleNativeSdkChange}
+            onUpdateNativeSdkConfig={onUpdateNativeSdkConfig}
+            isEditable={isEditable}
+          />
+        )}
 
-      {formData.integrationMethod === IntegrationMethod.DEEP_LINK && (
-        <DeepLinkIntegrationForm
-          formData={formData}
-          allErrors={allErrors}
-          handleDeepLinkChange={handleDeepLinkChange}
-          isEditable={isEditable}
-        />
-      )}
+        {formData.integrationMethod === IntegrationMethod.DEEP_LINK && (
+          <DeepLinkIntegrationForm
+            formData={formData}
+            allErrors={allErrors}
+            handleDeepLinkChange={handleDeepLinkChange}
+            isEditable={isEditable}
+          />
+        )}
+      </div>
       {/* Home widget: owned by the mini-app, one field per integration method */}
       <div className="pt-6 border-t border-slate-200 dark:border-slate-800">
         <HomeWidgetField

@@ -60,6 +60,7 @@ export default function LegalPolicyTabField({
   );
 
   const [showPreview, setShowPreview] = useState(false);
+  const [confirmTemplate, setConfirmTemplate] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const latestTabSyncRef = useRef({ isNativeOrPackage, urlValue, descValue });
@@ -100,19 +101,23 @@ export default function LegalPolicyTabField({
   };
 
   const handleInsertTemplate = () => {
+    if (descValue.trim().length > 0 && !confirmTemplate) {
+      setConfirmTemplate(true);
+      return;
+    }
     const template = title.toLowerCase().includes('privacy')
       ? DEFAULT_PRIVACY_TEMPLATE
       : DEFAULT_TERMS_TEMPLATE;
     onChangeDesc(template);
+    setConfirmTemplate(false);
   };
 
-  const isConfigured = Boolean(
-    (activeTab === 'url' && urlValue?.trim()) ||
-    (activeTab === 'document' && descValue?.trim())
-  );
+  const hasUrl = Boolean(urlValue?.trim());
+  const hasDoc = Boolean(descValue?.trim());
+  const isConfigured = hasUrl || hasDoc;
 
   const tabClass = (active: boolean) =>
-    `px-3 py-1 rounded-lg text-xs font-semibold transition-colors ${
+    `px-3 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
       active
         ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
         : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
@@ -144,17 +149,30 @@ export default function LegalPolicyTabField({
       </div>
 
       {activeTab === 'url' ? (
-        <ValidatedUrlInput
-          name={urlFieldName}
-          label={`${title} link`}
-          value={urlValue}
-          onChange={(e) => onChangeUrl(e.target.value)}
-          placeholder={isPrivacy ? 'https://example.com/privacy' : 'https://example.com/terms'}
-          optional={true}
-          externalError={urlError}
-        />
+        <div className="space-y-2">
+          <ValidatedUrlInput
+            name={urlFieldName}
+            label={`${title} link`}
+            value={urlValue}
+            onChange={(e) => onChangeUrl(e.target.value)}
+            placeholder={isPrivacy ? 'https://example.com/privacy' : 'https://example.com/terms'}
+            optional={true}
+            externalError={urlError}
+            disabled={!isEditable}
+          />
+          {!hasUrl && hasDoc && (
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Policy text is already set on the <span className="font-medium text-slate-700 dark:text-slate-300">Text</span> tab.
+            </p>
+          )}
+        </div>
       ) : (
         <div className="space-y-2">
+          {!hasDoc && hasUrl && (
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              A policy link is already set on the <span className="font-medium text-slate-700 dark:text-slate-300">Link</span> tab.
+            </p>
+          )}
           {showPreview && descValue ? (
             <div className="p-4 rounded-xl bg-slate-50/80 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 text-sm text-slate-700 dark:text-slate-300 min-h-[240px] max-h-80 overflow-y-auto">
               <MarkdownRenderer content={descValue} />
@@ -164,7 +182,10 @@ export default function LegalPolicyTabField({
               rows={9}
               disabled={!isEditable}
               value={descValue}
-              onChange={(e) => onChangeDesc(e.target.value)}
+              onChange={(e) => {
+                setConfirmTemplate(false);
+                onChangeDesc(e.target.value);
+              }}
               aria-label={`${title} text`}
               placeholder={`Paste the ${title.toLowerCase()} here. Markdown works.`}
               className={`min-h-[240px] font-mono text-xs sm:text-sm ${descError ? 'border-rose-500 ring-1 ring-rose-500' : ''}`}
@@ -179,9 +200,21 @@ export default function LegalPolicyTabField({
                 <button type="button" onClick={() => fileInputRef.current?.click()} className="font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer">
                   Import file (.md, .txt)
                 </button>
-                <button type="button" onClick={handleInsertTemplate} className="font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer">
-                  Use a template
-                </button>
+                {confirmTemplate ? (
+                  <span className="inline-flex items-center gap-2 text-amber-700 dark:text-amber-300">
+                    <span>Replace existing text?</span>
+                    <button type="button" onClick={handleInsertTemplate} className="font-semibold underline hover:text-amber-900 dark:hover:text-amber-100 cursor-pointer">
+                      Replace
+                    </button>
+                    <button type="button" onClick={() => setConfirmTemplate(false)} className="text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 cursor-pointer">
+                      Cancel
+                    </button>
+                  </span>
+                ) : (
+                  <button type="button" onClick={handleInsertTemplate} className="font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer">
+                    Use a template
+                  </button>
+                )}
               </>
             )}
             {descValue && descValue.length > 20 && (

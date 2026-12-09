@@ -85,7 +85,7 @@ describe('Phase 3: Lifecycle & Governance State Machine Testing', () => {
 
       const result = await helper.submitForReview(app, 'partner-usr-1', mockLogActivityFn);
 
-      expect(result.lifecycleStatus).toBe(MiniAppLifecycleStatus.SUBMITTED);
+      expect(result.lifecycleStatus).toBe('PENDING_REVIEW');
       expect(result.validationStatus).toBe('RUNNING');
       expect(result.validationStages).toBeDefined();
       expect(mockMiniappRepo.save).toHaveBeenCalled();
@@ -160,7 +160,7 @@ describe('Phase 3: Lifecycle & Governance State Machine Testing', () => {
 
       const result = await helper.approve(app, 'sa-admin-1', mockLogActivityFn);
 
-      expect(result.lifecycleStatus).toBe(MiniAppLifecycleStatus.APPROVED);
+      expect(result.lifecycleStatus).toBe('TESTING');
       expect(mockNotificationsService.createNotification).toHaveBeenCalledWith(
         'partner-usr-2',
         'MiniApp Approved',
@@ -236,7 +236,7 @@ describe('Phase 3: Lifecycle & Governance State Machine Testing', () => {
 
       const result = await helper.startTesting(app, 'sa-admin-1', mockLogActivityFn);
 
-      expect(result.lifecycleStatus).toBe(MiniAppLifecycleStatus.APPROVED);
+      expect(result.lifecycleStatus).toBe('TESTING');
       expect(result.availabilityStatus).toBe(MiniAppAvailabilityStatus.TESTING);
       expect(result.buildStatus).toBe('BUILDING');
       expect(result.buildStages).toBeDefined();

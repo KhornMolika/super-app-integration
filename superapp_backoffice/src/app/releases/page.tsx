@@ -49,7 +49,7 @@ export default function ReleasesPage() {
   const [methodFilter, setMethodFilter] = useState<string>('ALL');
   const [releaseVersionFilter, setReleaseVersionFilter] = useState<string>('ALL');
   const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize, setPageSize] = useState(5);
+  const [pageSize, setPageSize] = useState(10);
 
   const releaseVersionOptions = useMemo(() => {
     const versions = new Set<string>();

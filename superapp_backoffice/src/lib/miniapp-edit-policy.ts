@@ -46,8 +46,8 @@ export interface EditPolicy {
   liveVersion?: string;
 }
 
-const DRAFT = ['DRAFT', 'CHANGES_REQUESTED', 'REJECTED'];
-const REVIEW = ['SUBMITTED', 'IN_REVIEW'];
+const DRAFT = ['DRAFT', 'CHANGES_REQUESTED'];
+const REVIEW = ['PENDING_REVIEW'];
 const RUNNING_BUILD = ['BUILDING', 'QUEUED', 'RUNNING'];
 export const COMPILED = ['FLUTTER_PACKAGE', 'NATIVE_SDK'];
 

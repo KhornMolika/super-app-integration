@@ -28,13 +28,9 @@ export function parseBuildType(value: unknown): SuperAppBuildType {
 
 /** Lifecycle stages a build may include (then filtered by buildExclusionReason). */
 const TEST_BUILD_STAGES = [
-  'APPROVED',
-  'APPROVED_FOR_TESTING',
   'BUILDING',
-  'BUILDING_STAGE_1',
   'TESTING',
-  'TEST_PASSED',
-  'BUILDING_STAGE_2',
+  'READY_TO_PUBLISH',
   'ACTIVE',
 ];
 const RELEASE_BUILD_STAGES = ['ACTIVE'];
@@ -57,10 +53,7 @@ export function inBuildStages(app: { lifecycleStatus?: string | null }, type: Su
 
 /** Approved but not yet tested: only included while its own test build runs. */
 const AWAITING_TEST_BUILD = new Set([
-  'APPROVED',
-  'APPROVED_FOR_TESTING',
   'BUILDING',
-  'BUILDING_STAGE_1',
 ]);
 const BUILD_IN_PROGRESS = new Set(['BUILDING', 'RUNNING', 'QUEUED']);
 
@@ -104,10 +97,8 @@ export function buildExclusionReason(
 
 const TEST_REVISION_STAGES = new Set([
   'TESTING',
-  'TEST_PASSED',
+  'READY_TO_PUBLISH',
   'BUILDING',
-  'BUILDING_STAGE_1',
-  'BUILDING_STAGE_2',
 ]);
 
 /**

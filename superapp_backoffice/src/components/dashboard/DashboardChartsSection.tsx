@@ -27,14 +27,14 @@ export default function DashboardChartsSection({
         />
       </div>
 
-      {/* Right Column (5 Cols): Distribution Donut (Lifecycle, Roles, Integrations) */}
+      {/* Right Column (5 Cols): Distribution Donut (Status, Roles, Integrations) */}
       <div className="lg:col-span-5 flex flex-col">
         <DistributionDonutChart
-          title={isManager ? 'My MiniApps Distribution' : 'Ecosystem Composition'}
+          title={isManager ? 'My MiniApps Breakdown' : 'Ecosystem Overview'}
           description={
             isManager
-              ? 'Lifecycle status and integration methods of your registered packages.'
-              : 'Breakdown of MiniApp lifecycle statuses, user roles, and architecture types.'
+              ? 'Your registered MiniApps by status and integration type.'
+              : 'MiniApps by status and integration type, plus platform user roles.'
           }
           tabs={donutTabs}
         />

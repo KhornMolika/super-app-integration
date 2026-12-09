@@ -15,6 +15,7 @@ export interface OrgStatItem {
 export interface DashboardMetrics {
   totalMiniApps: number;
   pendingReviews: number;
+  pendingProposals: number;
   supportedPermissions: number;
   superAppTestVersion: string;
   officialReleaseVersion: string;
@@ -53,7 +54,7 @@ export interface DashboardInfrastructureUrls {
 export interface DashboardHeaderProps {
   isManager: boolean;
   pendingReviews: number;
-  isTelegramConnected: boolean;
+  pendingProposals?: number;
   canCreateMiniApp: boolean;
   canReviewPending: boolean;
 }

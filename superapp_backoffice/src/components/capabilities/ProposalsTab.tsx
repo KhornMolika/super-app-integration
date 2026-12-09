@@ -4,9 +4,10 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { useSearchParams, usePathname } from 'next/navigation';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/inputs';
-import { ExternalLink, User, Users, Smartphone, Search, X, Globe, Tag, FileCode, ClipboardCheck, ListChecks, Info, PlusCircle } from 'lucide-react';
+import { ExternalLink, User, Smartphone, Globe, FileCode, ListChecks, Info, PlusCircle, ClipboardCheck } from 'lucide-react';
 import { PermissionProposal } from '@/api/permissions.api';
 import { Pagination } from '@/components/ui/Pagination';
+import { SearchFilterBar } from '@/components/ui/SearchFilterBar';
 import { getCapabilityVisual } from '@/lib/capability-visuals';
 import type { CapabilityAudience } from '@/components/capabilities/capability-view';
 
@@ -140,7 +141,6 @@ export function ProposalsTab({
 
   const validFilters: FilterKey[] = ['ALL', 'pending', 'accepted', 'code_ready', 'needs_work', 'code_failed', 'rejected'];
   const initialSearch = searchParams?.get('q') || '';
-  const initialMine = searchParams?.get('mine') === 'true';
   const initialFilterFromUrl = searchParams?.get('filter') as FilterKey;
   const resolvedFilter: FilterKey = validFilters.includes(initialFilterFromUrl)
     ? initialFilterFromUrl
@@ -150,7 +150,6 @@ export function ProposalsTab({
 
   const [searchInput, setSearchInput] = useState(initialSearch);
   const [searchQuery, setSearchQuery] = useState(initialSearch);
-  const [mineOnly, setMineOnly] = useState(initialMine);
   // Deciders start on the waiting list; others see all their requests
   const [filter, setFilter] = useState<FilterKey>(resolvedFilter);
   const [currentPage, setCurrentPage] = useState(initialPage);
@@ -179,8 +178,7 @@ export function ProposalsTab({
     if (filter !== 'ALL') params.set('filter', filter);
     else params.delete('filter');
 
-    if (mineOnly) params.set('mine', 'true');
-    else params.delete('mine');
+    params.delete('mine');
 
     if (currentPage > 1) params.set('page', String(currentPage));
     else params.delete('page');
@@ -193,7 +191,7 @@ export function ProposalsTab({
     if (window.location.pathname + window.location.search !== target && window.history?.replaceState) {
       window.history.replaceState(null, '', target);
     }
-  }, [searchQuery, filter, mineOnly, currentPage, pageSize, pathname]);
+  }, [searchQuery, filter, currentPage, pageSize, pathname]);
 
   // Handle popstate on browser Back/Forward
   useEffect(() => {
@@ -204,7 +202,6 @@ export function ProposalsTab({
       const q = params.get('q') || '';
       setSearchInput(q);
       setSearchQuery(q);
-      setMineOnly(params.get('mine') === 'true');
       const f = params.get('filter') as FilterKey;
       const allowedFilters: FilterKey[] = ['ALL', 'pending', 'accepted', 'code_ready', 'needs_work', 'code_failed', 'rejected'];
       if (allowedFilters.includes(f)) setFilter(f);
@@ -215,10 +212,10 @@ export function ProposalsTab({
     return () => window.removeEventListener('popstate', onPop);
   }, []);
 
-  const safeProposals = useMemo(() => {
-    const list = Array.isArray(proposals) ? proposals : [];
-    return mineOnly ? list.filter((p) => isMine(p, currentUserId)) : list;
-  }, [proposals, mineOnly, currentUserId]);
+  const safeProposals = useMemo(
+    () => (Array.isArray(proposals) ? proposals : []),
+    [proposals],
+  );
 
   const counts = useMemo(() => {
     const keys: FilterKey[] = ['ALL', 'pending', 'accepted', 'code_ready', 'needs_work', 'code_failed', 'rejected'];
@@ -266,21 +263,15 @@ export function ProposalsTab({
     [filtered, safePage, pageSize],
   );
 
-  const tiles: Array<{ key: FilterKey; label: string; tone: string }> = isDecider
-    ? [
-        { key: 'ALL', label: 'All proposals', tone: 'text-slate-900 dark:text-slate-100' },
-        { key: 'pending', label: 'Waiting for review', tone: 'text-amber-600 dark:text-amber-400' },
-        { key: 'code_ready', label: 'Code change ready', tone: 'text-violet-600 dark:text-violet-400' },
-        { key: 'needs_work', label: 'Waiting for Super App team', tone: 'text-orange-600 dark:text-orange-400' },
-        { key: 'code_failed', label: 'Code change failed', tone: 'text-rose-600 dark:text-rose-400' },
-        { key: 'rejected', label: 'Rejected', tone: 'text-slate-500 dark:text-slate-400' },
-      ]
-    : [
-        { key: 'ALL', label: isRequester ? 'All my requests' : 'All requests', tone: 'text-slate-900 dark:text-slate-100' },
-        { key: 'pending', label: 'Waiting for review', tone: 'text-amber-600 dark:text-amber-400' },
-        { key: 'accepted', label: 'Approved', tone: 'text-emerald-600 dark:text-emerald-400' },
-        { key: 'rejected', label: 'Rejected', tone: 'text-slate-500 dark:text-slate-400' },
-      ];
+  const tiles: Array<{ key: FilterKey; label: string; dot?: string }> = useMemo(
+    () => [
+      { key: 'ALL', label: isRequester ? 'All mine' : 'All' },
+      { key: 'pending', label: 'Waiting for review', dot: 'bg-amber-500' },
+      { key: 'accepted', label: 'Approved', dot: 'bg-emerald-500' },
+      { key: 'rejected', label: 'Rejected', dot: 'bg-slate-400' },
+    ],
+    [isRequester],
+  );
 
   /** Who asked, as this viewer should read it. */
   const requesterLabel = (p: PermissionProposal): string => {
@@ -302,77 +293,31 @@ export function ProposalsTab({
         </p>
       )}
 
-      {/* Summary counts; each one filters the list */}
-      <div
-        className={`grid grid-cols-2 gap-2 ${isDecider ? 'sm:grid-cols-3 lg:grid-cols-6' : 'sm:grid-cols-4'}`}
-        role="group"
-        aria-label="Filter requests"
-      >
-        {tiles.map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            onClick={() => changeFilter(t.key)}
-            aria-pressed={filter === t.key}
-            className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
-              filter === t.key
-                ? 'bg-white dark:bg-slate-900 border-brand-500/50 ring-2 ring-brand-500/15 shadow-xs'
-                : 'bg-white/60 dark:bg-slate-900/50 border-slate-200/80 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
-            }`}
-          >
-            <span className={`block text-xl font-bold tabular-nums ${t.tone}`}>{counts[t.key]}</span>
-            <span className="block text-xs font-medium text-slate-500 dark:text-slate-400 mt-0.5">{t.label}</span>
-          </button>
-        ))}
-      </div>
-
-      {/* Search, and "Mine" */}
-      <div className="flex items-center gap-2">
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-            placeholder={isRequester ? 'Search your requests...' : 'Search by capability, mini app or requester...'}
-            aria-label="Search proposals"
-            className="w-full pl-9 pr-8 py-2 text-xs rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500 text-slate-800 dark:text-slate-200 transition-all placeholder:text-slate-400"
-          />
-          {searchInput && (
-            <button
-              type="button"
-              onClick={() => {
-                setSearchInput('');
-                setSearchQuery('');
-                setCurrentPage(1);
-              }}
-              aria-label="Clear search"
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
-        {currentUserId && isDecider && (
-          <button
-            type="button"
-            onClick={() => {
-              setMineOnly((v) => !v);
-              setCurrentPage(1);
-            }}
-            aria-pressed={mineOnly}
-            title="Only requests you made or added your mini app to"
-            className={`shrink-0 inline-flex items-center gap-1.5 h-[34px] px-3 text-xs font-semibold rounded-xl border transition-all cursor-pointer ${
-              mineOnly
-                ? 'bg-brand-600 border-brand-600 text-white'
-                : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-slate-300'
-            }`}
-          >
-            <User className="w-3.5 h-3.5" />
-            Mine
-          </button>
-        )}
-      </div>
+      {/* Unified Search + Status Dropdown Toolbar */}
+      <SearchFilterBar
+        searchValue={searchInput}
+        onSearchChange={(val) => setSearchInput(val)}
+        searchPlaceholder={isRequester ? 'Search your requests...' : 'Search by capability, mini app or requester...'}
+        filters={[
+          {
+            id: 'status',
+            label: 'Status',
+            value: filter,
+            onChange: (val) => changeFilter(val as FilterKey),
+            options: tiles.map((t) => ({
+              value: t.key,
+              label: `${t.label} (${counts[t.key]})`,
+            })),
+            dropdownWidth: 'w-56',
+          },
+        ]}
+        isFiltered={searchInput.trim() !== '' || filter !== 'ALL'}
+        onResetFilters={() => {
+          setSearchInput('');
+          setSearchQuery('');
+          changeFilter('ALL');
+        }}
+      />
 
       {paginatedItems.length === 0 ? (
         <Card className="p-10 text-center text-slate-400 dark:text-slate-500 space-y-3 bg-white dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 rounded-2xl">
@@ -381,16 +326,16 @@ export function ProposalsTab({
           </div>
           <div>
             <h3 className="text-sm font-semibold text-slate-700 dark:text-slate-300">
-              {searchQuery || filter !== 'ALL' || mineOnly
+              {searchQuery || filter !== 'ALL'
                 ? 'Nothing found'
                 : isRequester
                   ? 'You haven\'t requested any capabilities yet'
                   : audience === 'overseer'
                     ? 'No requests yet'
-                    : 'No capability proposals found'}
+                    : 'No capability requests found'}
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-sm mx-auto">
-              {searchQuery || filter !== 'ALL' || mineOnly
+              {searchQuery || filter !== 'ALL'
                 ? 'Nothing matches this search or filter.'
                 : isRequester
                   ? 'If your mini app needs a device feature that is not in the catalog, request it here. You can follow it until it ships.'
@@ -409,134 +354,182 @@ export function ProposalsTab({
               Request a capability
             </button>
           )}
-          {(searchQuery || filter !== 'ALL' || mineOnly) && (
+          {(searchQuery || filter !== 'ALL') && (
             <button
               type="button"
               onClick={() => {
+                setSearchInput('');
                 setSearchQuery('');
-                setMineOnly(false);
                 changeFilter('ALL');
               }}
               className="text-xs font-semibold text-brand-600 dark:text-brand-400 hover:underline cursor-pointer"
             >
-              Show all proposals
+              Show all requests
             </button>
           )}
         </Card>
       ) : (
-        <div className="space-y-2">
-          {paginatedItems.map((prop) => {
-            const visual = getCapabilityVisual(prop.permissionKey, prop.permissionName, prop.description);
-            const Icon = visual.Icon;
-            const isPlatform = !prop.miniApp?.name && !(prop.metadata as any)?.miniAppName;
-            const miniAppName = prop.miniApp?.name || (prop.metadata as any)?.miniAppName || 'Platform / Core Shell';
-            const state = proposalState(prop);
-            const chip = isRequester ? requesterChip(prop) : STATE_CHIP[state];
-            const codeUrl = prop.metadata?.codeChange?.mrUrl || prop.metadata?.mrUrl;
-            const supporterCount = prop.metadata?.supporters?.length ?? 0;
+        <div className="space-y-3">
+          <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead className="bg-slate-50/90 dark:bg-slate-800/60 border-b border-slate-200/80 dark:border-slate-800 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                  <tr>
+                    <th className="py-3 px-4">Request</th>
+                    <th className="py-3 px-3">MiniApp &amp; Requester</th>
+                    <th className="py-3 px-3">Status</th>
+                    <th className="py-3 px-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                  {paginatedItems.map((prop) => {
+                    const visual = getCapabilityVisual(prop.permissionKey, prop.permissionName, prop.description);
+                    const Icon = visual.Icon;
+                    const isPlatform = !prop.miniApp?.name && !(prop.metadata as any)?.miniAppName;
+                    const miniAppName = prop.miniApp?.name || (prop.metadata as any)?.miniAppName || 'Platform / Core Shell';
+                    const state = proposalState(prop);
+                    const chip = isRequester ? requesterChip(prop) : STATE_CHIP[state];
+                    const codeUrl = prop.metadata?.codeChange?.mrUrl || prop.metadata?.mrUrl;
+                    const supporterCount = prop.metadata?.supporters?.length ?? 0;
+                    const canOpen = canReview || Boolean(onViewProgress);
+                    const handleOpen = () => {
+                      if (canReview) onSelectProposal(prop);
+                      else if (onViewProgress) onViewProgress(prop);
+                    };
 
-            return (
-              <Card
-                key={prop.id || prop.permissionKey}
-                className="p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:border-brand-500/40 dark:hover:border-brand-500/40 transition-all bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl shadow-xs"
-              >
-                <div className="flex items-start gap-3 min-w-0 flex-1">
-                  <div className={`w-9 h-9 rounded-lg ${visual.bgColor} ${visual.borderColor} border flex items-center justify-center shrink-0`}>
-                    <Icon className={`w-4 h-4 ${visual.iconColor}`} />
-                  </div>
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-bold text-slate-900 dark:text-slate-100 text-sm">
-                        {prop.permissionName || prop.permissionKey}
-                      </span>
-                      <span className="font-mono text-xs px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-                        {prop.permissionKey}
-                      </span>
-                      <span className={`inline-flex items-center gap-1.5 text-xs font-bold px-2 py-0.5 rounded-full border ${chip.className}`}>
-                        <span className={`w-1.5 h-1.5 rounded-full ${chip.dot}`} />
-                        {chip.label}
-                      </span>
-                    </div>
-                    {prop.description && (
-                      <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-1">{prop.description}</p>
-                    )}
-                    <div className="flex items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400 flex-wrap">
-                      <span className="inline-flex items-center gap-1 font-medium text-slate-700 dark:text-slate-300">
-                        {isPlatform ? <Globe className="w-3 h-3 text-brand-500" /> : <Smartphone className="w-3 h-3 text-brand-500" />}
-                        {miniAppName}
-                      </span>
-                      <span className="inline-flex items-center gap-1">
-                        <User className="w-3 h-3 text-slate-400" />
-                        {requesterLabel(prop)}
-                      </span>
-                      {supporterCount > 0 && !(isRequester && isMine(prop, currentUserId)) && (
-                        <span
-                          className="inline-flex items-center gap-1"
-                          title="Other mini apps that asked for the same capability"
+                    const displayName = prop.permissionName || prop.permissionKey;
+                    const showKeyChip = displayName.trim().toLowerCase() !== prop.permissionKey.trim().toLowerCase();
+                    const rawDesc = (prop.description || '').trim();
+                    const isBoilerplate = /^Capability proposal for\s+["']/i.test(rawDesc);
+
+                    return (
+                      <tr
+                        key={prop.id || prop.permissionKey}
+                        onClick={canOpen ? handleOpen : undefined}
+                        className={`hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors group ${
+                          canOpen ? 'cursor-pointer' : ''
+                        }`}
+                      >
+                        {/* Request Name & Key */}
+                        <td className="py-3.5 px-4">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className={`w-9 h-9 rounded-xl ${visual.bgColor} ${visual.borderColor} border flex items-center justify-center shrink-0 transition-transform group-hover:scale-105`}>
+                              <Icon className={`w-4 h-4 ${visual.iconColor}`} />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="font-bold text-slate-900 dark:text-slate-100 text-sm">
+                                  {displayName}
+                                </span>
+                                {showKeyChip && (
+                                  <span className="font-mono text-xs px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">
+                                    #{prop.permissionKey}
+                                  </span>
+                                )}
+                              </div>
+                              {rawDesc && !isBoilerplate && (
+                                <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-1 mt-0.5 max-w-md">
+                                  {rawDesc}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                        </td>
+
+                        {/* MiniApp & Requester */}
+                        <td className="py-3.5 px-3">
+                          <div className="space-y-0.5 min-w-0">
+                            <div className="flex items-center gap-1.5 font-semibold text-slate-800 dark:text-slate-200 truncate">
+                              {isPlatform ? (
+                                <Globe className="w-3.5 h-3.5 text-brand-500 shrink-0" />
+                              ) : (
+                                <Smartphone className="w-3.5 h-3.5 text-brand-500 shrink-0" />
+                              )}
+                              <span className="truncate">{miniAppName}</span>
+                            </div>
+                            <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                              {requesterLabel(prop)}
+                              {supporterCount > 0 && !(isRequester && isMine(prop, currentUserId)) && (
+                                <span> · +{supporterCount} more</span>
+                              )}
+                              {prop.targetSuperAppVersion && (
+                                <span className="font-mono"> · v{prop.targetSuperAppVersion}</span>
+                              )}
+                            </div>
+                            {state === 'rejected' && prop.adminDecisionReason && (
+                              <p className="text-xs text-rose-500 dark:text-rose-400 truncate max-w-xs">
+                                Reason: {prop.adminDecisionReason}
+                              </p>
+                            )}
+                          </div>
+                        </td>
+
+                        {/* Status */}
+                        <td className="py-3.5 px-3 whitespace-nowrap">
+                          <span className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-0.5 rounded-full border ${chip.className}`}>
+                            <span className={`w-1.5 h-1.5 rounded-full ${chip.dot}`} />
+                            {chip.label}
+                          </span>
+                        </td>
+
+                        {/* Actions */}
+                        <td
+                          onClick={(e) => e.stopPropagation()}
+                          className="py-3.5 px-4 text-right whitespace-nowrap"
                         >
-                          <Users className="w-3 h-3 text-slate-400" />+{supporterCount} more asked
-                        </span>
-                      )}
-                      {prop.targetSuperAppVersion && (
-                        <span className="inline-flex items-center gap-1 font-mono text-xs">
-                          <Tag className="w-3 h-3 text-slate-400" />v{prop.targetSuperAppVersion}
-                        </span>
-                      )}
-                      {state === 'rejected' && prop.adminDecisionReason && (
-                        <span className="text-rose-500 dark:text-rose-400 truncate max-w-xs">Reason: {prop.adminDecisionReason}</span>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
-                  {codeUrl && state === 'code_ready' && !isRequester && (
-                    <a
-                      href={codeUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl bg-violet-50 text-violet-700 dark:bg-violet-950/50 dark:text-violet-300 border border-violet-200 dark:border-violet-800 hover:bg-violet-100 dark:hover:bg-violet-900/60 transition-colors"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                      <span>View code change</span>
-                    </a>
-                  )}
-                  {!canReview && onViewProgress && (
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => onViewProgress(prop)}
-                      className="text-xs font-semibold px-3.5 py-1.5 rounded-xl flex items-center gap-1.5 cursor-pointer shadow-xs"
-                    >
-                      <ListChecks className="w-3.5 h-3.5" />
-                      <span>Progress</span>
-                    </Button>
-                  )}
-                  {canReview && (
-                    <Button
-                      variant={state === 'pending' || state === 'code_failed' ? 'primary' : 'secondary'}
-                      size="sm"
-                      onClick={() => onSelectProposal(prop)}
-                      className={`text-xs font-semibold px-3.5 py-1.5 rounded-xl flex items-center gap-1.5 cursor-pointer shadow-xs ${
-                        state === 'pending' ? 'bg-brand-600 hover:bg-brand-700 text-white' : ''
-                      }`}
-                    >
-                      {state === 'pending' ? (
-                        <>
-                          <FileCode className="w-3.5 h-3.5" />
-                          <span>Review</span>
-                        </>
-                      ) : state === 'code_failed' ? (
-                        <span>View &amp; retry</span>
-                      ) : (
-                        <span>View</span>
-                      )}
-                    </Button>
-                  )}
-                </div>
-              </Card>
-            );
-          })}
+                          <div className="inline-flex items-center justify-end gap-2">
+                            {codeUrl && state === 'code_ready' && !isRequester && (
+                              <a
+                                href={codeUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-xl bg-violet-50 text-violet-700 dark:bg-violet-950/50 dark:text-violet-300 border border-violet-200 dark:border-violet-800 hover:bg-violet-100 dark:hover:bg-violet-900/60 transition-colors"
+                                title="View code change"
+                              >
+                                <ExternalLink className="w-3.5 h-3.5" />
+                              </a>
+                            )}
+                            {!canReview && onViewProgress && (
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                onClick={() => onViewProgress(prop)}
+                                className="text-xs font-semibold px-3 py-1.5 rounded-xl inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+                              >
+                                <ListChecks className="w-3.5 h-3.5" />
+                                <span>Progress</span>
+                              </Button>
+                            )}
+                            {canReview && (
+                              <Button
+                                variant={state === 'pending' || state === 'code_failed' ? 'primary' : 'secondary'}
+                                size="sm"
+                                onClick={() => onSelectProposal(prop)}
+                                className={`text-xs font-semibold px-3.5 py-1.5 rounded-xl inline-flex items-center gap-1.5 cursor-pointer shadow-xs ${
+                                  state === 'pending' ? 'bg-brand-600 hover:bg-brand-700 text-white' : ''
+                                }`}
+                              >
+                                {state === 'pending' ? (
+                                  <>
+                                    <FileCode className="w-3.5 h-3.5" />
+                                    <span>Review</span>
+                                  </>
+                                ) : state === 'code_failed' ? (
+                                  <span>View &amp; retry</span>
+                                ) : (
+                                  <span>View</span>
+                                )}
+                              </Button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
 
           {totalItems > 0 && (
             <div className="pt-3 border-t border-slate-200/60 dark:border-slate-800/80">

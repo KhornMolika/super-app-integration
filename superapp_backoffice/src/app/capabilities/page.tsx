@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useCallback, useEffect, useState, Suspense } from 'react';
-import { useSearchParams, usePathname } from 'next/navigation';
+import Link from 'next/link';
+import { useRouter, useSearchParams, usePathname } from 'next/navigation';
 import { ProtectedRoute } from '@/components/ProtectedRoute';
 import { useAuth } from '@/lib/auth';
 import { toast } from '@/components/ui/Toast';
@@ -9,13 +10,10 @@ import {
   permissionsApi,
   PermissionProposal,
   CapabilityItem,
-  CodeChange,
 } from '@/api/permissions.api';
 import { unwrapData } from '@/api';
 import { CapabilitiesTab } from '@/components/capabilities/CapabilitiesTab';
 import { ProposalsTab } from '@/components/capabilities/ProposalsTab';
-import { ProposalReviewModal } from '@/components/capabilities/ProposalReviewModal';
-import { ProposalProgressModal } from '@/components/capabilities/ProposalProgress';
 import { useCapabilityView } from '@/components/capabilities/capability-view';
 import { CreateProposalModal } from '@/components/capabilities/CreateProposalModal';
 import { PageHeader } from '@/components/ui/PageHeader';
@@ -26,12 +24,12 @@ import {
   PlusCircle,
   RefreshCw,
   Eye,
-  ArrowRight,
 } from 'lucide-react';
 import { renderCapabilityIcon } from '@/lib/capability-visuals';
 import { useLiveRefresh } from '@/lib/realtime';
 
 function CapabilitiesContent() {
+  const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
@@ -116,11 +114,6 @@ function CapabilitiesContent() {
     }
   };
 
-  // Review Modal State
-  const [selectedProposal, setSelectedProposal] = useState<PermissionProposal | null>(null);
-  // Read-only progress view for people who cannot review
-  const [progressProposal, setProgressProposal] = useState<PermissionProposal | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSyncingGitLab, setIsSyncingGitLab] = useState(false);
   const [showCreateModal, setShowCreateModal] = useState(false);
 
@@ -167,66 +160,6 @@ function CapabilitiesContent() {
 
   const pendingProposalsCount = proposals.filter((p) => p.status === 'PENDING_REVIEW').length;
 
-  const handleApproveWithMr = async (
-    proposal: PermissionProposal,
-    targetVersion: string,
-    targetBranch: string,
-  ): Promise<CodeChange | null | undefined> => {
-    try {
-      setIsSubmitting(true);
-      toast.info('Preparing the Super App update...');
-
-      const res = await permissionsApi.reviewProposal(proposal.id, {
-        decision: 'APPROVED',
-        targetVersion,
-        targetBranch,
-        createMr: true,
-      });
-      const codeChange = res.codeChange ?? null;
-
-      if (codeChange?.status === 'failed') {
-        toast.error('Approved, but the code change could not be prepared. See the details and retry.');
-      } else if (codeChange?.status === 'needs_work') {
-        toast.success('Approved. A task was created for the Super App team.');
-      } else if (codeChange?.status === 'not_needed') {
-        toast.success('Approved. Nothing in the Super App had to change.');
-      } else {
-        toast.success('Approved. The code change is ready for review.');
-      }
-
-      // The modal stays open to show the outcome; refresh the list behind it
-      void loadData();
-      return codeChange;
-    } catch (err: any) {
-      toast.error(`Approval failed: ${err.message || 'Unknown error'}`);
-      return undefined;
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  const handleReject = async (proposal: PermissionProposal, reason: string) => {
-    if (!reason.trim()) {
-      toast.error('Please provide a rejection reason.');
-      return;
-    }
-    try {
-      setIsSubmitting(true);
-      await permissionsApi.reviewProposal(proposal.id, {
-        decision: 'REJECTED',
-        reason: reason.trim(),
-        createMr: false,
-      });
-      toast.success(`Proposal '${proposal.permissionKey}' rejected.`);
-      setSelectedProposal(null);
-      await loadData();
-    } catch (err: any) {
-      toast.error(`Rejection failed: ${err.message || 'Unknown error'}`);
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
   const getPermissionIcon = (key?: string) => renderCapabilityIcon(key);
 
   return (
@@ -261,7 +194,17 @@ function CapabilitiesContent() {
                 </Button>
               )}
 
-              {view.canRequest && (
+              {view.canEditCatalog && activeTab === 'CAPABILITIES' && (
+                <Link
+                  href="/capabilities/new"
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold h-8 px-3 rounded-xl bg-brand-600 hover:bg-brand-700 text-white shadow-xs transition-colors"
+                >
+                  <PlusCircle className="w-3.5 h-3.5" />
+                  <span>Add Capability</span>
+                </Link>
+              )}
+
+              {!view.canEditCatalog && view.canRequest && (
                 <Button
                   type="button"
                   variant="primary"
@@ -276,28 +219,6 @@ function CapabilitiesContent() {
             </>
           }
         />
-
-        {/* Deciders: requests waiting for them */}
-        {view.audience === 'decider' && pendingProposalsCount > 0 && (
-          <button
-            type="button"
-            onClick={() => {
-              handleProposalFilterChange('PENDING');
-              handleTabChange('PROPOSALS');
-            }}
-            className="w-full flex items-center justify-between gap-3 px-4 py-3 rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/30 text-left cursor-pointer hover:border-amber-300 dark:hover:border-amber-800 transition-colors"
-          >
-            <span className="text-xs sm:text-sm font-semibold text-amber-800 dark:text-amber-200">
-              {pendingProposalsCount === 1
-                ? '1 request is waiting for your decision'
-                : `${pendingProposalsCount} requests are waiting for your decision`}
-            </span>
-            <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700 dark:text-amber-300 shrink-0">
-              Review
-              <ArrowRight className="w-3.5 h-3.5" />
-            </span>
-          </button>
-        )}
 
         {/* Streamlined 2-Tab Navigation */}
         <div className="flex border-b border-slate-200 dark:border-slate-800 space-x-6 text-xs sm:text-sm">
@@ -350,7 +271,6 @@ function CapabilitiesContent() {
               loading={loading}
               onSyncGitLab={view.canSync ? handleSyncGitLab : undefined}
               isSyncingGitLab={isSyncingGitLab}
-              onCapabilityCreated={loadData}
               getPermissionIcon={getPermissionIcon}
             />
           )}
@@ -364,25 +284,12 @@ function CapabilitiesContent() {
               setProposalSubFilter={handleProposalFilterChange}
               pendingCount={pendingProposalsCount}
               canReview={view.canReview}
-              onSelectProposal={(prop) => setSelectedProposal(prop)}
-              onViewProgress={(prop) => setProgressProposal(prop)}
+              onSelectProposal={(prop) => router.push(`/capabilities/requests/${prop.id}`)}
+              onViewProgress={(prop) => router.push(`/capabilities/requests/${prop.id}`)}
               currentUserId={user?.id}
             />
           )}
         </div>
-
-        {/* Review Modal */}
-        <ProposalReviewModal
-          proposal={selectedProposal}
-          onClose={() => setSelectedProposal(null)}
-          onApprove={handleApproveWithMr}
-          onReject={handleReject}
-          onChanged={() => void loadData()}
-          isSubmitting={isSubmitting}
-          canApprove={view.canApprove}
-        />
-
-        <ProposalProgressModal proposal={progressProposal} onClose={() => setProgressProposal(null)} />
 
         {/* Create Proposal Modal */}
         <CreateProposalModal

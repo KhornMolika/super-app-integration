@@ -418,7 +418,8 @@ export class MiniappLifecycleHelper {
     }
 
     app.validationStages = initialStages;
-    app.lifecycleStatus = MiniAppLifecycleStatus.SUBMITTED;
+    app.lifecycleStatus = 'PENDING_REVIEW';
+    (app as any).status = 'PENDING_REVIEW';
     app.validationStatus = 'RUNNING';
     await this.miniappRepository.save(app);
     await persistAppVersions(this.miniappRepository, app);
@@ -1254,9 +1255,10 @@ export class MiniappLifecycleHelper {
     }
     assertSecurityScanNotFailed(app);
 
-    // Only after a passed scan (which moves SUBMITTED to IN_REVIEW): not while
+    const scanStatus = String(app.validationStatus || '').toUpperCase();
+    // Only after a passed scan (or when no scan is currently running): not while
     // it runs, not for a draft that was never submitted
-    if (currentStatus === 'SUBMITTED') {
+    if (currentStatus === 'SUBMITTED' || scanStatus === 'RUNNING' || scanStatus === 'QUEUED') {
       throw new BadRequestException(
         'The security scan is still running. It can be approved once the scan has passed.',
       );
@@ -1266,7 +1268,7 @@ export class MiniappLifecycleHelper {
         'This app has not been submitted. The developer must submit it for review first.',
       );
     }
-    if (currentStatus !== 'IN_REVIEW') {
+    if (currentStatus !== 'PENDING_REVIEW' && currentStatus !== 'IN_REVIEW') {
       throw new BadRequestException(
         `App is not in review (current status: ${app.lifecycleStatus || currentStatus})`,
       );
@@ -1336,8 +1338,12 @@ export class MiniappLifecycleHelper {
     // checked when a build needs the package (test build, production release).
     const approvedArchive = await this.assertPackageInMinio(app, 'approve', false);
 
-    app.lifecycleStatus = MiniAppLifecycleStatus.APPROVED;
-    (app as any).status = 'APPROVED';
+    const method = (app.integrationMethod || '').toUpperCase();
+    const isCompiled = method === 'FLUTTER_PACKAGE' || method === 'NATIVE_SDK';
+    const nextApprovedStatus = isCompiled ? 'TESTING' : 'READY_TO_PUBLISH';
+
+    app.lifecycleStatus = nextApprovedStatus;
+    (app as any).status = nextApprovedStatus;
     await this.miniappRepository.save(app);
     await persistAppVersions(this.miniappRepository, app);
     await this.versions?.approveWorking(app, actorId);
@@ -1672,10 +1678,12 @@ export class MiniappLifecycleHelper {
       'APPROVED',
       'BUILDING',
       'IN_REVIEW',
+      'PENDING_REVIEW',
       'TESTING',
       'ACTIVE',
       'BUILD_FAILED',
       'TEST_PASSED',
+      'READY_TO_PUBLISH',
     ];
     if (
       !validStatuses.includes(currentStatus) &&
@@ -1898,12 +1906,13 @@ export class MiniappLifecycleHelper {
       return app;
     }
 
-    // For APPROVED, IN_REVIEW, TESTING, BUILDING, BUILD_FAILED
-    app.lifecycleStatus = MiniAppLifecycleStatus.APPROVED;
+    // For PENDING_REVIEW, TESTING, READY_TO_PUBLISH, APPROVED, BUILDING, BUILD_FAILED
+    app.lifecycleStatus = 'TESTING';
+    (app as any).status = 'TESTING';
     app.availabilityStatus = MiniAppAvailabilityStatus.TESTING;
     app.buildStatus = 'BUILDING';
     app.buildError = null as any;
-    await applyLifecycle(this.miniappRepository, app.id, 'APPROVED', MiniAppAvailabilityStatus.TESTING);
+    await applyLifecycle(this.miniappRepository, app.id, 'TESTING', MiniAppAvailabilityStatus.TESTING);
     app.buildStages = {
       preflight: {
         id: 'preflight',
@@ -2051,29 +2060,29 @@ export class MiniappLifecycleHelper {
       throw new BadRequestException('The test build failed: run it again before marking testing as passed.');
     }
     const oldStatus = app.lifecycleStatus;
-    app.lifecycleStatus = MiniAppLifecycleStatus.TEST_PASSED;
-    (app as any).status = MiniAppLifecycleStatus.TEST_PASSED;
+    app.lifecycleStatus = 'READY_TO_PUBLISH';
+    (app as any).status = 'READY_TO_PUBLISH';
     const saved = await this.miniappRepository.save(app);
     await persistAppVersions(this.miniappRepository, app);
 
     if (app.ownerId) {
       await this.notificationsService.createNotification(
         app.ownerId,
-        'MiniApp Passed Testing',
+        'MiniApp Ready to Publish',
         `MiniApp "${app.name}" passed testing and is ready for production activation.`,
-        'MINIAPP_TEST_PASSED',
+        'MINIAPP_READY_TO_PUBLISH',
         app.id,
       );
     }
     await logActivityFn(
       app.id,
       actorId,
-      'TEST_PASSED',
+      'READY_TO_PUBLISH',
       'Testing Passed',
-      `Test build verified; ready to activate.`,
+      `Test build verified; ready to publish.`,
       'PASS_TESTING',
       { status: oldStatus },
-      { status: MiniAppLifecycleStatus.TEST_PASSED },
+      { status: 'READY_TO_PUBLISH' },
     );
     return saved;
   }
@@ -2100,7 +2109,7 @@ export class MiniappLifecycleHelper {
     ).toUpperCase();
     // Only after a reviewer marked the test build as passed. (availabilityStatus is
     // not a signal: it is TESTING on every new app.)
-    if (currentStatus !== MiniAppLifecycleStatus.TEST_PASSED) {
+    if (currentStatus !== 'READY_TO_PUBLISH' && currentStatus !== MiniAppLifecycleStatus.TEST_PASSED) {
       throw new BadRequestException(
         currentStatus === 'TESTING'
           ? 'Mark the test build as passed (Pass Testing) before activating the mini app.'

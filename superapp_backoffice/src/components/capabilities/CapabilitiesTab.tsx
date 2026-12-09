@@ -19,7 +19,6 @@ import {
   Table as TableIcon,
   LayoutGrid,
   Shield,
-  ShieldCheck,
   ShieldAlert,
 } from 'lucide-react';
 import { Pagination } from '@/components/ui/Pagination';
@@ -37,7 +36,6 @@ interface CapabilitiesTabProps {
   loading?: boolean;
   onSyncGitLab?: () => void;
   isSyncingGitLab?: boolean;
-  onCapabilityCreated?: () => void;
   getPermissionIcon?: (key?: string) => React.ReactNode;
 }
 
@@ -46,7 +44,6 @@ export function CapabilitiesTab({
   loading = false,
   onSyncGitLab,
   isSyncingGitLab = false,
-  onCapabilityCreated,
 }: CapabilitiesTabProps) {
   const view = useCapabilityView();
   const canManageAllowlist = view.canEditCatalog;
@@ -59,30 +56,10 @@ export function CapabilitiesTab({
   const initialMethod = (searchParams?.get('method') as IntegrationMethodOption) || 'ALL';
   const initialAllowlist = (searchParams?.get('allowlist') as 'ALL' | 'ALLOWED' | 'DISALLOWED') || 'ALL';
   const initialPage = Math.max(1, parseInt(searchParams?.get('page') || '1', 10));
-  const initialLimit = Math.max(5, parseInt(searchParams?.get('limit') || '5', 10));
+  const initialLimit = Math.max(5, parseInt(searchParams?.get('limit') || '10', 10));
   const initialView = searchParams?.get('view') === 'grid' ? 'grid' : 'table';
 
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const [showCreateModal, setShowCreateModal] = useState(false);
-  const [creatingCap, setCreatingCap] = useState(false);
-  const [createForm, setCreateForm] = useState({
-    key: '',
-    name: '',
-    description: '',
-    category: 'PLATFORM',
-    minSuperAppVersion: '1.0.0',
-    isActive: true,
-    isAllowed: true,
-    aliasesText: '',
-    pubspecText: '',
-    androidPermsText: '',
-    iosPlistText: '',
-    jsKeywordsText: '',
-    defaultPurpose: '',
-    iosKey: '',
-    androidPermission: '',
-    defaultAction: '',
-  });
   const [searchInput, setSearchInput] = useState(initialSearch);
   const [searchQuery, setSearchQuery] = useState(initialSearch);
   const [selectedCategory, setSelectedCategory] = useState<string>(initialCategory);
@@ -125,7 +102,7 @@ export function CapabilitiesTab({
     if (currentPage > 1) params.set('page', String(currentPage));
     else params.delete('page');
 
-    if (pageSize !== 5) params.set('limit', String(pageSize));
+    if (pageSize !== 10) params.set('limit', String(pageSize));
     else params.delete('limit');
 
     if (viewMode !== 'table') params.set('view', viewMode);
@@ -289,9 +266,11 @@ export function CapabilitiesTab({
   };
 
   const handleResetFilters = () => {
+    setSearchInput('');
     setSearchQuery('');
     setSelectedCategory('ALL');
     setSelectedIntegrationMethod('ALL');
+    setAllowlistFilter('ALL');
     setCurrentPage(1);
   };
 
@@ -346,87 +325,6 @@ export function CapabilitiesTab({
 
   return (
     <div className="space-y-4">
-      {/* SuperAdmin Host Allowlist Status & Scope Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs">
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-brand-50 dark:bg-brand-950/50 text-brand-600 dark:text-brand-400 border border-brand-200/60 dark:border-brand-800/60 flex items-center justify-center shrink-0">
-            <ShieldCheck className="w-5 h-5" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <h4 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">
-                SuperApp Host Capability Whitelist
-              </h4>
-              <span className="text-xs font-mono px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 font-bold border border-emerald-200 dark:border-emerald-800">
-                {allowedCount} of {safeCapabilities.length} Allowed
-              </span>
-            </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Decide which device and bridge capabilities MiniApps are authorized to declare during security validation.
-            </p>
-          </div>
-        </div>
-
-        {/* Allowlist Filter Pills */}
-        <div className="flex items-center gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 shrink-0">
-          <button
-            type="button"
-            onClick={() => {
-              setAllowlistFilter('ALL');
-              setCurrentPage(1);
-            }}
-            className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-              allowlistFilter === 'ALL'
-                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
-            }`}
-          >
-            All ({safeCapabilities.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setAllowlistFilter('ALLOWED');
-              setCurrentPage(1);
-            }}
-            className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all flex items-center gap-1 cursor-pointer ${
-              allowlistFilter === 'ALLOWED'
-                ? 'bg-emerald-600 text-white shadow-xs'
-                : 'text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40'
-            }`}
-          >
-            <Check className="w-3 h-3" />
-            <span>Allowed ({allowedCount})</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setAllowlistFilter('DISALLOWED');
-              setCurrentPage(1);
-            }}
-            className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all flex items-center gap-1 cursor-pointer ${
-              allowlistFilter === 'DISALLOWED'
-                ? 'bg-rose-600 text-white shadow-xs'
-                : 'text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40'
-            }`}
-          >
-            <X className="w-3 h-3" />
-            <span>Disallowed ({disallowedCount})</span>
-          </button>
-        </div>
-
-        {canManageAllowlist && (
-          <button
-            type="button"
-            onClick={() => setShowCreateModal(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-brand-600 hover:bg-brand-700 text-white shadow-xs transition-colors cursor-pointer shrink-0"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Add Capability</span>
-          </button>
-        )}
-      </div>
-
       {/* Search, Filter & View Toggle Toolbar */}
       <SearchFilterBar
         searchValue={searchInput}
@@ -434,16 +332,35 @@ export function CapabilitiesTab({
         searchPlaceholder="Search by name, key, or method (e.g. .postMessage, .takePhoto)..."
         filters={[
           {
-            id: 'category',
-            label: 'Category',
-            value: selectedCategory,
+            id: 'allowlist',
+            label: 'Allowlist',
+            value: allowlistFilter,
             onChange: (val) => {
-              setSelectedCategory(val);
+              setAllowlistFilter(val as 'ALL' | 'ALLOWED' | 'DISALLOWED');
               setCurrentPage(1);
             },
-            options: categoryOptions,
-            dropdownWidth: 'w-52',
+            options: [
+              { value: 'ALL', label: `All (${safeCapabilities.length})` },
+              { value: 'ALLOWED', label: `Allowed (${allowedCount})` },
+              { value: 'DISALLOWED', label: `Blocked (${disallowedCount})` },
+            ],
+            dropdownWidth: 'w-44',
           },
+          ...(safeCapabilities.length >= 15
+            ? [
+                {
+                  id: 'category',
+                  label: 'Category',
+                  value: selectedCategory,
+                  onChange: (val: string) => {
+                    setSelectedCategory(val);
+                    setCurrentPage(1);
+                  },
+                  options: categoryOptions,
+                  dropdownWidth: 'w-52',
+                },
+              ]
+            : []),
           {
             id: 'method',
             label: 'Method',
@@ -469,7 +386,7 @@ export function CapabilitiesTab({
               type="button"
               onClick={() => {
                 setViewMode('table');
-                setPageSize(5);
+                setPageSize(10);
                 setCurrentPage(1);
               }}
               className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
@@ -507,7 +424,9 @@ export function CapabilitiesTab({
       {paginatedItems.length === 0 ? (
         <Card className="p-12 text-center text-slate-400 dark:text-slate-500 space-y-3 bg-white dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 rounded-2xl">
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            No capabilities match your filters &ldquo;{searchQuery || selectedCategory !== 'ALL' ? selectedCategory : selectedIntegrationMethod}&rdquo;.
+            {searchQuery.trim()
+              ? `No capabilities match "${searchQuery.trim()}".`
+              : 'No capabilities match the selected filters.'}
           </p>
           <button
             type="button"
@@ -525,7 +444,6 @@ export function CapabilitiesTab({
               <thead className="bg-slate-50/90 dark:bg-slate-800/60 border-b border-slate-200/80 dark:border-slate-800 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
                 <tr>
                   <th className="py-3 px-4">Capability</th>
-                  <th className="py-3 px-3">Category</th>
                   <th className="py-3 px-3">Integration Method Call</th>
                   <th className="py-3 px-3">Catalog Status</th>
                   <th className="py-3 px-3">Host Allowlist</th>
@@ -583,15 +501,6 @@ export function CapabilitiesTab({
                         </div>
                       </td>
 
-                      {/* Category */}
-                      <td className="py-3.5 px-3 whitespace-nowrap">
-                        <span
-                          className={`inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-semibold ${visual.pillBgColor} ${visual.badgeTextColor} border ${visual.borderColor}`}
-                        >
-                          {visual.category}
-                        </span>
-                      </td>
-
                       {/* Method Call */}
                       <td className="py-3.5 px-3">
                         <div className="inline-flex items-center gap-2 p-1.5 pr-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-800 hover:border-brand-500/40 transition-colors">
@@ -621,34 +530,31 @@ export function CapabilitiesTab({
                         </div>
                       </td>
 
-                      {/* Status & Platform */}
+                      {/* Catalog Status */}
                       <td className="py-3.5 px-3 whitespace-nowrap">
-                        <div className="space-y-0.5">
+                        <span
+                          className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-semibold border ${
+                            isActive
+                              ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/20'
+                              : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
+                          }`}
+                        >
                           <span
-                            className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-semibold border ${
-                              isActive
-                                ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/20'
-                                : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
-                            }`}
-                          >
-                            <span
-                              className={`w-1.5 h-1.5 rounded-full ${isActive ? 'bg-emerald-500' : 'bg-slate-400'}`}
-                            />
-                            <span>{isActive ? 'Active' : 'Deprecated'}</span>
-                          </span>
-                          <div className="text-xs text-slate-400 flex items-center gap-1 font-medium">
-                            <Smartphone className="w-2.5 h-2.5" />
-                            <span>{cap.platform || 'Cross-Platform'}</span>
-                          </div>
-                        </div>
+                            className={`w-1.5 h-1.5 rounded-full ${isActive ? 'bg-emerald-500' : 'bg-slate-400'}`}
+                          />
+                          <span>{isActive ? 'Active' : 'Deprecated'}</span>
+                        </span>
                       </td>
 
                       {/* Host Allowlist Policy Toggle Column */}
                       <td className="py-3.5 px-4 whitespace-nowrap">
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2.5">
                           {canManageAllowlist && (
                             <button
                               type="button"
+                              role="switch"
+                              aria-checked={cap.isAllowed !== false}
+                              aria-label={`${cap.isAllowed !== false ? 'Block' : 'Allow'} ${cap.name}`}
                               disabled={isTogglingId === cap.id}
                               onClick={(e) => {
                                 e.stopPropagation();
@@ -659,7 +565,7 @@ export function CapabilitiesTab({
                                   ? 'bg-emerald-600 dark:bg-emerald-500'
                                   : 'bg-slate-300 dark:bg-slate-700'
                               } ${isTogglingId === cap.id ? 'opacity-50 cursor-not-allowed' : ''}`}
-                              title={`Click to ${cap.isAllowed !== false ? 'disallow' : 'allow'} this capability for MiniApps`}
+                              title={`Click to ${cap.isAllowed !== false ? 'block' : 'allow'} this capability for MiniApps`}
                             >
                               <span
                                 className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-xs ring-0 transition duration-200 ease-in-out ${
@@ -670,23 +576,13 @@ export function CapabilitiesTab({
                           )}
 
                           <span
-                            className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold border transition-colors ${
+                            className={`text-xs font-semibold ${
                               cap.isAllowed !== false
-                                ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
-                                : 'bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300 border-rose-200 dark:border-rose-800'
+                                ? 'text-emerald-700 dark:text-emerald-400'
+                                : 'text-rose-600 dark:text-rose-400'
                             }`}
                           >
-                            {cap.isAllowed !== false ? (
-                              <>
-                                <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
-                                <span>Allowed</span>
-                              </>
-                            ) : (
-                              <>
-                                <X className="w-3 h-3 text-rose-600 dark:text-rose-400" />
-                                <span>Disallowed</span>
-                              </>
-                            )}
+                            {cap.isAllowed !== false ? 'Allowed' : 'Blocked'}
                           </span>
                         </div>
                       </td>
@@ -899,305 +795,6 @@ export function CapabilitiesTab({
             pageSizeOptions={viewMode === 'table' ? [5, 10, 20, 50] : [3, 6, 9, 12]}
             showTotal={true}
           />
-        </div>
-      )}
-
-      {showCreateModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4">
-          <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
-              <div>
-                <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                  Create Dynamic Capability
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Stored in PostgreSQL and immediately used by detection, alias resolution, and gates.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowCreateModal(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <form
-              className="space-y-4 text-xs"
-              onSubmit={async (e) => {
-                e.preventDefault();
-                if (!createForm.key.trim() || !createForm.name.trim()) {
-                  toast.error('Key and Display Name are required.');
-                  return;
-                }
-                const splitCsv = (v: string) =>
-                  v
-                    .split(',')
-                    .map((s) => s.trim())
-                    .filter(Boolean);
-                try {
-                  setCreatingCap(true);
-                  await permissionsApi.create({
-                    key: createForm.key.trim().toLowerCase().replace(/\s+/g, '_'),
-                    name: createForm.name.trim(),
-                    description: createForm.description.trim() || undefined,
-                    category: createForm.category.trim() || 'PLATFORM',
-                    minSuperAppVersion: createForm.minSuperAppVersion.trim() || '1.0.0',
-                    isActive: createForm.isActive,
-                    isAllowed: createForm.isAllowed,
-                    aliases: splitCsv(createForm.aliasesText),
-                    detectionRules: {
-                      pubspecPackages: splitCsv(createForm.pubspecText),
-                      androidPermissions: splitCsv(createForm.androidPermsText),
-                      iosPlistKeys: splitCsv(createForm.iosPlistText),
-                      jsBridgeKeywords: splitCsv(createForm.jsKeywordsText),
-                      defaultPurpose: createForm.defaultPurpose.trim() || undefined,
-                    },
-                    storeMapping: {
-                      iosKey: createForm.iosKey.trim() || undefined,
-                      androidPermission: createForm.androidPermission.trim() || undefined,
-                      defaultAction: createForm.defaultAction.trim() || undefined,
-                    },
-                  });
-                  toast.success(`Capability "${createForm.name.trim()}" created.`);
-                  setShowCreateModal(false);
-                  setCreateForm({
-                    key: '',
-                    name: '',
-                    description: '',
-                    category: 'PLATFORM',
-                    minSuperAppVersion: '1.0.0',
-                    isActive: true,
-                    isAllowed: true,
-                    aliasesText: '',
-                    pubspecText: '',
-                    androidPermsText: '',
-                    iosPlistText: '',
-                    jsKeywordsText: '',
-                    defaultPurpose: '',
-                    iosKey: '',
-                    androidPermission: '',
-                    defaultAction: '',
-                  });
-                  onCapabilityCreated?.();
-                } catch (err: any) {
-                  toast.error(err?.message || 'Failed to create capability.');
-                } finally {
-                  setCreatingCap(false);
-                }
-              }}
-            >
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold mb-1 text-slate-700 dark:text-slate-300">
-                    Capability Key *
-                  </label>
-                  <input
-                    required
-                    value={createForm.key}
-                    onChange={(e) => setCreateForm({ ...createForm, key: e.target.value })}
-                    placeholder="e.g. nfc_reader"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1 text-slate-700 dark:text-slate-300">
-                    Display Name *
-                  </label>
-                  <input
-                    required
-                    value={createForm.name}
-                    onChange={(e) => setCreateForm({ ...createForm, name: e.target.value })}
-                    placeholder="e.g. NFC Smart Card Reader"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1 text-slate-700 dark:text-slate-300">
-                    Category
-                  </label>
-                  <input
-                    value={createForm.category}
-                    onChange={(e) => setCreateForm({ ...createForm, category: e.target.value })}
-                    placeholder="e.g. HARDWARE"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1 text-slate-700 dark:text-slate-300">
-                    Min SuperApp Version
-                  </label>
-                  <input
-                    value={createForm.minSuperAppVersion}
-                    onChange={(e) =>
-                      setCreateForm({ ...createForm, minSuperAppVersion: e.target.value })
-                    }
-                    placeholder="1.0.0"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
-                  />
-                </div>
-                <div className="sm:col-span-2">
-                  <label className="block font-semibold mb-1 text-slate-700 dark:text-slate-300">
-                    Description
-                  </label>
-                  <input
-                    value={createForm.description}
-                    onChange={(e) =>
-                      setCreateForm({ ...createForm, description: e.target.value })
-                    }
-                    placeholder="Short description of what this capability enables"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
-                  />
-                </div>
-                <div className="sm:col-span-2">
-                  <label className="block font-semibold mb-1 text-slate-700 dark:text-slate-300">
-                    Aliases (comma-separated)
-                  </label>
-                  <input
-                    value={createForm.aliasesText}
-                    onChange={(e) =>
-                      setCreateForm({ ...createForm, aliasesText: e.target.value })
-                    }
-                    placeholder="e.g. nfc, contactless, smart_card"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1 text-slate-700 dark:text-slate-300">
-                    Pubspec Packages (comma-separated)
-                  </label>
-                  <input
-                    value={createForm.pubspecText}
-                    onChange={(e) =>
-                      setCreateForm({ ...createForm, pubspecText: e.target.value })
-                    }
-                    placeholder="e.g. nfc_manager"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1 text-slate-700 dark:text-slate-300">
-                    JS Bridge Keywords (comma-separated)
-                  </label>
-                  <input
-                    value={createForm.jsKeywordsText}
-                    onChange={(e) =>
-                      setCreateForm({ ...createForm, jsKeywordsText: e.target.value })
-                    }
-                    placeholder="e.g. nfcScan, readNfc"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1 text-slate-700 dark:text-slate-300">
-                    Android Permissions (comma-separated)
-                  </label>
-                  <input
-                    value={createForm.androidPermsText}
-                    onChange={(e) =>
-                      setCreateForm({ ...createForm, androidPermsText: e.target.value })
-                    }
-                    placeholder="e.g. android.permission.NFC"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1 text-slate-700 dark:text-slate-300">
-                    iOS Info.plist Keys (comma-separated)
-                  </label>
-                  <input
-                    value={createForm.iosPlistText}
-                    onChange={(e) =>
-                      setCreateForm({ ...createForm, iosPlistText: e.target.value })
-                    }
-                    placeholder="e.g. NFCReaderUsageDescription"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1 text-slate-700 dark:text-slate-300">
-                    Store Mapping: iOS Key
-                  </label>
-                  <input
-                    value={createForm.iosKey}
-                    onChange={(e) => setCreateForm({ ...createForm, iosKey: e.target.value })}
-                    placeholder="NFCReaderUsageDescription"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1 text-slate-700 dark:text-slate-300">
-                    Store Mapping: Android Permission
-                  </label>
-                  <input
-                    value={createForm.androidPermission}
-                    onChange={(e) =>
-                      setCreateForm({ ...createForm, androidPermission: e.target.value })
-                    }
-                    placeholder="android.permission.NFC"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
-                  />
-                </div>
-                <div className="sm:col-span-2">
-                  <label className="block font-semibold mb-1 text-slate-700 dark:text-slate-300">
-                    Default Purpose / Action
-                  </label>
-                  <input
-                    value={createForm.defaultPurpose}
-                    onChange={(e) =>
-                      setCreateForm({
-                        ...createForm,
-                        defaultPurpose: e.target.value,
-                        defaultAction: e.target.value,
-                      })
-                    }
-                    placeholder="e.g. scan contactless NFC tags and identity cards"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
-                  />
-                </div>
-                <div className="sm:col-span-2 flex items-center gap-6 pt-1">
-                  <label className="flex items-center gap-2 font-semibold text-slate-700 dark:text-slate-300 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={createForm.isActive}
-                      onChange={(e) =>
-                        setCreateForm({ ...createForm, isActive: e.target.checked })
-                      }
-                    />
-                    <span>Active in Host Shell</span>
-                  </label>
-                  <label className="flex items-center gap-2 font-semibold text-slate-700 dark:text-slate-300 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={createForm.isAllowed}
-                      onChange={(e) =>
-                        setCreateForm({ ...createForm, isAllowed: e.target.checked })
-                      }
-                    />
-                    <span>Allowed by Host Policy</span>
-                  </label>
-                </div>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setShowCreateModal(false)}
-                  className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 font-semibold"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={creatingCap}
-                  className="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-semibold disabled:opacity-50"
-                >
-                  {creatingCap ? 'Creating...' : 'Create Capability'}
-                </button>
-              </div>
-            </form>
-          </div>
         </div>
       )}
     </div>

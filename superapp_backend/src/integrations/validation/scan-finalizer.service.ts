@@ -121,19 +121,19 @@ export class ScanFinalizerService {
         validationReport: app.validationReport,
         validationStages: app.validationStages,
         validationStatus: overallStatus,
-        revisionStatus: overallStatus === 'PASSED' ? 'IN_REVIEW' : 'DRAFT',
+        revisionStatus: overallStatus === 'PASSED' ? 'PENDING_REVIEW' : 'DRAFT',
       };
     }
 
     if (overallStatus === 'PASSED') {
       await this.pipelinePacerService.paceValidationPass(app.name || app.appId);
       app.validationStatus = 'PASSED';
-      const initialStatuses = ['DRAFT', 'SUBMITTED'];
+      const initialStatuses = ['DRAFT', 'PENDING_REVIEW'];
       if (
         (!hasPendingRevision || app.appStatus !== 'LIVE') &&
         initialStatuses.includes(app.lifecycleStatus)
       ) {
-        app.lifecycleStatus = 'IN_REVIEW';
+        app.lifecycleStatus = 'PENDING_REVIEW';
       }
       app.validationErrors = null;
       await this.miniappRepository.save(app);
@@ -155,7 +155,7 @@ export class ScanFinalizerService {
         hasPendingRevision
           ? `All configured ${method} security checks for pending revision passed (${score}/100). Live version remains active.`
           : initialStatuses.includes(app.lifecycleStatus)
-            ? `All configured ${method} security checks passed successfully (${score}/100). Status updated to IN_REVIEW.`
+            ? `All configured ${method} security checks passed successfully (${score}/100). Ready for review in PENDING_REVIEW.`
             : `All configured ${method} security checks passed (${score}/100). Status remains ${app.lifecycleStatus}.`,
         'VALIDATION_SUCCESS',
         app.id,
@@ -228,7 +228,7 @@ export class ScanFinalizerService {
           });
         }
       }
-      const resetToDraftStatuses = ['DRAFT', 'SUBMITTED', 'IN_REVIEW'];
+      const resetToDraftStatuses = ['DRAFT', 'PENDING_REVIEW'];
       if (
         !hasPendingRevision &&
         resetToDraftStatuses.includes(app.lifecycleStatus)

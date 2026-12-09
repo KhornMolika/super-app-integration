@@ -26,13 +26,10 @@ export { VersionStage };
 export enum MiniAppVersionStatus {
   // Working stages:
   DRAFT = 'DRAFT',
-  SUBMITTED = 'SUBMITTED',
-  IN_REVIEW = 'IN_REVIEW',
+  PENDING_REVIEW = 'PENDING_REVIEW',
   CHANGES_REQUESTED = 'CHANGES_REQUESTED',
-  REJECTED = 'REJECTED',
-  APPROVED = 'APPROVED',
   TESTING = 'TESTING',
-  TEST_PASSED = 'TEST_PASSED',
+  READY_TO_PUBLISH = 'READY_TO_PUBLISH',
 
   // Released version statuses:
   /** Current active production version published to end users in the SuperApp catalog. Designated as 'Active' to prevent confusion with App-level status 'Live'. */

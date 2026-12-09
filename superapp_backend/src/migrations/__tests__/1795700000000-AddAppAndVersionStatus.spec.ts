@@ -26,7 +26,7 @@ describe('AddAppAndVersionStatus migration', () => {
   it('adds mini_apps.status and fills it and the version stages from the old columns', async () => {
     const sql = await run('up');
     expect(sql).toContain(`ADD COLUMN IF NOT EXISTS "status" varchar(20) NOT NULL DEFAULT 'DRAFT'`);
-    expect(sql).toMatch(/WHEN 'BUILD_FAILED' THEN 'APPROVED'/);
+    expect(sql).toMatch(/WHEN 'BUILD_FAILED' THEN 'TESTING'/);
     expect(sql).toMatch(/v\."reviewStatus"/);
     expect(sql).toContain('"IDX_mini_app_versions_app_status"');
     expect(sql).not.toMatch(/DROP COLUMN "status"/);

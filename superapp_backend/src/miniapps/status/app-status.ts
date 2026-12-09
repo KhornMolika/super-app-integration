@@ -26,20 +26,35 @@ export enum AppStatus {
   ARCHIVED = 'ARCHIVED',
 }
 
-/** Stages of a version on its way to release (mini_app_versions.status). */
+/** Working stages of a version on its way to release (mini_app_versions.status). */
 export enum VersionStage {
   DRAFT = 'DRAFT',
-  SUBMITTED = 'SUBMITTED',
-  IN_REVIEW = 'IN_REVIEW',
+  PENDING_REVIEW = 'PENDING_REVIEW',
   CHANGES_REQUESTED = 'CHANGES_REQUESTED',
-  REJECTED = 'REJECTED',
-  APPROVED = 'APPROVED',
   TESTING = 'TESTING',
-  TEST_PASSED = 'TEST_PASSED',
+  READY_TO_PUBLISH = 'READY_TO_PUBLISH',
 }
 
-/** Version row statuses once a version left the stages. */
+/** Version row statuses once a version left the working stages. */
 export const RELEASED_VERSION_STATUSES = ['ACTIVE', 'PREVIOUS', 'DEPRECATED'] as const;
+
+/** Unified version status values (working stages + released states). */
+export const VersionStatus = {
+  ...VersionStage,
+  ACTIVE: 'ACTIVE',
+  PREVIOUS: 'PREVIOUS',
+  DEPRECATED: 'DEPRECATED',
+} as const;
+
+export type VersionStatusValue = (typeof VersionStatus)[keyof typeof VersionStatus];
+
+export function isWorkingVersionStatus(status: unknown): boolean {
+  return typeof status === 'string' && IN_PROGRESS_STAGES.includes(status);
+}
+
+export function isReleasedVersionStatus(status: unknown): boolean {
+  return typeof status === 'string' && (RELEASED_VERSION_STATUSES as readonly string[]).includes(status);
+}
 
 /** Statuses of the version being worked on (an unreleased app's row, or a live app's revision row). */
 export const IN_PROGRESS_STAGES: readonly string[] = Object.values(VersionStage);
@@ -66,7 +81,7 @@ export function servingRowOf<T extends { status?: string | null }>(
 ): T | undefined {
   if (!Array.isArray(rows)) return undefined;
   if (preferTesting) {
-    const testing = rows.find((r) => r.status === 'TESTING' || r.status === 'TEST_PASSED');
+    const testing = rows.find((r) => r.status === 'TESTING' || r.status === 'READY_TO_PUBLISH');
     if (testing) return testing;
   }
   return rows.find((r) => r.status === 'ACTIVE') ?? revisionRowOf(rows);
@@ -86,25 +101,24 @@ export function stageOfLifecycle(lifecycle: unknown): VersionStage | 'ACTIVE' | 
     case 'QUARANTINE':
       return VersionStage.DRAFT;
     case 'SUBMITTED':
-      return VersionStage.SUBMITTED;
     case 'IN_REVIEW':
-      return VersionStage.IN_REVIEW;
+    case 'PENDING_REVIEW':
+      return VersionStage.PENDING_REVIEW;
     case 'CHANGES_REQUESTED':
-      return VersionStage.CHANGES_REQUESTED;
     case 'REJECTED':
-      return VersionStage.REJECTED;
-    // Approved, waiting for (or in) its test build: "building" is the build run
+      return VersionStage.CHANGES_REQUESTED;
+    // Approved/Building/Testing all live in TESTING; build run state lives in mini_app_builds
     case 'APPROVED':
     case 'APPROVED_FOR_TESTING':
     case 'BUILDING':
     case 'BUILDING_STAGE_1':
     case 'BUILD_FAILED':
-      return VersionStage.APPROVED;
     case 'TESTING':
       return VersionStage.TESTING;
     case 'TEST_PASSED':
     case 'BUILDING_STAGE_2':
-      return VersionStage.TEST_PASSED;
+    case 'READY_TO_PUBLISH':
+      return VersionStage.READY_TO_PUBLISH;
     case 'ACTIVE':
       return 'ACTIVE';
     default:
@@ -146,7 +160,7 @@ export function lifecycleOf(input: {
   if (status === AppStatus.SUSPENDED && input.everLive) return 'ACTIVE';
   const stage = up(input.stage) || VersionStage.DRAFT;
   if (stage === 'ACTIVE') return 'ACTIVE';
-  if (stage === VersionStage.APPROVED) {
+  if (stage === VersionStage.TESTING) {
     const build = up(input.buildStatus);
     if (BUILD_RUNNING.has(build)) return 'BUILDING';
     if (build === 'FAILED') return 'BUILD_FAILED';
@@ -178,7 +192,7 @@ export function phoneBuildOf(header: unknown): PhoneBuild {
 /** Stages of an unreleased version that test builds carry (including ACTIVE awaiting official release). */
 export const TEST_BUILD_STAGES: readonly string[] = [
   VersionStage.TESTING,
-  VersionStage.TEST_PASSED,
+  VersionStage.READY_TO_PUBLISH,
   'ACTIVE',
 ];
 

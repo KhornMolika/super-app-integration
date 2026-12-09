@@ -498,7 +498,7 @@ export class MiniappMutationHelper {
           packageName:
             data.integrationConfig?.packageName || data.appId || data.name,
           type: 'PRODUCTION',
-          status: 'IN_REVIEW',
+          status: 'PENDING_REVIEW',
           changelog:
             data.changelog || `Initial submission of version ${packageVer}`,
           releasedAt: new Date().toISOString(),
@@ -982,7 +982,7 @@ export class MiniappMutationHelper {
       // infoOnly: nothing that runs on phones changed, so no scan or test
       // build; a Super Admin still reviews it before it is published
       infoOnly: revInfoOnly,
-      revisionStatus: 'IN_REVIEW',
+      revisionStatus: 'PENDING_REVIEW',
       validationStatus: rescan
         ? 'RUNNING'
         : existingRev.validationStatus || 'PASSED',
@@ -1248,7 +1248,7 @@ export class MiniappMutationHelper {
     }
 
     // Submit (or re-submit): back to the security scan. Save as draft: saved only.
-    if (!saveAsDraft) data.lifecycleStatus = 'SUBMITTED';
+    if (!saveAsDraft) data.lifecycleStatus = 'PENDING_REVIEW';
     data.pendingRevision = null;
 
     const merged = this.miniappRepository.merge(existing, data);
@@ -1331,7 +1331,7 @@ export class MiniappMutationHelper {
         'PRODUCTION' | 'TEST' | 'DRAFT',
       status: (merged.lifecycleStatus === 'ACTIVE'
         ? 'ACTIVE'
-        : 'IN_REVIEW') as any,
+        : 'PENDING_REVIEW') as any,
       changelog: data.changelog || `Version update to ${verToAdd}`,
       releasedAt: new Date().toISOString(),
       releasedBy:

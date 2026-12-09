@@ -123,7 +123,6 @@ export interface AuthUser {
 
 interface AuthContextType {
   role: Role;
-  setRole: (role: Role) => void;
   user: AuthUser | null;
   isAuthenticated: boolean;
   isLoading: boolean;
@@ -368,7 +367,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const authValue = useMemo(
     () => ({
       role,
-      setRole: setRoleState,
       user: currentUser,
       isAuthenticated,
       isLoading,

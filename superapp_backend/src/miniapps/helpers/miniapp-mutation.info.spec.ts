@@ -96,7 +96,7 @@ describe('Edit info (PATCH /mini-apps/:id/info)', () => {
         termsUrl: 'https://nova.kh/terms',
         infoOnly: true,
         version: '1.2.1',
-        revisionStatus: 'IN_REVIEW',
+        revisionStatus: 'PENDING_REVIEW',
         validationStatus: 'PASSED',
       }),
     );
@@ -203,7 +203,7 @@ describe('Edit configuration by stage (PATCH /mini-apps/:id)', () => {
     const { helper, validationHelper } = setup();
     const app = draft();
     await helper.update(app, { ...newUrl });
-    expect(app.lifecycleStatus).toBe('SUBMITTED');
+    expect(app.lifecycleStatus).toBe('PENDING_REVIEW');
     expect(validationHelper.validateMiniAppAsync).toHaveBeenCalled();
   });
 
@@ -215,7 +215,7 @@ describe('Edit configuration by stage (PATCH /mini-apps/:id)', () => {
       const { helper, validationHelper } = setup();
       const app = nova({ ...stage, availabilityStatus: 'TESTING' });
       await helper.update(app, { ...newUrl });
-      expect(app.lifecycleStatus).toBe('SUBMITTED');
+      expect(app.lifecycleStatus).toBe('PENDING_REVIEW');
       expect(validationHelper.validateMiniAppAsync).toHaveBeenCalled();
     }
   });
@@ -296,7 +296,7 @@ describe('App ID and slug are fixed after registration', () => {
     });
     expect(app.targetAudience).toBe('ORGANIZATION_ONLY');
     expect(app.pendingRevision).toEqual(
-      expect.objectContaining({ revisionStatus: 'IN_REVIEW' }),
+      expect.objectContaining({ revisionStatus: 'PENDING_REVIEW' }),
     );
     expect(validationHelper.validateMiniAppAsync).toHaveBeenCalled();
   });
@@ -329,7 +329,7 @@ describe('audience changes with the version', () => {
         },
         permissions: [],
         targetAudience: 'PUBLIC',
-        revisionStatus: 'IN_REVIEW',
+        revisionStatus: 'PENDING_REVIEW',
         validationStatus: 'PASSED',
       },
     });

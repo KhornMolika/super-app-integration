@@ -76,22 +76,16 @@ const APP_STATUS: Record<AppStatus, { label: string; tone: Tone; hint: string }>
 
 const STAGE: Record<string, { label: string; tone: Tone; pulse?: boolean }> = {
   DRAFT: { label: 'Draft', tone: 'neutral' },
-  SUBMITTED: { label: 'Submitted', tone: 'attention', pulse: true },
-  IN_REVIEW: { label: 'In review', tone: 'attention' },
+  PENDING_REVIEW: { label: 'Pending review', tone: 'attention' },
   CHANGES_REQUESTED: { label: 'Changes requested', tone: 'attention' },
-  REJECTED: { label: 'Rejected', tone: 'danger' },
-  APPROVED: { label: 'Approved', tone: 'progress' },
   TESTING: { label: 'Testing', tone: 'progress' },
-  TEST_PASSED: { label: 'Test passed', tone: 'progress' },
+  READY_TO_PUBLISH: { label: 'Ready to publish', tone: 'progress' },
   ACTIVE: { label: 'Active', tone: 'success' },
 };
 
 const OLD_LIFECYCLE_STAGE: Record<string, string> = {
-  APPROVED_FOR_TESTING: 'APPROVED',
-  BUILDING: 'APPROVED',
-  BUILDING_STAGE_1: 'APPROVED',
-  BUILD_FAILED: 'APPROVED',
-  BUILDING_STAGE_2: 'TEST_PASSED',
+  BUILDING: 'TESTING',
+  BUILD_FAILED: 'TESTING',
   QUARANTINE: 'DRAFT',
 };
 
@@ -116,8 +110,8 @@ export function versionStageInfo(app: StatusSubject): { label: string; tone: Ton
     }
     return null;
   }
-  // An approved version's test build: the latest build run
-  if (stage === 'APPROVED') {
+  // A version in testing: reflect the latest build run if building/failed
+  if (stage === 'TESTING') {
     const build = up(app.buildStatus);
     if (build === 'BUILDING' || build === 'RUNNING' || build === 'QUEUED') {
       return { label: 'Building', tone: 'progress', pulse: true };

@@ -32,6 +32,7 @@ export function useDashboardData() {
   const [metrics, setMetrics] = useState<DashboardMetrics>({
     totalMiniApps: 0,
     pendingReviews: 0,
+    pendingProposals: 0,
     supportedPermissions: 0,
     superAppTestVersion: 'v0.0.1',
     officialReleaseVersion: 'None yet',
@@ -142,7 +143,8 @@ export function useDashboardData() {
 
       setMetrics({
         totalMiniApps: rawApps.length,
-        pendingReviews: pendingApps.length + pendingProposals.length,
+        pendingReviews: pendingApps.length,
+        pendingProposals: pendingProposals.length,
         supportedPermissions: permissions.length,
         superAppTestVersion: ecosystem?.superAppTestVersion || ecosystem?.superAppVersion || 'v0.0.1',
         officialReleaseVersion: ecosystem?.officialReleaseVersion || 'None yet',

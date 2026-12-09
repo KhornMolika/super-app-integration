@@ -97,7 +97,7 @@ describe('MiniappMutationHelper and homeWidget', () => {
       expect(existing.homeWidget).toBeNull();
       expect(existing.pendingRevision).toMatchObject({
         homeWidget: { widgetClass: 'HrHomeWidget' },
-        revisionStatus: 'IN_REVIEW',
+        revisionStatus: 'PENDING_REVIEW',
         validationStatus: 'RUNNING',
       });
       expect(validationHelper.validateMiniAppAsync).toHaveBeenCalledWith(
@@ -210,7 +210,7 @@ describe('MiniappMutationHelper and homeWidget', () => {
 
       expect(existing.pendingRevision).toMatchObject({
         homeWidget: null,
-        revisionStatus: 'IN_REVIEW',
+        revisionStatus: 'PENDING_REVIEW',
       });
       expect(validationHelper.validateMiniAppAsync).not.toHaveBeenCalled();
     });
