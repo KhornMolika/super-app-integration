@@ -108,7 +108,7 @@ export function Section04SdkContract({
     deeplink: {
       name: "Deep Link Protocol",
       tech: "Standalone Partner App (Native / Hybrid / Cross-Platform)",
-      pkg: "@fsasuperapp/miniapp-deeplink-sdk",
+      pkg: "No SDK required (OS URL Scheme)",
       pkgBadge: "Universal Link / URI Scheme",
       runtime: "Decoupled Mobile App launched via OS URL Intent Handoff",
       icon: <Link2 className="w-4 h-4 text-amber-500" />,
@@ -211,11 +211,11 @@ export function Section04SdkContract({
             ) : (
               <>
                 <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                  Install protocol helper and register custom URI scheme in OS manifests:
+                  <strong>No SDK package is required.</strong> Register your custom URI scheme in OS manifests and configure optional fallbacks in Backoffice:
                 </p>
                 <div className="p-3 bg-slate-900 text-slate-200 font-mono text-xs rounded-lg space-y-1 border border-slate-800 overflow-x-auto">
-                  <p className="text-amber-300 whitespace-nowrap">pnpm add @fsasuperapp/miniapp-deeplink-sdk</p>
-                  <p className="text-slate-400 whitespace-nowrap"># URI Scheme: fsahr://attendance/open</p>
+                  <p className="text-amber-300 whitespace-nowrap">Required: urlScheme = fsahr://attendance/open</p>
+                  <p className="text-slate-400 whitespace-nowrap">Optional: packageName, playStoreUrl, bundleId, appStoreUrl, webFallbackUrl</p>
                 </div>
               </>
             )}
@@ -475,7 +475,7 @@ export function Section04SdkContract({
         {activeMethodTab === "webview" && (
           <div className="space-y-6">
             {/* Visual Codebase File Structure */}
-            <div className="p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/80 space-y-3">
+            <div className="p-5 rounded-2xl border border-slate-300/85 dark:border-slate-700/80 shadow-[0_4px_14px_-3px_rgba(15,23,42,0.11),0_2px_4px_-1px_rgba(15,23,42,0.06)] dark:shadow-lg dark:shadow-black/25 ring-1 ring-slate-900/[0.03] dark:ring-white/[0.04] bg-white dark:bg-slate-900/75 space-y-3">
               <h5 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider flex items-center gap-2">
                 <FolderTree className="w-4 h-4 text-brand-500" />
                 Where SDK Files Live in Your Web Project (React / Vue / Next.js / Vite)
@@ -493,7 +493,7 @@ export function Section04SdkContract({
 
             {/* Step-by-Step Code Walkthrough */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-              <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/50 space-y-2">
+              <div className="p-4 rounded-xl border border-slate-300/85 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900/75 shadow-xs space-y-2">
                 <strong className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
                   <span className="w-5 h-5 rounded-full bg-brand-500 text-white flex items-center justify-center text-xs font-bold">1</span>
                   Setup Scoped NPM Registry &amp; Install
@@ -503,11 +503,10 @@ export function Section04SdkContract({
                 </p>
                 <div className="p-2.5 bg-slate-900 text-slate-200 font-mono text-xs rounded-lg space-y-1 border border-slate-800">
                   <p className="text-brand-300">pnpm add @fsasuperapp/miniapp-web-sdk</p>
-                  <p className="text-slate-400"># or for HTML5 CDN: &lt;script src="...min.js"&gt;&lt;/script&gt;</p>
                 </div>
               </div>
 
-              <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/50 space-y-2">
+              <div className="p-4 rounded-xl border border-slate-300/85 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900/75 shadow-xs space-y-2">
                 <strong className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
                   <span className="w-5 h-5 rounded-full bg-brand-500 text-white flex items-center justify-center text-xs font-bold">2</span>
                   Startup Ready Handshake
@@ -521,7 +520,7 @@ export function Section04SdkContract({
                 </div>
               </div>
 
-              <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/50 space-y-2">
+              <div className="p-4 rounded-xl border border-slate-300/85 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900/75 shadow-xs space-y-2">
                 <strong className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
                   <span className="w-5 h-5 rounded-full bg-brand-500 text-white flex items-center justify-center text-xs font-bold">3</span>
                   Access Auth Token &amp; Staff Profile
@@ -535,7 +534,7 @@ export function Section04SdkContract({
                 </div>
               </div>
 
-              <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/50 space-y-2">
+              <div className="p-4 rounded-xl border border-slate-300/85 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900/75 shadow-xs space-y-2">
                 <strong className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
                   <span className="w-5 h-5 rounded-full bg-brand-500 text-white flex items-center justify-center text-xs font-bold">4</span>
                   Feature Check &amp; Graceful Exit
@@ -787,7 +786,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(<StaffPortalApp />)
         {activeMethodTab === "flutter" && (
           <div className="space-y-6">
             {/* Visual Codebase File Structure */}
-            <div className="p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/80 space-y-3">
+            <div className="p-5 rounded-2xl border border-slate-300/85 dark:border-slate-700/80 shadow-[0_4px_14px_-3px_rgba(15,23,42,0.11),0_2px_4px_-1px_rgba(15,23,42,0.06)] dark:shadow-lg dark:shadow-black/25 ring-1 ring-slate-900/[0.03] dark:ring-white/[0.04] bg-white dark:bg-slate-900/75 space-y-3">
               <h5 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider flex items-center gap-2">
                 <FolderTree className="w-4 h-4 text-indigo-500" />
                 Where SDK Files Live in Your Flutter Package
@@ -805,7 +804,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(<StaffPortalApp />)
 
             {/* Step-by-Step Code Walkthrough */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-              <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/50 space-y-2">
+              <div className="p-4 rounded-xl border border-slate-300/85 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900/75 shadow-xs space-y-2">
                 <strong className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
                   <span className="w-5 h-5 rounded-full bg-indigo-500 text-white flex items-center justify-center text-xs font-bold">1</span>
                   Private Pub Token &amp; pubspec.yaml
@@ -819,7 +818,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(<StaffPortalApp />)
                 </div>
               </div>
 
-              <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/50 space-y-2">
+              <div className="p-4 rounded-xl border border-slate-300/85 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900/75 shadow-xs space-y-2">
                 <strong className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
                   <span className="w-5 h-5 rounded-full bg-indigo-500 text-white flex items-center justify-center text-xs font-bold">2</span>
                   Extend MiniAppWidget (Never runApp)
@@ -834,7 +833,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(<StaffPortalApp />)
                 </div>
               </div>
 
-              <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/50 space-y-2">
+              <div className="p-4 rounded-xl border border-slate-300/85 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900/75 shadow-xs space-y-2">
                 <strong className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
                   <span className="w-5 h-5 rounded-full bg-indigo-500 text-white flex items-center justify-center text-xs font-bold">3</span>
                   Access MiniAppContext for Staff Auth
@@ -848,7 +847,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(<StaffPortalApp />)
                 </div>
               </div>
 
-              <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/50 space-y-2">
+              <div className="p-4 rounded-xl border border-slate-300/85 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900/75 shadow-xs space-y-2">
                 <strong className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
                   <span className="w-5 h-5 rounded-full bg-indigo-500 text-white flex items-center justify-center text-xs font-bold">4</span>
                   Introspect &amp; Exit Safe
@@ -1049,53 +1048,53 @@ dependencies:
         {activeMethodTab === "native" && (
           <div className="space-y-6">
             {/* Visual Codebase File Structure */}
-            <div className="p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/80 space-y-3">
+            <div className="p-5 rounded-2xl border border-slate-300/85 dark:border-slate-700/80 shadow-[0_4px_14px_-3px_rgba(15,23,42,0.11),0_2px_4px_-1px_rgba(15,23,42,0.06)] dark:shadow-lg dark:shadow-black/25 ring-1 ring-slate-900/[0.03] dark:ring-white/[0.04] bg-white dark:bg-slate-900/75 space-y-3">
               <h5 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider flex items-center gap-2">
                 <FolderTree className="w-4 h-4 text-emerald-500" />
                 Where SDK Files Live in Your Native Projects (Android &amp; iOS)
               </h5>
-              <div className="p-3 bg-slate-950 text-slate-200 font-mono text-xs rounded-xl border border-slate-800 space-y-1">
+              <div className="p-3 bg-slate-950 text-slate-200 font-mono text-xs rounded-xl border border-slate-800 space-y-1 overflow-x-auto">
                 <p className="text-slate-400">fsa-hr-native-app/</p>
-                <p className="text-emerald-300">├── android/app/libs/fsasuperapp-native-sdk.aar  <span className="text-slate-500">&lt;-- Android compiled library</span></p>
-                <p className="text-emerald-300">├── android/.../MiniAppPlugin.kt                 <span className="text-slate-500">&lt;-- Implements FSAMiniAppNativePlugin</span></p>
-                <p className="text-indigo-300">├── ios/Frameworks/FSASuperAppNativeSDK.xcframework<span className="text-slate-500">&lt;-- iOS binary framework</span></p>
-                <p className="text-indigo-300">└── ios/.../MiniAppPlugin.swift                  <span className="text-slate-500">&lt;-- Implements FSASuperAppMiniAppNativeProtocol</span></p>
+                <p className="text-emerald-300 whitespace-nowrap">├── android/app/libs/fsasuperapp-native-sdk.aar  <span className="text-slate-500">&lt;-- Android compiled library</span></p>
+                <p className="text-emerald-300 whitespace-nowrap">├── android/.../MiniAppEntry.kt                  <span className="text-slate-500">&lt;-- object implementing FSAMiniAppNativeEntry</span></p>
+                <p className="text-indigo-300 whitespace-nowrap">├── ios/Frameworks/FSASuperAppNativeSDK.xcframework<span className="text-slate-500">&lt;-- iOS binary framework</span></p>
+                <p className="text-indigo-300 whitespace-nowrap">└── ios/.../MiniAppEntry.swift                   <span className="text-slate-500">&lt;-- @objc class conforming to FSAMiniAppNativeProtocol</span></p>
               </div>
             </div>
 
             {/* Step-by-Step Code Walkthrough */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-              <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/50 space-y-2">
+              <div className="p-4 rounded-xl border border-slate-300/85 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900/75 shadow-xs space-y-2 min-w-0">
                 <strong className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
                   <span className="w-5 h-5 rounded-full bg-emerald-500 text-white flex items-center justify-center text-xs font-bold">1</span>
-                  Android: FSAMiniAppNativePlugin
+                  Android: FSAMiniAppNativeEntry
                 </strong>
                 <p className="text-slate-600 dark:text-slate-400">
-                  Implement the plugin interface, attach to the host context, and pre-check capability support:
+                  Expose a Kotlin <code className="font-mono">object</code> implementing <code className="font-mono">FSAMiniAppNativeEntry</code> (any object name works; set it in <code className="font-mono">androidObjectName</code>):
                 </p>
-                <div className="p-2.5 bg-slate-900 text-slate-200 font-mono text-xs rounded-lg space-y-1 border border-slate-800">
-                  <p className="text-emerald-300">class MiniAppPlugin : FSAMiniAppNativePlugin &#123;</p>
-                  <p className="text-slate-300 pl-2">override fun initialize(ctx: Context, appCtx: MiniAppNativeContext) &#123; ... &#125;</p>
+                <div className="p-2.5 bg-slate-900 text-slate-200 font-mono text-xs rounded-lg space-y-1 border border-slate-800 overflow-x-auto">
+                  <p className="text-emerald-300 whitespace-nowrap">object MiniAppEntry : FSAMiniAppNativeEntry &#123;</p>
+                  <p className="text-slate-300 pl-2 whitespace-nowrap">override fun initialize(ctx: Context, appCtx: MiniAppNativeContext) &#123; ... &#125;</p>
                   <p className="text-emerald-300">&#125;</p>
                 </div>
               </div>
 
-              <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/50 space-y-2">
+              <div className="p-4 rounded-xl border border-slate-300/85 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900/75 shadow-xs space-y-2 min-w-0">
                 <strong className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
                   <span className="w-5 h-5 rounded-full bg-emerald-500 text-white flex items-center justify-center text-xs font-bold">2</span>
-                  iOS: FSASuperAppMiniAppNativeProtocol
+                  iOS: FSAMiniAppNativeProtocol
                 </strong>
                 <p className="text-slate-600 dark:text-slate-400">
-                  Implement the Swift protocol and store the active session context for platform services:
+                  Expose an <code className="font-mono">@objc</code> class conforming to <code className="font-mono">FSAMiniAppNativeProtocol</code> (set its name in <code className="font-mono">iosTypeName</code>):
                 </p>
-                <div className="p-2.5 bg-slate-900 text-slate-200 font-mono text-xs rounded-lg space-y-1 border border-slate-800">
-                  <p className="text-indigo-300">@objc public class MiniAppPlugin: NSObject, FSASuperAppMiniAppNativeProtocol &#123;</p>
-                  <p className="text-slate-300 pl-2">public static func initialize(with context: MiniAppNativeContext) &#123; ... &#125;</p>
+                <div className="p-2.5 bg-slate-900 text-slate-200 font-mono text-xs rounded-lg space-y-1 border border-slate-800 overflow-x-auto">
+                  <p className="text-indigo-300 whitespace-nowrap">@objc public class MiniAppEntry: NSObject, FSAMiniAppNativeProtocol &#123;</p>
+                  <p className="text-slate-300 pl-2 whitespace-nowrap">public static func initialize(with context: MiniAppNativeContext) &#123; ... &#125;</p>
                   <p className="text-indigo-300">&#125;</p>
                 </div>
               </div>
 
-              <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/50 space-y-2">
+              <div className="p-4 rounded-xl border border-slate-300/85 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900/75 shadow-xs space-y-2 min-w-0">
                 <strong className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
                   <span className="w-5 h-5 rounded-full bg-emerald-500 text-white flex items-center justify-center text-xs font-bold">3</span>
                   Present Staff Portal UI View
@@ -1103,13 +1102,13 @@ dependencies:
                 <p className="text-slate-600 dark:text-slate-400">
                   Launch your HR Activity or UIViewController from the presenter view passed by host:
                 </p>
-                <div className="p-2.5 bg-slate-900 text-slate-200 font-mono text-xs rounded-lg space-y-1 border border-slate-800">
-                  <p className="text-sky-300">{'// Android: activity.startActivity(Intent(activity, StaffPortalActivity::class.java))'}</p>
-                  <p className="text-sky-300">{'// iOS: presenter.present(navController, animated: true)'}</p>
+                <div className="p-2.5 bg-slate-900 text-slate-200 font-mono text-xs rounded-lg space-y-1 border border-slate-800 overflow-x-auto">
+                  <p className="text-sky-300 whitespace-nowrap">{'// Android: activity.startActivity(Intent(activity, StaffPortalActivity::class.java))'}</p>
+                  <p className="text-sky-300 whitespace-nowrap">{'// iOS: presenter.present(navController, animated: true)'}</p>
                 </div>
               </div>
 
-              <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/50 space-y-2">
+              <div className="p-4 rounded-xl border border-slate-300/85 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900/75 shadow-xs space-y-2 min-w-0">
                 <strong className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
                   <span className="w-5 h-5 rounded-full bg-emerald-500 text-white flex items-center justify-center text-xs font-bold">4</span>
                   Return Result &amp; Terminate
@@ -1117,9 +1116,9 @@ dependencies:
                 <p className="text-slate-600 dark:text-slate-400">
                   Deliver the task outcome callback to the host shell and dismiss cleanly:
                 </p>
-                <div className="p-2.5 bg-slate-900 text-slate-200 font-mono text-xs rounded-lg space-y-1 border border-slate-800">
-                  <p className="text-purple-300">callback(mapOf("status" to "completed", "staffId" to "EMP-8842"))</p>
-                  <p className="text-rose-300">appCtx.navigation.terminateSession()</p>
+                <div className="p-2.5 bg-slate-900 text-slate-200 font-mono text-xs rounded-lg space-y-1 border border-slate-800 overflow-x-auto">
+                  <p className="text-purple-300 whitespace-nowrap">callback(mapOf("status" to "completed", "staffId" to "EMP-8842"))</p>
+                  <p className="text-rose-300 whitespace-nowrap">appCtx.navigation.terminateSession()</p>
                 </div>
               </div>
             </div>
@@ -1128,17 +1127,17 @@ dependencies:
             <VSCodeEditor
               files={[
                 {
-                  filename: "MiniAppPlugin.kt",
+                  filename: "MiniAppEntry.kt",
                   language: "kotlin",
                   code: `package com.fsa.enterprise.hr
 
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
-import com.fsasuperapp.miniapp.native_sdk.FSAMiniAppNativePlugin
+import com.fsasuperapp.miniapp.native_sdk.FSAMiniAppNativeEntry
 import com.fsasuperapp.miniapp.native_sdk.MiniAppNativeContext
 
-class MiniAppPlugin : FSAMiniAppNativePlugin {
+object MiniAppEntry : FSAMiniAppNativeEntry {
     private var staffId: String? = null
     private var employeeName: String? = null
     private var jwtToken: String? = null
@@ -1169,13 +1168,13 @@ class MiniAppPlugin : FSAMiniAppNativePlugin {
 }`,
                 },
                 {
-                  filename: "MiniAppPlugin.swift",
+                  filename: "MiniAppEntry.swift",
                   language: "swift",
                   code: `import Foundation
 import UIKit
 import FSASuperAppMiniAppNativeSDK
 
-@objc public class MiniAppPlugin: NSObject, FSASuperAppMiniAppNativeProtocol {
+@objc public class MiniAppEntry: NSObject, FSAMiniAppNativeProtocol {
     private static var currentSession: MiniAppNativeContext?
 
     public static func initialize(with context: MiniAppNativeContext) {
@@ -1225,116 +1224,71 @@ import FSASuperAppMiniAppNativeSDK
         {activeMethodTab === "deeplink" && (
           <div className="space-y-6">
             {/* Visual Codebase File Structure */}
-            <div className="p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/80 space-y-3">
+            <div className="p-5 rounded-2xl border border-slate-300/85 dark:border-slate-700/80 shadow-[0_4px_14px_-3px_rgba(15,23,42,0.11),0_2px_4px_-1px_rgba(15,23,42,0.06)] dark:shadow-lg dark:shadow-black/25 ring-1 ring-slate-900/[0.03] dark:ring-white/[0.04] bg-white dark:bg-slate-900/75 space-y-3">
               <h5 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider flex items-center gap-2">
                 <FolderTree className="w-4 h-4 text-amber-500" />
                 Where Deep Link Files Live in Your Standalone Application
               </h5>
-              <div className="p-3 bg-slate-950 text-slate-200 font-mono text-xs rounded-xl border border-slate-800 space-y-1">
+              <div className="p-3 bg-slate-950 text-slate-200 font-mono text-xs rounded-xl border border-slate-800 space-y-1 overflow-x-auto">
                 <p className="text-slate-400">fsa-hr-standalone-app/</p>
-                <p className="text-amber-300">├── android/app/src/main/AndroidManifest.xml<span className="text-slate-500">&lt;-- &lt;intent-filter&gt; with fsahr://</span></p>
-                <p className="text-amber-300">├── ios/Runner/Info.plist                   <span className="text-slate-500">&lt;-- CFBundleURLSchemes with fsahr</span></p>
-                <p className="text-slate-400">└── src/</p>
-                <p className="text-emerald-300">    └── services/deepLinkHandler.ts         <span className="text-slate-500">&lt;-- @fsasuperapp/miniapp-deeplink-sdk</span></p>
+                <p className="text-amber-300">├── android/app/src/main/AndroidManifest.xml<span className="text-slate-500"> &lt;-- &lt;intent-filter&gt; with fsahr://</span></p>
+                <p className="text-amber-300">└── ios/Runner/Info.plist                   <span className="text-slate-500"> &lt;-- CFBundleURLSchemes with fsahr</span></p>
               </div>
             </div>
 
-            {/* Step-by-Step Code Walkthrough */}
+            {/* Step-by-Step Walkthrough */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-              <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/50 space-y-2">
+              <div className="p-4 rounded-xl border border-slate-300/85 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900/75 shadow-xs space-y-2">
                 <strong className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
                   <span className="w-5 h-5 rounded-full bg-amber-500 text-white flex items-center justify-center text-xs font-bold">1</span>
                   Register URI Scheme in Backoffice Portal
                 </strong>
                 <p className="text-slate-600 dark:text-slate-400">
-                  Register your custom URI scheme and store fallback URLs in the registration form:
+                  Provide your required custom <code className="font-mono">urlScheme</code> and optional Android Package Name, iOS Bundle ID, Store URLs, and HTTPS Web Fallback URL:
                 </p>
-                <div className="p-2.5 bg-slate-900 text-slate-200 font-mono text-xs rounded-lg space-y-1 border border-slate-800">
-                  <p className="text-brand-300">Scheme: fsahr://attendance/open</p>
-                  <p className="text-slate-400">Android: com.fsa.enterprise.hr | iOS: https://apps.apple.com/...</p>
+                <div className="p-2.5 bg-slate-900 text-slate-200 font-mono text-xs rounded-lg space-y-1 border border-slate-800 overflow-x-auto">
+                  <p className="text-brand-300">urlScheme: fsahr://attendance/open</p>
+                  <p className="text-slate-400">Android: com.fsa.enterprise.hr | iOS: kh.gov.fsa.hr</p>
                 </div>
               </div>
 
-              <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/50 space-y-2">
+              <div className="p-4 rounded-xl border border-slate-300/85 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900/75 shadow-xs space-y-2">
                 <strong className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
                   <span className="w-5 h-5 rounded-full bg-amber-500 text-white flex items-center justify-center text-xs font-bold">2</span>
-                  Receive Incoming Launch Intent
+                  Declare Scheme in Android &amp; iOS Manifests
                 </strong>
                 <p className="text-slate-600 dark:text-slate-400">
-                  The SuperApp initiates the handoff with verified user ID, short-lived JWT, and return callback URL:
+                  No SuperApp SDK is needed. Ensure your standalone app declares the matching <code className="font-mono">intent-filter</code> (Android) and <code className="font-mono">CFBundleURLSchemes</code> (iOS).
                 </p>
-                <div className="p-2.5 bg-slate-900 text-slate-200 font-mono text-xs rounded-lg space-y-1 border border-slate-800">
-                  <p className="text-purple-300">fsahr://attendance/open?token=...&amp;callbackUrl=...</p>
+                <div className="p-2.5 bg-slate-900 text-slate-200 font-mono text-xs rounded-lg space-y-1 border border-slate-800 overflow-x-auto">
+                  <p className="text-purple-300">fsahr://attendance/open</p>
                 </div>
               </div>
 
-              <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/50 space-y-2">
+              <div className="p-4 rounded-xl border border-slate-300/85 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900/75 shadow-xs space-y-2">
                 <strong className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
                   <span className="w-5 h-5 rounded-full bg-amber-500 text-white flex items-center justify-center text-xs font-bold">3</span>
-                  Decode Session via DeepLink Helper
+                  Automatic Install &amp; Web Fallbacks
                 </strong>
                 <p className="text-slate-600 dark:text-slate-400">
-                  Use the helper library to parse parameters and validate signature integrity:
+                  If the app is not installed on the user&apos;s phone, SuperApp falls back to your configured Play Store / App Store link or HTTPS Web Fallback URL.
                 </p>
-                <div className="p-2.5 bg-slate-900 text-slate-200 font-mono text-xs rounded-lg space-y-1 border border-slate-800">
-                  <p className="text-sky-300">const session = FSASuperAppDeepLink.parseIncomingUrl(url);</p>
-                  <p className="text-slate-400">console.log(session.userId, session.token);</p>
-                </div>
               </div>
 
-              <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/50 space-y-2">
+              <div className="p-4 rounded-xl border border-slate-300/85 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900/75 shadow-xs space-y-2">
                 <strong className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
                   <span className="w-5 h-5 rounded-full bg-amber-500 text-white flex items-center justify-center text-xs font-bold">4</span>
-                  Redirect User Back to SuperApp
+                  Fast-Track Approval (No APK Build)
                 </strong>
                 <p className="text-slate-600 dark:text-slate-400">
-                  Construct verified callback URL and return user seamlessly to the SuperApp host:
+                  Because no code runs inside SuperApp, approved Deep Link apps skip Test APK compilation and move directly to <code className="font-mono">Ready to publish</code>.
                 </p>
-                <div className="p-2.5 bg-slate-900 text-slate-200 font-mono text-xs rounded-lg space-y-1 border border-slate-800">
-                  <p className="text-emerald-300">window.location.href = session.buildCallbackUrl(&#123; ... &#125;);</p>
-                </div>
               </div>
             </div>
 
             {/* Live Deep Link VSCode Editor */}
             <VSCodeEditor
               files={[
-                {
-                  filename: "deepLinkHandler.ts",
-                  language: "typescript",
-                  code: `import { FSASuperAppDeepLink } from '@fsasuperapp/miniapp-deeplink-sdk';
-
-/**
- * Handle incoming launch intent from SuperApp
- */
-export function handleIncomingDeepLink() {
-  const currentUrl = window.location.href;
-
-  // 1. Parse and verify SuperApp handoff session
-  const session = FSASuperAppDeepLink.parseIncomingUrl(currentUrl);
-
-  console.log('Authenticated Staff ID:', session.userId);
-  console.log('SuperApp JWT Token:', session.token);
-  console.log('Return Callback URL:', session.callbackUrl);
-
-  return session;
-}
-
-/**
- * Return employee to SuperApp upon task completion
- */
-export function returnToSuperApp(session: any, recordId: string) {
-  // 2. Build verified callback URI with execution outcome
-  const redirectUrl = session.buildCallbackUrl({
-    status: 'completed',
-    recordId: recordId,
-    timestamp: Date.now(),
-  });
-
-  // Handoff back to SuperApp deep router
-  window.location.href = redirectUrl;
-}`,
-                },
                 {
                   filename: "AndroidManifest.xml",
                   language: "xml",

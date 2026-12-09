@@ -90,7 +90,7 @@ export function Section02GeneralRequirements({
   return (
     <div className="space-y-6 text-base text-slate-600 dark:text-slate-300">
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div id="req-identity" className="border border-slate-200 dark:border-slate-700/80 rounded-2xl p-5 bg-white dark:bg-slate-900/95 shadow-xs dark:ring-1 dark:ring-white/[0.04] scroll-mt-40">
+        <div id="req-identity" className="p-5 rounded-2xl border border-slate-300/85 dark:border-slate-700/80 shadow-[0_4px_14px_-3px_rgba(15,23,42,0.11),0_2px_4px_-1px_rgba(15,23,42,0.06)] dark:shadow-lg dark:shadow-black/25 ring-1 ring-slate-900/[0.03] dark:ring-white/[0.04] bg-white dark:bg-slate-900/95 scroll-mt-40">
           <h5 className="font-bold text-slate-900 dark:text-white text-base flex items-center gap-2 mb-2">
             <TagIcon /> MiniApp Identity
           </h5>
@@ -105,7 +105,7 @@ export function Section02GeneralRequirements({
           </p>
         </div>
 
-        <div id="req-semver" className="border border-slate-200 dark:border-slate-700/80 rounded-2xl p-5 bg-white dark:bg-slate-900/95 shadow-xs dark:ring-1 dark:ring-white/[0.04] scroll-mt-40">
+        <div id="req-semver" className="p-5 rounded-2xl border border-slate-300/85 dark:border-slate-700/80 shadow-[0_4px_14px_-3px_rgba(15,23,42,0.11),0_2px_4px_-1px_rgba(15,23,42,0.06)] dark:shadow-lg dark:shadow-black/25 ring-1 ring-slate-900/[0.03] dark:ring-white/[0.04] bg-white dark:bg-slate-900/95 scroll-mt-40">
           <h5 className="font-bold text-slate-900 dark:text-white text-base flex items-center gap-2 mb-2">
             <HashIcon /> Semantic Versioning
           </h5>
@@ -121,12 +121,12 @@ export function Section02GeneralRequirements({
         </div>
       </div>
 
-      <div id="req-environments" className="p-5 rounded-2xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-900/95 shadow-xs dark:ring-1 dark:ring-white/[0.04] space-y-3 scroll-mt-40">
+      <div id="req-environments" className="p-5 rounded-2xl border border-slate-300/85 dark:border-slate-700/80 shadow-[0_4px_14px_-3px_rgba(15,23,42,0.11),0_2px_4px_-1px_rgba(15,23,42,0.06)] dark:shadow-lg dark:shadow-black/25 ring-1 ring-slate-900/[0.03] dark:ring-white/[0.04] bg-white dark:bg-slate-900/95 space-y-3 scroll-mt-40">
         <h5 className="font-semibold text-slate-900 dark:text-white text-xs uppercase tracking-wider">
           Runtime Stages (Sandbox vs. Production)
         </h5>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-sm">
-          <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-700/80">
+          <div className="p-4 rounded-xl bg-slate-100/85 dark:bg-slate-950/70 border border-slate-300/85 dark:border-slate-700/80">
             <span className="font-bold text-amber-600 dark:text-amber-400 block mb-1 text-xs uppercase tracking-wider">
               {copy.sandboxTitle}
             </span>
@@ -134,7 +134,7 @@ export function Section02GeneralRequirements({
               {copy.sandboxDesc}
             </p>
           </div>
-          <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-700/80">
+          <div className="p-4 rounded-xl bg-slate-100/85 dark:bg-slate-950/70 border border-slate-300/85 dark:border-slate-700/80">
             <span className="font-bold text-emerald-600 dark:text-emerald-400 block mb-1 text-xs uppercase tracking-wider">
               Live Production
             </span>

@@ -1,30 +1,103 @@
 "use client";
 
 import React from "react";
-import dynamic from "next/dynamic";
+import LifecycleFlow from "@/components/ui/LifecycleFlow";
 
-const LifecycleFlow = dynamic(() => import("@/components/ui/LifecycleFlow"), {
-  ssr: false,
-  loading: () => (
-    <div className="h-64 w-full flex items-center justify-center text-xs text-slate-400 bg-slate-100/50 dark:bg-slate-800/40 rounded-xl animate-pulse">
-      Loading lifecycle diagram...
-    </div>
-  ),
-});
+const APP_STATUSES = [
+  {
+    status: "DRAFT",
+    label: "Draft",
+    visibility: "Not visible on phones",
+    desc: "New MiniApp before its first version is activated. Developers can edit info, configure integration, and submit for review.",
+    badgeClass: "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700",
+    dotClass: "bg-slate-400",
+  },
+  {
+    status: "LIVE",
+    label: "Live",
+    visibility: "Visible & openable on phones",
+    desc: "At least one ACTIVE version is serving end users. New working versions can be developed and reviewed in parallel without downtime.",
+    badgeClass: "bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700",
+    dotClass: "bg-emerald-500",
+  },
+  {
+    status: "SUSPENDED",
+    label: "Suspended",
+    visibility: "Temporarily hidden from users",
+    desc: "Super Admin paused catalog visibility. Can be resumed back to LIVE or archived cleanly.",
+    badgeClass: "bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border-amber-300 dark:border-amber-700",
+    dotClass: "bg-amber-500",
+  },
+  {
+    status: "ARCHIVED",
+    label: "Archived",
+    visibility: "Retired from catalog",
+    desc: "Decommissioned by Super Admin. Can be restored as DRAFT or permanently deleted.",
+    badgeClass: "bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-300 dark:border-rose-700",
+    dotClass: "bg-rose-500",
+  },
+];
 
 export function Section08ValidationLifecycle() {
   return (
-    <div className="space-y-6 text-base text-slate-600 dark:text-slate-300">
+    <div className="space-y-8 text-base text-slate-600 dark:text-slate-300">
       <p className="leading-relaxed">
-        MiniApps use two orthogonal status axes: <strong>App Status</strong> (<code className="font-mono text-xs">DRAFT</code>, <code className="font-mono text-xs">LIVE</code>, <code className="font-mono text-xs">SUSPENDED</code>, <code className="font-mono text-xs">ARCHIVED</code>) controls catalog visibility on phones, while <strong>Version Status</strong> (8 states) tracks each version from draft submission through review, testing, and release.
+        MiniApps separate visibility on phones from version release state using two independent axes: <strong>App Status</strong> and <strong>Version Status</strong>.
       </p>
 
-      <div className="p-4 rounded-2xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/50 dark:bg-slate-900/60">
-        <LifecycleFlow />
+      {/* Part 1: App Status (4 States) */}
+      <div className="space-y-3">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <h4 className="font-bold text-slate-900 dark:text-white text-base">
+            1. App Status — &ldquo;Can users open it on phones?&rdquo;
+          </h4>
+          <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
+            4 States: DRAFT • LIVE • SUSPENDED • ARCHIVED
+          </span>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+          {APP_STATUSES.map((item) => (
+            <div
+              key={item.status}
+              className="p-4 rounded-xl border border-slate-300/85 dark:border-slate-700/80 shadow-[0_4px_14px_-3px_rgba(15,23,42,0.09),0_2px_4px_-1px_rgba(15,23,42,0.05)] dark:shadow-lg dark:shadow-black/25 bg-white dark:bg-slate-900/75 flex flex-col justify-between gap-2.5"
+            >
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-mono font-bold border ${item.badgeClass}`}>
+                    <span className={`w-1.5 h-1.5 rounded-full ${item.dotClass}`} />
+                    {item.status}
+                  </span>
+                </div>
+                <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                  {item.visibility}
+                </div>
+              </div>
+              <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                {item.desc}
+              </p>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Part 2: Version Status (8 States) */}
+      <div className="space-y-4">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <h4 className="font-bold text-slate-900 dark:text-white text-base">
+            2. Version Status — &ldquo;Where is this version?&rdquo;
+          </h4>
+          <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
+            8 States: 5 Working • 3 Released
+          </span>
+        </div>
+
+        <div className="p-4 rounded-2xl border border-slate-300/85 dark:border-slate-700/80 bg-slate-100/80 dark:bg-slate-900/60 shadow-xs">
+          <LifecycleFlow />
+        </div>
       </div>
 
       {/* Version Status Progression Table */}
-      <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-900/95 shadow-sm">
+      <div className="overflow-x-auto rounded-xl border border-slate-300/85 dark:border-slate-700/80 bg-white dark:bg-slate-900/95 shadow-[0_4px_14px_-3px_rgba(15,23,42,0.11),0_2px_4px_-1px_rgba(15,23,42,0.06)] dark:shadow-lg dark:shadow-black/25 ring-1 ring-slate-900/[0.03] dark:ring-white/[0.04]">
         <table className="w-full text-left text-xs border-collapse">
           <thead>
             <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-800/60 text-slate-900 dark:text-slate-100 font-semibold">
@@ -88,7 +161,7 @@ export function Section08ValidationLifecycle() {
       </div>
 
       {/* Pre-Submission Enterprise Audit Checklist */}
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/80 p-6 space-y-4 shadow-xs">
+      <div className="rounded-2xl border border-slate-300/85 dark:border-slate-700/80 shadow-[0_4px_14px_-3px_rgba(15,23,42,0.11),0_2px_4px_-1px_rgba(15,23,42,0.06)] dark:shadow-lg dark:shadow-black/25 ring-1 ring-slate-900/[0.03] dark:ring-white/[0.04] bg-white dark:bg-slate-900/75 p-6 space-y-4 shadow-xs">
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center font-bold">
@@ -103,23 +176,23 @@ export function Section08ValidationLifecycle() {
               </p>
             </div>
           </div>
-          <span className="text-xs font-mono px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 font-semibold">
-            Pass Rate: 98%
+          <span className="text-xs font-mono px-2.5 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 font-semibold">
+            Pre-Submission Gate
           </span>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs pt-1">
-          <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40 space-y-1">
+          <div className="p-3.5 rounded-xl border border-slate-300/85 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-800/40 space-y-1">
             <strong className="text-slate-900 dark:text-slate-100 flex items-center gap-2">
               <span className="w-4 h-4 rounded-full bg-emerald-500 text-white flex items-center justify-center text-xs font-bold">1</span>
               canIUse() Capability Introspection
             </strong>
             <p className="text-slate-600 dark:text-slate-400 text-xs">
-              Every native hardware call (<code className="font-mono">notification</code>, <code className="font-mono">camera</code>, <code className="font-mono">storage</code>) must be guarded with a pre-flight check.
+              Every native hardware call (<code className="font-mono">get_location</code>, <code className="font-mono">scan_qr_code</code>, <code className="font-mono">secure_storage</code>) must be guarded with a pre-flight check.
             </p>
           </div>
 
-          <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40 space-y-1">
+          <div className="p-3.5 rounded-xl border border-slate-300/85 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-800/40 space-y-1">
             <strong className="text-slate-900 dark:text-slate-100 flex items-center gap-2">
               <span className="w-4 h-4 rounded-full bg-emerald-500 text-white flex items-center justify-center text-xs font-bold">2</span>
               Capsule Safe Area Margin
@@ -129,7 +202,7 @@ export function Section08ValidationLifecycle() {
             </p>
           </div>
 
-          <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40 space-y-1">
+          <div className="p-3.5 rounded-xl border border-slate-300/85 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-800/40 space-y-1">
             <strong className="text-slate-900 dark:text-slate-100 flex items-center gap-2">
               <span className="w-4 h-4 rounded-full bg-emerald-500 text-white flex items-center justify-center text-xs font-bold">3</span>
               Clean Exit &amp; Process Preservation
@@ -139,7 +212,7 @@ export function Section08ValidationLifecycle() {
             </p>
           </div>
 
-          <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40 space-y-1">
+          <div className="p-3.5 rounded-xl border border-slate-300/85 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-800/40 space-y-1">
             <strong className="text-slate-900 dark:text-slate-100 flex items-center gap-2">
               <span className="w-4 h-4 rounded-full bg-emerald-500 text-white flex items-center justify-center text-xs font-bold">4</span>
               Secure Staff Token Handling
@@ -149,7 +222,7 @@ export function Section08ValidationLifecycle() {
             </p>
           </div>
 
-          <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40 space-y-1">
+          <div className="p-3.5 rounded-xl border border-slate-300/85 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-800/40 space-y-1">
             <strong className="text-slate-900 dark:text-slate-100 flex items-center gap-2">
               <span className="w-4 h-4 rounded-full bg-emerald-500 text-white flex items-center justify-center text-xs font-bold">5</span>
               Offline Graceful Degradation
@@ -159,7 +232,7 @@ export function Section08ValidationLifecycle() {
             </p>
           </div>
 
-          <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40 space-y-1">
+          <div className="p-3.5 rounded-xl border border-slate-300/85 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-800/40 space-y-1">
             <strong className="text-slate-900 dark:text-slate-100 flex items-center gap-2">
               <span className="w-4 h-4 rounded-full bg-emerald-500 text-white flex items-center justify-center text-xs font-bold">6</span>
               Backend Domain Whitelisting

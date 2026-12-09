@@ -68,13 +68,13 @@ const QUICKSTART_BY_METHOD: Record<
     subtitle: "Deep Link integration (launching your standalone mobile app) in 3 steps:",
     step1Title: "Configure URI Scheme & Store Fallbacks",
     step1Desc:
-      "Define your custom URI scheme (e.g. myapp://open), Android package/Play Store, iOS Bundle ID/App Store, and optional HTTPS fallback.",
+      "Define your custom URI scheme (e.g. myapp://open), plus optional Android Package Name / Play Store URL, iOS Bundle ID / App Store URL, and HTTPS Web Fallback URL.",
     step2Desc:
-      "Use @fsasuperapp/miniapp-deeplink-sdk in your app to parse incoming SuperApp session tokens and handle return callbacks.",
+      "No SDK required — simply handle the incoming custom URL scheme in your app's AndroidManifest.xml and iOS Info.plist.",
     step3Desc:
       "Register in Backoffice. Automated checks validate your URIs and move approved apps directly to Ready to Publish (no APK build needed).",
     mentalDesc:
-      "The SuperApp hands off the user session to your standalone installed app via custom URL scheme / Universal Links with callback support.",
+      "The SuperApp launches your standalone installed app via its custom URL scheme, with automatic store or HTTPS web fallbacks.",
   },
 };
 
@@ -88,7 +88,7 @@ export function Section01Overview({
   return (
     <div className="space-y-8 text-slate-600 dark:text-slate-300">
       {/* 3-Step Quickstart Timeline */}
-      <div id="overview-quickstart" className="p-6 rounded-2xl bg-gradient-to-br from-slate-50 via-brand-50/20 to-slate-50 dark:from-slate-900/60 dark:via-brand-950/20 dark:to-slate-900/60 border border-slate-200 dark:border-slate-800 scroll-mt-40">
+      <div id="overview-quickstart" className="p-6 rounded-2xl bg-gradient-to-br from-slate-50 via-brand-50/35 to-slate-100/70 dark:from-slate-900/60 dark:via-brand-950/20 dark:to-slate-900/60 border border-slate-300/85 dark:border-slate-800 shadow-[0_2px_10px_-3px_rgba(15,23,42,0.07)] dark:shadow-none scroll-mt-40">
         <h4 className="text-base font-bold text-slate-900 dark:text-white mb-2">
           MiniApp Integration in 3 Steps
         </h4>
@@ -97,7 +97,7 @@ export function Section01Overview({
         </p>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs relative">
+          <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-300/85 dark:border-slate-800 shadow-[0_3px_10px_-2px_rgba(15,23,42,0.1)] dark:shadow-none ring-1 ring-slate-900/[0.03] dark:ring-0 relative">
             <div className="w-7 h-7 rounded-full bg-brand-500 text-white font-bold text-xs flex items-center justify-center mb-3">
               1
             </div>
@@ -109,7 +109,7 @@ export function Section01Overview({
             </p>
           </div>
 
-          <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs relative">
+          <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-300/85 dark:border-slate-800 shadow-[0_3px_10px_-2px_rgba(15,23,42,0.1)] dark:shadow-none ring-1 ring-slate-900/[0.03] dark:ring-0 relative">
             <div className="w-7 h-7 rounded-full bg-indigo-500 text-white font-bold text-xs flex items-center justify-center mb-3">
               2
             </div>
@@ -121,7 +121,7 @@ export function Section01Overview({
             </p>
           </div>
 
-          <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs relative">
+          <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-300/85 dark:border-slate-800 shadow-[0_3px_10px_-2px_rgba(15,23,42,0.1)] dark:shadow-none ring-1 ring-slate-900/[0.03] dark:ring-0 relative">
             <div className="w-7 h-7 rounded-full bg-emerald-500 text-white font-bold text-xs flex items-center justify-center mb-3">
               3
             </div>
@@ -136,7 +136,7 @@ export function Section01Overview({
       </div>
 
       {/* Mental Model Architecture Card */}
-      <div id="overview-mental-model" className="p-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/50 space-y-3 scroll-mt-40">
+      <div id="overview-mental-model" className="p-6 rounded-2xl border border-slate-300/85 dark:border-slate-700/80 shadow-[0_4px_14px_-3px_rgba(15,23,42,0.11),0_2px_4px_-1px_rgba(15,23,42,0.06)] dark:shadow-lg dark:shadow-black/25 ring-1 ring-slate-900/[0.03] dark:ring-white/[0.04] bg-white dark:bg-slate-900/75 space-y-3 scroll-mt-40">
         <h4 className="text-base font-bold text-slate-900 dark:text-white">
           Runtime Mental Model
         </h4>
@@ -153,7 +153,7 @@ export function Section01Overview({
         </h4>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {/* Role 1: MiniApp Developer */}
-          <div className="p-5 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700/80 space-y-3">
+          <div className="p-5 rounded-xl bg-slate-100/80 dark:bg-slate-900/75 border border-slate-200 dark:border-slate-700/80 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-lg bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-400 flex items-center justify-center">
@@ -174,7 +174,7 @@ export function Section01Overview({
           </div>
 
           {/* Role 2: Platform Review & Automated Verification */}
-          <div className="p-5 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700/80 space-y-3">
+          <div className="p-5 rounded-xl bg-slate-100/80 dark:bg-slate-900/75 border border-slate-200 dark:border-slate-700/80 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-lg bg-emerald-100 dark:bg-emerald-900/40 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">

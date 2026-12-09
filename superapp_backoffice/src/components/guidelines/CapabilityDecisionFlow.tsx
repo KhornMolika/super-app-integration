@@ -1,180 +1,130 @@
 "use client";
 
-import React, { useMemo } from 'react';
-import {
-  ReactFlow,
-  Background,
-  Controls,
-  Handle,
-  Position,
-  BackgroundVariant,
-  useNodesState,
-  useEdgesState,
-} from '@xyflow/react';
-import '@xyflow/react/dist/style.css';
+import React from "react";
 
-const DecisionNode = ({ data }: { data: any }) => {
+function StraightArrow({
+  direction,
+  label,
+  tone = "slate",
+}: {
+  direction: "down" | "right";
+  label?: string;
+  tone?: "slate" | "emerald" | "rose";
+}) {
+  const strokeColor =
+    tone === "emerald"
+      ? "stroke-emerald-500 dark:stroke-emerald-400"
+      : tone === "rose"
+        ? "stroke-rose-500 dark:stroke-rose-400"
+        : "stroke-slate-400 dark:stroke-slate-500";
+
+  const labelStyle =
+    tone === "emerald"
+      ? "bg-emerald-50 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 border-emerald-300/80 dark:border-emerald-700/70"
+      : tone === "rose"
+        ? "bg-rose-50 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 border-rose-300/80 dark:border-rose-700/70"
+        : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-700";
+
+  if (direction === "right") {
+    return (
+      <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center">
+          <svg width="26" height="12" viewBox="0 0 26 12" fill="none" aria-hidden="true">
+            <line x1="0" y1="6" x2="20" y2="6" strokeWidth="1.75" className={strokeColor} />
+            <path d="M16 2L22 6L16 10" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className={strokeColor} />
+          </svg>
+        </div>
+        {label && (
+          <span className={`px-2 py-0.5 rounded-full border text-[11px] font-bold ${labelStyle}`}>
+            {label}
+          </span>
+        )}
+        <svg width="18" height="12" viewBox="0 0 18 12" fill="none" aria-hidden="true">
+          <line x1="0" y1="6" x2="14" y2="6" strokeWidth="1.75" className={strokeColor} />
+          <path d="M10 2L16 6L10 10" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className={strokeColor} />
+        </svg>
+      </div>
+    );
+  }
+
   return (
-    <div
-      className={`px-3.5 py-2.5 rounded-xl shadow-sm border-2 text-center min-w-[170px] ${data.colorClass}`}
-    >
-      {data.hasTop && (
-        <Handle
-          type="target"
-          position={Position.Top}
-          id="top"
-          className="!w-2 !h-2 !bg-slate-400 !border-0"
-        />
+    <div className="flex flex-col items-center py-1">
+      <svg width="14" height="22" viewBox="0 0 14 22" fill="none" aria-hidden="true">
+        <line x1="7" y1="0" x2="7" y2="18" strokeWidth="1.75" className={strokeColor} />
+        <path d="M3 14L7 20L11 14" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className={strokeColor} />
+      </svg>
+      {label && (
+        <span className={`my-1 px-2 py-0.5 rounded-full border text-[11px] font-bold ${labelStyle}`}>
+          {label}
+        </span>
       )}
-      {data.hasLeft && (
-        <Handle
-          type="target"
-          position={Position.Left}
-          id="left"
-          className="!w-2 !h-2 !bg-slate-400 !border-0"
-        />
-      )}
-      <div className="text-xs font-bold">{data.label}</div>
-      {data.sublabel && (
-        <div className="text-xs opacity-80 mt-0.5">{data.sublabel}</div>
-      )}
-      {data.hasBottom && (
-        <Handle
-          type="source"
-          position={Position.Bottom}
-          id="bottom"
-          className="!w-2 !h-2 !bg-slate-400 !border-0"
-        />
-      )}
-      {data.hasRight && (
-        <Handle
-          type="source"
-          position={Position.Right}
-          id="right"
-          className="!w-2 !h-2 !bg-slate-400 !border-0"
-        />
+      {label && (
+        <svg width="14" height="16" viewBox="0 0 14 16" fill="none" aria-hidden="true">
+          <line x1="7" y1="0" x2="7" y2="12" strokeWidth="1.75" className={strokeColor} />
+          <path d="M3 8L7 14L11 8" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className={strokeColor} />
+        </svg>
       )}
     </div>
   );
-};
-
-const initialNodes = [
-  {
-    id: 'declare',
-    type: 'decisionNode',
-    position: { x: 160, y: 15 },
-    data: {
-      label: '1. MiniApp Requests N Scopes',
-      sublabel: 'Marked Required or Optional',
-      colorClass:
-        'bg-white text-slate-800 border-slate-300 dark:bg-slate-800 dark:text-slate-100 dark:border-slate-600',
-      hasBottom: true,
-    },
-  },
-  {
-    id: 'check',
-    type: 'decisionNode',
-    position: { x: 150, y: 105 },
-    data: {
-      label: '2. Required Scope Unsupported?',
-      sublabel: 'Checked against Host Allowlist',
-      colorClass:
-        'bg-amber-50 text-amber-900 border-amber-400 dark:bg-amber-950/50 dark:text-amber-200 dark:border-amber-600',
-      hasTop: true,
-      hasBottom: true,
-      hasRight: true,
-    },
-  },
-  {
-    id: 'reject',
-    type: 'decisionNode',
-    position: { x: 420, y: 105 },
-    data: {
-      label: 'REJECT MiniApp',
-      sublabel: 'Missing required capability',
-      colorClass:
-        'bg-rose-50 text-rose-800 border-rose-400 dark:bg-rose-950/60 dark:text-rose-200 dark:border-rose-600',
-      hasLeft: true,
-    },
-  },
-  {
-    id: 'approve',
-    type: 'decisionNode',
-    position: { x: 145, y: 205 },
-    data: {
-      label: '3. Approved & JIT Consent',
-      sublabel: 'Supported exposed • Unsupported disabled',
-      colorClass:
-        'bg-emerald-50 text-emerald-800 border-emerald-500 dark:bg-emerald-950/60 dark:text-emerald-200 dark:border-emerald-500',
-      hasTop: true,
-    },
-  },
-];
-
-const initialEdges = [
-  {
-    id: 'e-declare-check',
-    source: 'declare',
-    sourceHandle: 'bottom',
-    target: 'check',
-    targetHandle: 'top',
-    type: 'smoothstep',
-    animated: true,
-    style: { stroke: '#94a3b8', strokeWidth: 2 },
-  },
-  {
-    id: 'e-check-reject',
-    source: 'check',
-    sourceHandle: 'right',
-    target: 'reject',
-    targetHandle: 'left',
-    label: 'Yes',
-    type: 'smoothstep',
-    style: { stroke: '#f43f5e', strokeWidth: 2 },
-  },
-  {
-    id: 'e-check-approve',
-    source: 'check',
-    sourceHandle: 'bottom',
-    target: 'approve',
-    targetHandle: 'top',
-    label: 'No',
-    type: 'smoothstep',
-    animated: true,
-    style: { stroke: '#10b981', strokeWidth: 2 },
-  },
-];
+}
 
 export default function CapabilityDecisionFlow() {
-  const nodeTypes = useMemo(() => ({ decisionNode: DecisionNode }), []);
-  const [nodes, , onNodesChange] = useNodesState(initialNodes);
-  const [edges, , onEdgesChange] = useEdgesState(initialEdges);
-
   return (
-    <div
-      style={{ width: '100%', height: '285px' }}
-      className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden bg-white/70 dark:bg-slate-950/70 shadow-inner"
-    >
-      <ReactFlow
-        nodes={nodes}
-        edges={edges}
-        onNodesChange={onNodesChange}
-        onEdgesChange={onEdgesChange}
-        nodeTypes={nodeTypes}
-        fitView
-        minZoom={0.6}
-        maxZoom={1.3}
-        attributionPosition="bottom-right"
-      >
-        <Controls showInteractive={false} />
-        <Background
-          variant={BackgroundVariant.Dots}
-          gap={16}
-          size={1}
-          color="#94a3b8"
-          className="opacity-40"
-        />
-      </ReactFlow>
+    <div className="p-6 rounded-2xl border border-slate-300/85 dark:border-slate-800 bg-slate-100/75 dark:bg-slate-950/70 shadow-xs">
+      <div className="flex flex-col items-center">
+        {/* Step 1 */}
+        <div className="w-full max-w-sm px-4 py-3 rounded-xl border border-slate-300/90 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xs text-center">
+          <div className="text-xs font-bold text-slate-900 dark:text-white">
+            1. MiniApp Requests N Scopes
+          </div>
+          <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            Marked Required or Optional
+          </div>
+        </div>
+
+        <StraightArrow direction="down" />
+
+        {/* Step 2 + Reject Branch */}
+        <div className="w-full flex flex-col md:flex-row items-center justify-center gap-3">
+          <div className="w-full max-w-sm px-4 py-3 rounded-xl border-2 border-amber-400/90 dark:border-amber-500/70 bg-amber-50/90 dark:bg-amber-950/30 shadow-xs text-center">
+            <div className="text-xs font-bold text-amber-950 dark:text-amber-200">
+              2. Required Scope Unsupported?
+            </div>
+            <div className="text-xs text-amber-800 dark:text-amber-300/90 mt-0.5">
+              Checked against Host Allowlist
+            </div>
+          </div>
+
+          <div className="hidden md:flex items-center">
+            <StraightArrow direction="right" label="Yes" tone="rose" />
+          </div>
+          <div className="flex md:hidden">
+            <StraightArrow direction="down" label="Yes" tone="rose" />
+          </div>
+
+          <div className="w-full md:w-auto min-w-[210px] px-4 py-3 rounded-xl border-2 border-rose-400/90 dark:border-rose-500/70 bg-rose-50/90 dark:bg-rose-950/30 shadow-xs text-center">
+            <div className="text-xs font-bold text-rose-950 dark:text-rose-200">
+              REJECT MiniApp
+            </div>
+            <div className="text-xs text-rose-700 dark:text-rose-300/90 mt-0.5">
+              Missing required capability
+            </div>
+          </div>
+        </div>
+
+        {/* No Branch */}
+        <StraightArrow direction="down" label="No" tone="emerald" />
+
+        {/* Step 3 */}
+        <div className="w-full max-w-sm px-4 py-3 rounded-xl border-2 border-emerald-400/90 dark:border-emerald-500/70 bg-emerald-50/90 dark:bg-emerald-950/30 shadow-xs text-center">
+          <div className="text-xs font-bold text-emerald-950 dark:text-emerald-200">
+            3. Approved &amp; JIT Consent
+          </div>
+          <div className="text-xs text-emerald-700 dark:text-emerald-300/90 mt-0.5">
+            Supported exposed • Unsupported disabled
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

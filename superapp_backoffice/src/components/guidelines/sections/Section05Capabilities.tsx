@@ -2,19 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
-import dynamic from "next/dynamic";
-
-const CapabilityDecisionFlow = dynamic(
-  () => import("@/components/guidelines/CapabilityDecisionFlow"),
-  {
-    ssr: false,
-    loading: () => (
-      <div className="h-[285px] w-full flex items-center justify-center bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-sm text-slate-400">
-        Loading Decision Flow Graph...
-      </div>
-    ),
-  },
-);
+import CapabilityDecisionFlow from "@/components/guidelines/CapabilityDecisionFlow";
 import { ShieldIcon, SearchIcon, SparklesIcon, CheckCircleIcon, ArrowRightIcon } from "@/components/ui/Icons";
 import { PlusCircle, RefreshCw } from "lucide-react";
 import { permissionsApi, CapabilityItem } from "@/api/permissions.api";
@@ -39,41 +27,67 @@ function getCapabilitySyntax(
   method: IntegrationMethodTab,
   defaultJs?: string
 ): CapabilitySyntax {
+  const key = capKey.toLowerCase();
+  const canonicalMethodMap: Record<string, string> = {
+    get_location: "getLocation",
+    location: "getLocation",
+    scan_qr_code: "scanQRCode",
+    camera: "scanQRCode",
+    take_photo: "takePhoto",
+    photo_library: "pickPhoto",
+    biometric_auth: "authenticateBiometric",
+    biometrics: "authenticateBiometric",
+    nfc: "readNfc",
+    secure_storage: "secureStorage",
+    storage: "secureStorage",
+    notification: "showNotification",
+  };
+  const camelMethod = canonicalMethodMap[key] || capKey;
+
   switch (method) {
     case "flutter": {
       const map: Record<string, CapabilitySyntax> = {
-        camera: { code: "await appCtx.capabilities.scanQRCode()", lang: "Dart", returnType: "Future<String?>" },
-        location: { code: "await appCtx.capabilities.getLocation()", lang: "Dart", returnType: "Future<LocationData>" },
-        biometrics: { code: "await appCtx.capabilities.authenticateBiometric()", lang: "Dart", returnType: "Future<bool>" },
-        storage: { code: "await appCtx.capabilities.getSecureStorage(key)", lang: "Dart", returnType: "Future<String?>" },
-        notification: { code: "await appCtx.capabilities.showNotification(title, body)", lang: "Dart", returnType: "Future<void>" },
+        getLocation: { code: "await appCtx.capabilities.getLocation()", lang: "Dart", returnType: "Future<LocationData>" },
+        scanQRCode: { code: "await appCtx.capabilities.scanQRCode()", lang: "Dart", returnType: "Future<ScanQrCodeResult>" },
+        takePhoto: { code: "await appCtx.capabilities.takePhoto()", lang: "Dart", returnType: "Future<PhotoResult>" },
+        pickPhoto: { code: "await appCtx.capabilities.pickPhoto()", lang: "Dart", returnType: "Future<PhotoResult>" },
+        authenticateBiometric: { code: "await appCtx.capabilities.authenticateBiometric()", lang: "Dart", returnType: "Future<bool>" },
+        readNfc: { code: "await appCtx.capabilities.readNfc()", lang: "Dart", returnType: "Future<NfcTagResult>" },
+        secureStorage: { code: "await appCtx.capabilities.secureStorage(action: 'get', key: key)", lang: "Dart", returnType: "Future<String?>" },
+        showNotification: { code: "await appCtx.capabilities.showNotification(title, body)", lang: "Dart", returnType: "Future<void>" },
       };
-      return map[capKey] || { code: `await appCtx.capabilities.${capKey}()`, lang: "Dart", returnType: "Future<dynamic>" };
+      return map[camelMethod] || { code: `await appCtx.capabilities.${camelMethod}()`, lang: "Dart", returnType: "Future<dynamic>" };
     }
     case "native": {
       const map: Record<string, CapabilitySyntax> = {
-        camera: { code: "appCtx.capabilities.scanQRCode { qr -> ... }", lang: "Kotlin / Swift", returnType: "Result<String>" },
-        location: { code: "appCtx.capabilities.getLocation { loc -> ... }", lang: "Kotlin / Swift", returnType: "Result<Location>" },
-        biometrics: { code: "appCtx.capabilities.authenticateBiometric(prompt, cb)", lang: "Kotlin / Swift", returnType: "Result<Boolean>" },
-        storage: { code: "appCtx.capabilities.getSecureStorage(key)", lang: "Kotlin / Swift", returnType: "String?" },
-        notification: { code: "appCtx.capabilities.showNotification(notification)", lang: "Kotlin / Swift", returnType: "Unit / Void" },
+        getLocation: { code: "appCtx.capabilities.getLocation { loc -> ... }", lang: "Kotlin / Swift", returnType: "Result<Location>" },
+        scanQRCode: { code: "appCtx.capabilities.scanQRCode { qr -> ... }", lang: "Kotlin / Swift", returnType: "Result<String>" },
+        takePhoto: { code: "appCtx.capabilities.takePhoto { photo -> ... }", lang: "Kotlin / Swift", returnType: "Result<Photo>" },
+        pickPhoto: { code: "appCtx.capabilities.pickPhoto { photo -> ... }", lang: "Kotlin / Swift", returnType: "Result<Photo>" },
+        authenticateBiometric: { code: "appCtx.capabilities.authenticateBiometric(reason) { ok -> ... }", lang: "Kotlin / Swift", returnType: "Result<Boolean>" },
+        readNfc: { code: "appCtx.capabilities.readNfc { tag -> ... }", lang: "Kotlin / Swift", returnType: "Result<NfcTag>" },
+        secureStorage: { code: 'appCtx.capabilities.secureStorage("get", key)', lang: "Kotlin / Swift", returnType: "String?" },
+        showNotification: { code: "appCtx.capabilities.showNotification(notification)", lang: "Kotlin / Swift", returnType: "Unit / Void" },
       };
-      return map[capKey] || { code: `appCtx.capabilities.invoke("${capKey}", cb)`, lang: "Kotlin / Swift", returnType: "Result<Any>" };
+      return map[camelMethod] || { code: `appCtx.capabilities.invoke("${capKey}", cb)`, lang: "Kotlin / Swift", returnType: "Result<Any>" };
     }
     case "deeplink": {
-      const map: Record<string, CapabilitySyntax> = {
-        camera: { code: "fsa://camera/scan?callback_url=fsahr://qr", lang: "URI Protocol", returnType: "URI Redirect" },
-        location: { code: "fsa://location/get?callback_url=fsahr://loc", lang: "URI Protocol", returnType: "URI Redirect" },
-        biometrics: { code: "fsa://auth/biometric?callback_url=fsahr://bio", lang: "URI Protocol", returnType: "URI Redirect" },
-        storage: { code: "fsa://storage/read?key=attendance_cache&callback_url=fsahr://cb", lang: "URI Protocol", returnType: "URI Callback" },
-        notification: { code: "fsa://notify?msg=Clock-in+Confirmed", lang: "URI Protocol", returnType: "URI Redirect" },
+      return {
+        code: "Handled by your standalone app via native OS permissions",
+        lang: "OS Native",
+        returnType: "No Bridge",
       };
-      return map[capKey] || { code: `fsa://${capKey}?callback_url=fsahr://cb`, lang: "URI Protocol", returnType: "URL Handoff" };
     }
     case "webview":
     default: {
+      const webExample =
+        camelMethod === "secureStorage"
+          ? `await FSASuperApp.secureStorage({ action: 'get', key })`
+          : defaultJs
+            ? (defaultJs.startsWith("await ") ? defaultJs : `await ${defaultJs}`)
+            : `await FSASuperApp.${camelMethod}()`;
       return {
-        code: defaultJs || `await FSASuperApp.${capKey}()`,
+        code: webExample,
         lang: "JS / TS",
         returnType: "Promise<any>",
       };
@@ -371,19 +385,19 @@ export function Section05Capabilities({
       </section>
 
       {/* ─── LIVE REAL SUPERAPP CAPABILITIES CATALOG ─── */}
-      <div id="cap-directory" className="p-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 space-y-5 scroll-mt-28">
+      <div id="cap-directory" className="p-6 rounded-2xl border border-slate-300/85 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900/75 shadow-xs space-y-5 scroll-mt-28">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2.5">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2.5 flex-wrap">
               <h5 className="font-bold text-slate-900 dark:text-white text-base">
                 Supported SuperApp Capabilities Directory
               </h5>
-              <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-semibold border ${
+              <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold border whitespace-nowrap shrink-0 ${
                 isLiveSource
                   ? "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800"
                   : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700"
               }`}>
-                <span className={`w-1.5 h-1.5 rounded-full ${isLiveSource ? "bg-emerald-500 animate-pulse" : "bg-slate-400"}`} />
+                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${isLiveSource ? "bg-emerald-500 animate-pulse" : "bg-slate-400"}`} />
                 <span>{isLiveSource ? "Live SuperApp Registry" : "Platform Baseline"}</span>
               </span>
             </div>
@@ -392,27 +406,32 @@ export function Section05Capabilities({
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={fetchRealCapabilities}
               disabled={loading}
               title="Refresh capabilities catalog"
-              className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 hover:text-slate-900 dark:text-slate-300 transition-colors shadow-2xs"
+              className="p-2 rounded-lg border border-slate-300/85 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 hover:text-slate-900 dark:text-slate-300 transition-colors shadow-2xs cursor-pointer shrink-0"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-brand-500" : ""}`} />
             </button>
             <Link
               href="/capabilities"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-brand-600 hover:bg-brand-700 text-white transition shadow-sm"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-brand-600 hover:bg-brand-700 text-white transition shadow-sm whitespace-nowrap shrink-0"
             >
-              <PlusCircle className="w-3.5 h-3.5" />
+              <PlusCircle className="w-3.5 h-3.5 shrink-0" />
               <span>Propose Capability</span>
             </Link>
           </div>
         </div>
 
         {/* Filter & Search Bar */}
+        {activeMethodTab === "deeplink" && (
+          <div className="p-3.5 rounded-xl bg-amber-50/90 dark:bg-amber-950/30 border border-amber-300/80 dark:border-amber-800/60 text-xs text-amber-900 dark:text-amber-200 leading-relaxed">
+            <strong>Deep Link Mode:</strong> Standalone Deep Link apps run outside the SuperApp container and request device permissions (Camera, Location, Biometrics, etc.) directly from Android/iOS. The bridge methods below apply to <strong>WebView</strong>, <strong>Flutter</strong>, and <strong>Native SDK</strong> MiniApps.
+          </div>
+        )}
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-1">
           {/* Category Tabs */}
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
@@ -424,7 +443,7 @@ export function Section05Capabilities({
                 className={`px-3 py-1 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
                   categoryFilter === cat
                     ? "bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-2xs"
-                    : "bg-white dark:bg-slate-800/80 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700/80"
+                    : "bg-white dark:bg-slate-800/80 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-300/85 dark:border-slate-700/80"
                 }`}
               >
                 {cat}
@@ -439,10 +458,10 @@ export function Section05Capabilities({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search capabilities..."
-              className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-brand-500 shadow-2xs"
+              className="w-full h-8 pl-8 pr-3 text-xs rounded-lg border border-slate-300/85 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-brand-500 shadow-2xs"
             />
-            <div className="absolute left-2.5 top-2 text-slate-400 w-3.5 h-3.5 pointer-events-none">
-              <SearchIcon />
+            <div className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none flex items-center">
+              <SearchIcon className="w-3.5 h-3.5" />
             </div>
           </div>
         </div>
@@ -467,7 +486,7 @@ export function Section05Capabilities({
               return (
                 <div
                   key={cap.key || cap.id}
-                  className="p-4 rounded-xl bg-white dark:bg-slate-800/90 border border-slate-200/90 dark:border-slate-700/80 flex flex-col justify-between gap-3 shadow-2xs hover:border-slate-300 dark:hover:border-slate-600 transition-all"
+                  className="p-4 rounded-xl bg-white dark:bg-slate-800/90 border border-slate-300/85 dark:border-slate-700/80 flex flex-col justify-between gap-3 shadow-xs hover:border-slate-400 dark:hover:border-slate-600 transition-all"
                 >
                   <div className="space-y-2">
                     <div className="flex items-start justify-between gap-2">
@@ -509,29 +528,40 @@ export function Section05Capabilities({
                   </div>
 
                   {/* Bridge method signature & permissions */}
-                  <div className="pt-2.5 border-t border-slate-100 dark:border-slate-700/60 space-y-1.5">
-                    <div className="flex items-center justify-between gap-2 text-xs text-slate-400">
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                          Invocation ({syntax.lang})
-                        </span>
-                        <span className="px-1.5 py-0.2 rounded bg-slate-100 dark:bg-slate-700/70 font-mono text-xs text-slate-600 dark:text-slate-300">
-                          {syntax.returnType}
-                        </span>
+                  {activeMethodTab === "deeplink" ? (
+                    <div className="pt-2.5 border-t border-slate-100 dark:border-slate-700/60 flex items-center justify-between gap-2 text-xs">
+                      <span className="font-semibold text-slate-500 dark:text-slate-400">
+                        OS Native Permission
+                      </span>
+                      <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-700/70 font-mono text-[11px] text-slate-600 dark:text-slate-300">
+                        No Bridge Required
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="pt-2.5 border-t border-slate-100 dark:border-slate-700/60 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 text-xs text-slate-400">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                            Invocation ({syntax.lang})
+                          </span>
+                          <span className="px-1.5 py-0.2 rounded bg-slate-100 dark:bg-slate-700/70 font-mono text-xs text-slate-600 dark:text-slate-300">
+                            {syntax.returnType}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => copyCode(syntax.code, cap.key)}
+                          className="text-xs text-slate-400 hover:text-brand-600 dark:hover:text-brand-400 font-mono flex items-center gap-1 transition cursor-pointer"
+                          title="Copy method invocation"
+                        >
+                          <span>{copiedKey === cap.key ? "Copied ✓" : "📋 Copy"}</span>
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => copyCode(syntax.code, cap.key)}
-                        className="text-xs text-slate-400 hover:text-brand-600 dark:hover:text-brand-400 font-mono flex items-center gap-1 transition"
-                        title="Copy method invocation"
-                      >
-                        <span>{copiedKey === cap.key ? "Copied ✓" : "📋 Copy"}</span>
-                      </button>
+                      <div className="p-2 bg-slate-950 text-slate-200 font-mono text-xs rounded-lg overflow-x-auto no-scrollbar border border-slate-800">
+                        <code>{syntax.code}</code>
+                      </div>
                     </div>
-                    <div className="p-2 bg-slate-950 text-slate-200 font-mono text-xs rounded-lg overflow-x-auto no-scrollbar border border-slate-800">
-                      <code>{syntax.code}</code>
-                    </div>
-                  </div>
+                  )}
                 </div>
               );
             })}

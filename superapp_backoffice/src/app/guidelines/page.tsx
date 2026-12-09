@@ -20,12 +20,12 @@ import { PageHeader } from '@/components/ui/PageHeader';
 
 const CATEGORY_FRIENDLY_NAMES: Record<string, string> = {
   GENERAL: "Fundamentals",
-  METHODS: "Choose Tech Stack",
-  CONTRACT: "SDK Setup",
-  DESIGN: "UI/UX Design",
-  CAPABILITIES: "Features & APIs",
+  METHODS: "Integration Methods",
+  CONTRACT: "SDK & Bridge Setup",
+  CAPABILITIES: "Capabilities & APIs",
+  DESIGN: "UI/UX & Safe Areas",
   SECURITY: "Security & Compliance",
-  LIFECYCLE: "Testing & Launch",
+  LIFECYCLE: "App & Version Lifecycle",
   SUPPORT: "Troubleshooting",
 };
 
@@ -104,13 +104,13 @@ export default function GuidelinesPage() {
       { rootMargin: "-10% 0px -60% 0px" }
     );
 
-    const sectionElements = document.querySelectorAll("section[id]");
+    const sectionElements = document.querySelectorAll("section[data-guideline-section]");
     sectionElements.forEach((el) => observer.observe(el));
 
     return () => {
       sectionElements.forEach((el) => observer.unobserve(el));
     };
-  }, []);
+  }, [searchQuery]);
 
   const sections: Section[] = useMemo(
     () => [
@@ -139,7 +139,7 @@ export default function GuidelinesPage() {
         id: "methods",
         number: "03",
         title: "Supported Integration Methods",
-        shortTitle: "Choose Tech Stack",
+        shortTitle: "Integration Methods",
         category: "METHODS",
         summary:
           "Pick your framework: step-by-step guides for WebView, Flutter Package, Native SDK, and Deep Link.",
@@ -154,7 +154,7 @@ export default function GuidelinesPage() {
       {
         id: "sdk-contract",
         number: "04",
-        title: "MiniApp SDK / API Contract",
+        title: "SDK & Bridge Setup",
         shortTitle: "SDK & Bridge Setup",
         category: "CONTRACT",
         summary:
@@ -170,7 +170,7 @@ export default function GuidelinesPage() {
         id: "capabilities",
         number: "05",
         title: "Platform Capabilities Catalog",
-        shortTitle: "Features & APIs",
+        shortTitle: "Capabilities & APIs",
         category: "CAPABILITIES",
         summary:
           "Standardized SuperApp host capabilities, catalog resolution, bridge governance, and approval rules.",
@@ -197,18 +197,18 @@ export default function GuidelinesPage() {
         id: "security-checkpoints",
         number: "07",
         title: "Security Checkpoints & Automated Scanners",
-        shortTitle: "Security Gates",
+        shortTitle: "Security & Compliance",
         category: "SECURITY",
         summary:
           "Gitleaks secrets detection, Semgrep SAST rules, Trivy SCA, OWASP ZAP DAST, and ClamAV quarantine.",
         badge: "Zero Trust Gate",
-        content: <Section07SecurityCheckpoints />,
+        content: <Section07SecurityCheckpoints activeMethodTab={activeMethodTab} />,
       },
       {
         id: "validation-lifecycle",
         number: "08",
         title: "App Status & Version Lifecycle",
-        shortTitle: "Validation Lifecycle",
+        shortTitle: "App & Version Lifecycle",
         category: "LIFECYCLE",
         summary:
           "App Status (Draft, Live, Suspended, Archived) and simplified Version Status flow from DRAFT through PENDING_REVIEW, TESTING, READY_TO_PUBLISH, and ACTIVE.",
@@ -222,7 +222,7 @@ export default function GuidelinesPage() {
         category: "SUPPORT",
         summary:
           "Actionable solutions for frequent validation errors, dependency conflicts, and bridge misconfigurations.",
-        content: <Section09Troubleshooting />,
+        content: <Section09Troubleshooting activeMethodTab={activeMethodTab} />,
       },
     ],
     [activeMethodTab]
@@ -270,7 +270,7 @@ export default function GuidelinesPage() {
             </div>
 
             {/* Sticky Global Tech Stack Focus Bar */}
-            <div className="sticky top-24 z-[5] mb-10 px-4 py-3 rounded-2xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200 dark:border-slate-700/80 shadow-sm dark:shadow-lg dark:shadow-black/25 flex items-center justify-between gap-4 flex-wrap">
+            <div className="sticky top-24 z-[5] mb-10 px-4 py-3 rounded-2xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-300/85 dark:border-slate-700/80 shadow-[0_4px_16px_-4px_rgba(15,23,42,0.1),0_1px_3px_0_rgba(15,23,42,0.05)] dark:shadow-lg dark:shadow-black/25 ring-1 ring-slate-900/[0.04] dark:ring-white/[0.04] flex items-center justify-between gap-4 flex-wrap">
               <div className="flex items-center gap-2.5">
                 <span className="w-2 h-2 rounded-full bg-emerald-500" />
                 <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
@@ -325,7 +325,7 @@ export default function GuidelinesPage() {
               </div>
             ) : (
               filteredSections.map((sec, index) => (
-                <section key={sec.id} id={sec.id} className="scroll-mt-40 mb-20">
+                <section key={sec.id} id={sec.id} data-guideline-section={sec.id} className="scroll-mt-40 mb-20">
                   <div className="flex items-center gap-2 mb-2">
                     <span className="text-sm font-mono font-bold text-brand-600 dark:text-brand-400">
                       Section {sec.number}
