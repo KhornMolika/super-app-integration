@@ -481,7 +481,7 @@ export default function NativeSdkIntegrationForm({
         )}
       </div>
       {err(key) ? (
-        <p className="mt-1.5 text-xs text-rose-600 dark:text-rose-400">{err(key)}</p>
+        <p className="mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400">{err(key)}</p>
       ) : (
         hint
       )}
@@ -584,7 +584,7 @@ export default function NativeSdkIntegrationForm({
           </div>
           {fileButton(Boolean(nativeConfig.androidArtifactFilename), isUploadingAndroid, '.aar', handleAndroidFileUpload)}
         </div>
-        {androidUploadError && <p className="text-sm text-rose-600 dark:text-rose-400">{androidUploadError}</p>}
+        {androidUploadError && <p className="mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400">{androidUploadError}</p>}
         {hasAndroid &&
           fileSummary({
             filename: nativeConfig.androidArtifactFilename,
@@ -685,7 +685,7 @@ export default function NativeSdkIntegrationForm({
           </div>
           {fileButton(Boolean(nativeConfig.iosArtifactFilename), isUploadingIos, '.zip,application/zip', handleIosFileUpload)}
         </div>
-        {iosUploadError && <p className="text-sm text-rose-600 dark:text-rose-400">{iosUploadError}</p>}
+        {iosUploadError && <p className="mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400">{iosUploadError}</p>}
         {hasIos &&
           fileSummary({
             filename: nativeConfig.iosArtifactFilename,

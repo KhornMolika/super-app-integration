@@ -97,10 +97,10 @@ export function GuidelinesSidebar({
                     key={sec.id}
                     href={`#${sec.id}`}
                     onClick={() => setActiveSection(sec.id)}
-                    className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-sm font-medium border-l-2 transition-all ${
+                    className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-sm border-l-[3px] transition-all ${
                       isActive
-                        ? "border-brand-500 bg-brand-50/80 dark:bg-brand-500/10 text-brand-600 dark:text-brand-400 font-semibold"
-                        : "border-transparent text-slate-600 dark:text-slate-400 hover:bg-slate-100/70 dark:hover:bg-slate-800/40 hover:text-slate-900 dark:hover:text-slate-200"
+                        ? "border-brand-600 dark:border-brand-400 bg-brand-500/15 dark:bg-brand-500/20 text-brand-700 dark:text-brand-200 font-semibold shadow-2xs"
+                        : "border-transparent text-slate-600 dark:text-slate-400 font-medium hover:bg-slate-100/80 dark:hover:bg-slate-800/40 hover:text-slate-900 dark:hover:text-slate-200"
                     }`}
                   >
                     <div className="flex items-center gap-3 min-w-0">

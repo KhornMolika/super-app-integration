@@ -558,14 +558,16 @@ function SidebarNavContent() {
                     href={targetHref} 
                     onClick={closeMobileSidebar}
                     title={isCollapsed ? displayName : undefined}
-                    className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold transition-all duration-200 group relative ${
+                    className={`flex items-center gap-3 ${
+                      isCollapsed ? 'justify-center px-2.5' : 'px-3'
+                    } py-2.5 rounded-xl text-sm transition-all duration-200 group relative ${
                       isActive 
-                        ? 'bg-brand-500/10 text-white font-bold border-l-2 border-brand-400 pl-[10px]' 
-                        : 'text-brand-100 hover:text-white hover:bg-white/5'
+                        ? 'bg-brand-500/25 text-white font-bold border border-brand-400/50 border-l-[3px] border-l-brand-300 shadow-sm shadow-black/20' 
+                        : 'text-slate-300/85 font-medium border border-transparent hover:text-white hover:bg-white/[0.06]'
                     }`}
                   >
                     <span className={`shrink-0 transition-transform duration-200 group-hover:scale-105 ${
-                      isActive ? 'text-brand-400' : 'text-brand-300 group-hover:text-white'
+                      isActive ? 'text-brand-300' : 'text-slate-400 group-hover:text-white'
                     }`}>
                       {itemIcon}
                     </span>

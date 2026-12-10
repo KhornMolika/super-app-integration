@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { X, Save, Send } from 'lucide-react';
 import { RegisterWizardHeaderProps } from './types';
 import { STEP_TITLES } from './constants';
 
@@ -43,26 +44,29 @@ export function RegisterWizardHeader({
             type="button"
             onClick={onCancel}
             disabled={isSubmitting}
-            className="h-9 px-3.5 rounded-xl text-sm font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-300 dark:hover:text-white dark:hover:bg-slate-800 disabled:opacity-50 transition-colors"
+            className="h-9 px-3.5 rounded-xl text-sm font-semibold inline-flex items-center gap-1.5 border border-rose-200 dark:border-rose-900/60 bg-rose-50/80 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/50 disabled:opacity-50 transition-colors cursor-pointer"
           >
-            Cancel
+            <X className="w-4 h-4 shrink-0" />
+            <span>Cancel</span>
           </button>
           <button
             type="button"
             onClick={onSaveDraft}
             disabled={isSubmitting}
-            className="h-9 px-3.5 rounded-xl text-sm font-semibold border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 transition-colors cursor-pointer"
+            className="h-9 px-3.5 rounded-xl text-sm font-semibold inline-flex items-center gap-1.5 border border-sky-300/90 dark:border-sky-700/70 bg-sky-50/90 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-900/50 shadow-2xs disabled:opacity-50 transition-colors cursor-pointer"
           >
-            Save draft
+            <Save className="w-4 h-4 shrink-0" />
+            <span>Save draft</span>
           </button>
           {step === total && canSubmitReview && onSubmitReview && (
             <button
               type="button"
               onClick={onSubmitReview}
               disabled={isSubmitting}
-              className="h-9 px-4 rounded-xl text-sm font-semibold bg-brand-600 hover:bg-brand-700 text-white shadow-sm disabled:opacity-50 transition-colors cursor-pointer"
+              className="h-9 px-4 rounded-xl text-sm font-semibold inline-flex items-center gap-1.5 bg-brand-600 hover:bg-brand-700 text-white shadow-sm disabled:opacity-50 transition-colors cursor-pointer"
             >
-              {isSubmitting ? 'Submitting...' : 'Submit for review'}
+              <Send className="w-4 h-4 shrink-0" />
+              <span>{isSubmitting ? 'Submitting...' : 'Submit for review'}</span>
             </button>
           )}
         </div>
@@ -76,8 +80,12 @@ export function RegisterWizardHeader({
             const isActive = step === stepNum;
             const isCompleted = Boolean(completedSteps[stepNum]);
             const hasError = Boolean(errorSteps[stepNum]);
-            const allPrevCompleted = Array.from({ length: stepNum - 1 }, (_, i) => Boolean(completedSteps[i + 1])).every(Boolean);
-            const canSelect = !isSubmitting && (isActive || isCompleted || allPrevCompleted);
+            const allPrevCompleted = Array.from({ length: stepNum - 1 }, (_, i) => Boolean(completedSteps[i + 1]) && !errorSteps[i + 1]).every(Boolean);
+            const canSelect =
+              !isSubmitting &&
+              (isActive ||
+                stepNum < step ||
+                (allPrevCompleted && !errorSteps[step]));
 
             return (
               <li key={title}>
@@ -109,7 +117,7 @@ export function RegisterWizardHeader({
                             : 'bg-slate-200/70 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
                     }`}
                   >
-                    {isCompleted && !hasError && !isActive ? (
+                    {isCompleted && !hasError ? (
                       <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
                         <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
                       </svg>

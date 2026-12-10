@@ -12,6 +12,10 @@ import {
   Smartphone,
   Pencil,
   Trash2,
+  PauseCircle,
+  PlayCircle,
+  Archive,
+  RotateCcw,
 } from 'lucide-react';
 import { AppLogoAvatar } from '@/components/ui/AppLogoAvatar';
 import {
@@ -43,6 +47,30 @@ const METHOD_LABEL: Record<string, string> = {
   FLUTTER_PACKAGE: 'Flutter',
   NATIVE_SDK: 'Native SDK',
   DEEP_LINK: 'Deep link',
+};
+
+const METHOD_BADGE: Record<string, { badge: string; dot: string }> = {
+  WEBVIEW: {
+    badge: 'bg-sky-50 text-sky-700 dark:bg-sky-500/10 dark:text-sky-400 border-sky-200 dark:border-sky-500/30',
+    dot: 'bg-sky-500',
+  },
+  FLUTTER_PACKAGE: {
+    badge: 'bg-indigo-50 text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-400 border-indigo-200 dark:border-indigo-500/30',
+    dot: 'bg-indigo-500',
+  },
+  NATIVE_SDK: {
+    badge: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/30',
+    dot: 'bg-emerald-500',
+  },
+  DEEP_LINK: {
+    badge: 'bg-amber-50 text-amber-800 dark:bg-amber-500/10 dark:text-amber-300 border-amber-200 dark:border-amber-500/30',
+    dot: 'bg-amber-500',
+  },
+};
+
+const DEFAULT_METHOD_BADGE = {
+  badge: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border-slate-200/80 dark:border-slate-700/80',
+  dot: 'bg-slate-400',
 };
 
 /** Stage of an unreleased app's version (the `status` query); Released = has a live version. */
@@ -152,7 +180,7 @@ function MiniAppsContent() {
 
   // Admins choose between every app in their reach and their own; everyone
   // else always sees the apps they own or collaborate on.
-  const isPlatformAdmin = hasRole('SUPER_ADMIN');
+  const isPlatformAdmin = hasRole('SUPER_ADMIN') || hasRole('PLATFORM_ADMIN');
   const isAdmin = isPlatformAdmin || hasRole('ORG_ADMIN');
   const defaultScope: Scope = isAdmin ? 'all' : 'mine';
 
@@ -335,6 +363,22 @@ function MiniAppsContent() {
     [reasonModal, fetchApps],
   );
 
+  const handleQuickLifecycleAction = useCallback(
+    async (app: MiniApp, action: 'resume' | 'restore') => {
+      try {
+        await miniappsApi.triggerAction(app.id, action);
+        toast.success(
+          `MiniApp "${app.name}" ${action === 'resume' ? 'resumed to LIVE' : 'restored as DRAFT'}`,
+          'Updated',
+        );
+        fetchApps();
+      } catch (err: any) {
+        toast.error(err?.message || `Failed to ${action} MiniApp`, 'Action Failed');
+      }
+    },
+    [fetchApps],
+  );
+
   const getActionItems = useCallback(
     (app: MiniApp) => {
       const phase = getMiniAppPhase(app as any);
@@ -342,36 +386,72 @@ function MiniAppsContent() {
       const canUpdate = can('miniapp:update') && status !== 'ARCHIVED';
       const isDeletable =
         can('miniapp:delete') &&
-        (['DRAFT', 'REJECTED'].includes(status) || (phase === 'archived' && isPlatformAdmin));
+        (['DRAFT', 'CHANGES_REQUESTED', 'REJECTED'].includes(status) || (phase === 'archived' && isPlatformAdmin));
       const manageHref =
         status === 'DRAFT'
           ? `/miniapps/register?draftId=${app.id}`
           : `/miniapps/${app.id}/edit`;
+      const showPreview = canPreviewSandbox(app as any, phase);
+      const canSuspend = isPlatformAdmin && phase === 'live';
+      const canResume = isPlatformAdmin && phase === 'suspended';
+      const canArchive = isPlatformAdmin && phase !== 'archived' && phase !== 'draft';
+      const canRequestArchive = !isPlatformAdmin && hasRole('ORG_ADMIN') && phase === 'suspended';
+      const canRestore = isPlatformAdmin && phase === 'archived';
 
       return [
         {
           label: 'Launch-box Preview',
-          hidden: !canPreviewSandbox(app as any, phase),
+          hidden: !showPreview,
           icon: <Smartphone className="w-4 h-4 text-slate-400" />,
           onClick: () => setPreviewApp(app),
         },
         {
-          label: 'Manage (Edit)',
+          label: 'Edit',
           href: manageHref,
           icon: <Pencil className="w-4 h-4 text-slate-400" />,
           hidden: !canUpdate,
         },
         {
+          label: 'Resume',
+          hidden: !canResume,
+          icon: <PlayCircle className="w-4 h-4 text-emerald-500" />,
+          onClick: () => handleQuickLifecycleAction(app, 'resume'),
+        },
+        {
+          label: 'Suspend',
+          hidden: !canSuspend,
+          icon: <PauseCircle className="w-4 h-4 text-amber-500" />,
+          onClick: () => setReasonModal({ app, action: 'suspend' }),
+        },
+        {
+          label: 'Request Archive',
+          hidden: !canRequestArchive,
+          icon: <Archive className="w-4 h-4 text-slate-400" />,
+          onClick: () => setReasonModal({ app, action: 'request-archive' }),
+        },
+        {
+          label: 'Archive',
+          hidden: !canArchive,
+          icon: <Archive className="w-4 h-4 text-slate-400" />,
+          onClick: () => setReasonModal({ app, action: 'archive' }),
+        },
+        {
+          label: 'Restore as Draft',
+          hidden: !canRestore,
+          icon: <RotateCcw className="w-4 h-4 text-brand-500" />,
+          onClick: () => handleQuickLifecycleAction(app, 'restore'),
+        },
+        {
           label: 'Delete',
           variant: 'danger' as const,
           icon: <Trash2 className="w-4 h-4 text-rose-500" />,
-          divider: canUpdate || canPreviewSandbox(app as any, phase),
+          divider: showPreview || canUpdate || canSuspend || canResume || canArchive || canRequestArchive || canRestore,
           hidden: !isDeletable,
           onClick: () => handleDeleteMiniApp(app),
         },
       ];
     },
-    [can, isPlatformAdmin, handleDeleteMiniApp],
+    [can, hasRole, isPlatformAdmin, handleDeleteMiniApp, handleQuickLifecycleAction],
   );
 
   const columns: DataTableColumn<MiniApp>[] = useMemo(
@@ -379,26 +459,19 @@ function MiniAppsContent() {
       {
         key: 'name',
         header: 'MiniApp Name',
-        width: 'w-[22%]',
-        sortable: true,
+        width: isPlatformAdmin ? 'w-[22%]' : 'w-[28%]',
         cell: (app) => (
           <div className="flex items-center gap-3 min-w-0">
             <AppLogoAvatar logo={app.logo} name={app.name} size="md" />
-            <span className="font-semibold text-slate-900 dark:text-slate-100 truncate">
-              {app.name || '-'}
-            </span>
+            <div className="min-w-0">
+              <div className="font-semibold text-slate-900 dark:text-slate-100 truncate">
+                {app.name || '-'}
+              </div>
+              <div className="text-xs font-mono text-slate-500 dark:text-slate-400 truncate" title={app.appId}>
+                {app.appId || '-'}
+              </div>
+            </div>
           </div>
-        ),
-      },
-      {
-        key: 'appId',
-        header: 'MiniApp ID',
-        width: 'w-[18%]',
-        sortable: false,
-        cell: (app) => (
-          <span className="text-xs font-mono text-slate-600 dark:text-slate-300 truncate block max-w-[200px]" title={app.appId}>
-            {app.appId || '-'}
-          </span>
         ),
       },
       {
@@ -407,18 +480,20 @@ function MiniAppsContent() {
         width: 'w-[12%]',
         headerClassName: 'hidden sm:table-cell',
         className: 'hidden sm:table-cell whitespace-nowrap',
-        sortable: false,
         cell: (app) => {
-          const methodLabel = METHOD_LABEL[app.integrationMethod || ''] || app.integrationMethod;
+          const methodKey = (app.integrationMethod || '').toUpperCase();
+          const methodLabel = METHOD_LABEL[methodKey] || app.integrationMethod;
           if (!methodLabel) return <span className="text-xs text-slate-400">-</span>;
+          const theme = METHOD_BADGE[methodKey] || DEFAULT_METHOD_BADGE;
           return (
-            <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700/80">
-              {methodLabel}
+            <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs font-semibold border ${theme.badge}`}>
+              <span className={`w-1.5 h-1.5 rounded-full ${theme.dot}`} />
+              <span>{methodLabel}</span>
             </span>
           );
         },
       },
-      ...(isAdmin
+      ...(isPlatformAdmin
         ? [
             {
               key: 'organization',
@@ -426,7 +501,6 @@ function MiniAppsContent() {
               width: 'w-[18%]',
               headerClassName: 'hidden md:table-cell',
               className: 'hidden md:table-cell',
-              sortable: true,
               cell: (app: MiniApp) => {
                 const fullName = getOrganizationFullName(app.organization);
                 return (
@@ -446,15 +520,13 @@ function MiniAppsContent() {
         header: 'Status',
         width: 'w-[10%]',
         className: 'whitespace-nowrap',
-        sortable: true,
         cell: (app) => <AppStatusBadge app={app} />,
       },
       {
         key: 'stage',
         header: 'Stage',
-        width: 'w-[11%]',
+        width: 'w-[12%]',
         className: 'whitespace-nowrap',
-        sortable: false,
         cell: (app) => (
           <VersionStageBadge
             app={app}
@@ -468,7 +540,6 @@ function MiniAppsContent() {
         width: 'w-[9%]',
         headerClassName: 'hidden xl:table-cell',
         className: 'hidden xl:table-cell',
-        sortable: false,
         cell: (app) => {
           const live = app.currentReleaseVersion;
           const test = (app as any).activeTestVersion;
@@ -486,11 +557,22 @@ function MiniAppsContent() {
         },
       },
       {
+        key: 'updatedAt',
+        header: 'Last Updated',
+        width: 'w-[11%]',
+        headerClassName: 'hidden lg:table-cell',
+        className: 'hidden lg:table-cell whitespace-nowrap text-xs text-slate-500 dark:text-slate-400',
+        cell: (app) => {
+          const iso = app.updatedAt || app.createdAt;
+          return <span title={iso ? new Date(iso).toLocaleString() : undefined}>{relativeTime(iso)}</span>;
+        },
+      },
+      {
         key: 'actions',
-        header: <span className="sr-only">Actions</span>,
-        width: 'w-12',
+        header: 'Actions',
+        width: 'w-[7%]',
+        headerClassName: 'text-right',
         className: 'text-right',
-        sortable: false,
         cell: (app) => (
           <div onClick={(e) => e.stopPropagation()} className="flex justify-end">
             <ActionMenu
@@ -501,7 +583,7 @@ function MiniAppsContent() {
         ),
       },
     ],
-    [getActionItems, isAdmin],
+    [getActionItems, isPlatformAdmin],
   );
 
   const filters = [

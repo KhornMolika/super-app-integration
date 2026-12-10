@@ -61,16 +61,26 @@ export async function validateMiniAppStep(
   let detectedPermissions: PermissionDto[] | undefined = undefined;
 
   if (currentStep === 1) {
-    if (!formData.name || formData.name.trim().length < 2) {
+    const hasValidName = Boolean(formData.name && formData.name.trim().length >= 2);
+    if (!hasValidName) {
       errors.name = 'MiniApp Name must be at least 2 characters';
       isValid = false;
+    } else {
+      const slugVal = formData.slug || formData.appId;
+      if (!slugVal) {
+        errors.slug = 'MiniApp Slug is required';
+        isValid = false;
+      } else if (!/^[a-z0-9_.-]+$/.test(slugVal)) {
+        errors.slug = 'MiniApp Slug can only contain lowercase letters, numbers, and dashes (e.g. staff-portal-attendance)';
+        isValid = false;
+      }
     }
-    const slugVal = formData.slug || formData.appId;
-    if (!slugVal) {
-      errors.slug = 'MiniApp Slug is required';
-      isValid = false;
-    } else if (!/^[a-z0-9_.-]+$/.test(slugVal)) {
-      errors.slug = 'MiniApp Slug can only contain lowercase letters, numbers, and dashes (e.g. staff-portal-attendance)';
+    const orgName =
+      typeof formData.organization === 'string'
+        ? formData.organization.trim()
+        : (formData.organization as any)?.name?.trim() || '';
+    if (!orgName && !formData.organizationId && !formData.organizationCode) {
+      errors.organization = 'Organization is required';
       isValid = false;
     }
     if (!formData.logo || !formData.logo.trim()) {
@@ -251,6 +261,19 @@ export async function validateMiniAppStep(
             isValid = false;
           }
 
+          if (!conf?.gitTag?.trim()) {
+            const sha = conf?.commitSha?.trim() || '';
+            if (!sha) {
+              errors['integrationConfigFlutter.commitSha'] =
+                'Commit SHA is required when deploying from a branch.';
+              isValid = false;
+            } else if (!/^[0-9a-f]{40}$/i.test(sha)) {
+              errors['integrationConfigFlutter.commitSha'] =
+                'Commit SHA must be a 40-character hexadecimal hash.';
+              isValid = false;
+            }
+          }
+
           const isDeployKey =
             (Boolean(conf?.isPrivateRepo) && conf?.authMethod !== 'token') ||
             Boolean(conf?.gitUrl?.trim().startsWith('git@'));
@@ -351,9 +374,13 @@ export async function validateMiniAppStep(
         }
       }
 
-      // Entry Widget (entryPoint) validation when package inspection data is available
+      // Entry Widget (entryPoint) validation: required, must be a valid Dart class/typedef name
       const rawEntry = conf?.entryPoint?.trim() || '';
-      if (rawEntry && !/^[A-Z][A-Za-z0-9_]*$/.test(rawEntry)) {
+      if (!rawEntry) {
+        errors['integrationConfigFlutter.entryPoint'] =
+          'Entry Widget Class is required (e.g. MiniAppEntry or YourWidgetClass).';
+        isValid = false;
+      } else if (!/^[A-Z][A-Za-z0-9_]*$/.test(rawEntry)) {
         errors['integrationConfigFlutter.entryPoint'] =
           'Entry Widget must be a valid Dart class or typedef name (e.g. MiniAppEntry or TrustRegulatorAppEntry).';
         isValid = false;
@@ -367,11 +394,10 @@ export async function validateMiniAppStep(
             `Main library lib/${pkgLabel}.dart was not found in the package. The MiniApp package must export MiniAppEntry (or a root Widget).`;
           isValid = false;
         } else if (Array.isArray(entryCandidates)) {
-          const effectiveEntry = rawEntry || 'MiniAppEntry';
-          if (!entryCandidates.includes(effectiveEntry)) {
+          if (!entryCandidates.includes(rawEntry)) {
             if (entryCandidates.length > 0) {
               errors['integrationConfigFlutter.entryPoint'] =
-                `Entry widget '${effectiveEntry}' was not found in lib/${pkgLabel}.dart. Detected: ${entryCandidates.join(', ')}. Select a detected widget or ask the MiniApp developer to export 'typedef MiniAppEntry = ${entryCandidates[0]};'.`;
+                `Entry widget '${rawEntry}' was not found in lib/${pkgLabel}.dart. Detected: ${entryCandidates.join(', ')}. Select a detected widget or ask the MiniApp developer to export 'typedef MiniAppEntry = ${entryCandidates[0]};'.`;
             } else {
               errors['integrationConfigFlutter.entryPoint'] =
                 `No exported Widget found in lib/${pkgLabel}.dart. The MiniApp package must export 'MiniAppEntry' (e.g. typedef MiniAppEntry = YourEntryWidget;).`;

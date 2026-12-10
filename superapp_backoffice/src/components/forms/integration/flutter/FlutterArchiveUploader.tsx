@@ -8,6 +8,7 @@ export interface FlutterArchiveUploaderProps {
   isUploading: boolean;
   archiveUploadSuccess: any;
   archiveUploadError: string | null;
+  error?: string;
   onFileSelected: (e: React.ChangeEvent<HTMLInputElement>) => void;
   isEditable?: boolean;
   existingFilename?: string;
@@ -63,6 +64,7 @@ export default function FlutterArchiveUploader({
   isUploading,
   archiveUploadSuccess,
   archiveUploadError,
+  error,
   onFileSelected,
   isEditable = true,
   existingFilename,
@@ -89,8 +91,16 @@ export default function FlutterArchiveUploader({
     checkClientDartSdkCompatibility(archiveUploadSuccess?.pubspec?.environment?.sdk) ||
     propSdkWarning;
 
+  const displayError = archiveUploadError || error;
+
   return (
-    <section className="rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 space-y-3">
+    <section
+      className={`rounded-2xl border bg-white dark:bg-slate-900/40 p-5 space-y-3 transition-colors ${
+        !isUploading && displayError
+          ? "border-rose-400 dark:border-rose-700 ring-1 ring-rose-500/20"
+          : "border-slate-200/80 dark:border-slate-800"
+      }`}
+    >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
@@ -164,9 +174,9 @@ export default function FlutterArchiveUploader({
         </div>
       )}
 
-      {!isUploading && archiveUploadError && (
-        <p className="rounded-xl border border-rose-200/80 dark:border-rose-900/60 bg-rose-50/80 dark:bg-rose-950/30 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
-          {archiveUploadError}
+      {!isUploading && displayError && (
+        <p className="mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400">
+          {displayError}
         </p>
       )}
 
@@ -176,17 +186,15 @@ export default function FlutterArchiveUploader({
             <CheckIcon className="w-4 h-4 text-brand-600 dark:text-brand-400 shrink-0" />
             <span className="font-mono truncate">{filename}</span>
           </p>
-          <dl className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+          <dl className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs">
             {[
-              ["Package", archiveUploadSuccess?.pubspec?.name],
-              ["Version", archiveUploadSuccess?.pubspec?.version],
               ["Size", size ? `${(size / 1024).toFixed(1)} KB` : ""],
               ["SHA-256", sha ? `${sha}...` : ""],
             ]
               .filter(([, v]) => v)
               .map(([k, v]) => (
-                <div key={k} className="min-w-0">
-                  <dt className="text-slate-500 dark:text-slate-400">{k}</dt>
+                <div key={k} className="flex items-center gap-1.5 min-w-0">
+                  <dt className="text-slate-500 dark:text-slate-400">{k}:</dt>
                   <dd className="font-mono text-slate-800 dark:text-slate-200 truncate">{v}</dd>
                 </div>
               ))}

@@ -68,6 +68,8 @@ export interface FlutterPackageConfigDto {
   sourceType: SourceType;
   gitUrl?: string;
   gitBranch?: string;
+  gitTag?: string;
+  commitSha?: string;
   gitAccessToken?: string;
   gitPath?: string;
   isPrivateRepo?: boolean;

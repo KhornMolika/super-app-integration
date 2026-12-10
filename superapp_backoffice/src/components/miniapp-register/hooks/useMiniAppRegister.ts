@@ -563,7 +563,36 @@ export function useMiniAppRegister() {
       }
     }
 
-    setLocalErrors(errors);
+    const formatValidatedValues: Record<string, string | undefined> = {
+      appId: formData.appId,
+      ownerEmail: formData.ownerEmail,
+      supportEmail: formData.supportEmail,
+      name: formData.name,
+      'integrationConfigWebView.productionUrl': formData.integrationConfigWebView?.productionUrl,
+      termsUrl: formData.termsUrl,
+      privacyPolicyUrl: formData.privacyPolicyUrl,
+    };
+
+    setLocalErrors((prev) => {
+      const next = { ...prev };
+      let changed = false;
+      for (const [key, val] of Object.entries(formatValidatedValues)) {
+        if (errors[key]) {
+          if (next[key] !== errors[key]) {
+            next[key] = errors[key];
+            changed = true;
+          }
+        } else if (val && val.trim().length > 0 && next[key]) {
+          delete next[key];
+          changed = true;
+        }
+      }
+      if (formData.logo && next.logo) {
+        delete next.logo;
+        changed = true;
+      }
+      return changed ? next : prev;
+    });
   }, [
     formData.appId,
     formData.name,
@@ -708,6 +737,12 @@ export function useMiniAppRegister() {
         ...prev,
         organizationId: value,
       }));
+      setLocalErrors((prev) => {
+        if (!prev.organizationId) return prev;
+        const next = { ...prev };
+        delete next.organizationId;
+        return next;
+      });
       return;
     }
     if (name === 'integrationMethod') {
@@ -755,6 +790,12 @@ export function useMiniAppRegister() {
       }
     }
     setFormData((prev) => ({ ...prev, [name]: value }));
+    setLocalErrors((prev) => {
+      if (!prev[name]) return prev;
+      const next = { ...prev };
+      delete next[name];
+      return next;
+    });
   };
 
   const handleWebViewChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -768,11 +809,21 @@ export function useMiniAppRegister() {
       },
     }));
     if (isUrlChange && formData.integrationMethod === IntegrationMethod.WEBVIEW) {
-      setLocalErrors((prev) => ({
-        ...prev,
-        'integrationConfigWebView.domainVerification':
-          'Domain ownership has not been verified. Please host the verification association file and verify domain ownership before proceeding to the next step.',
-      }));
+      setLocalErrors((prev) => {
+        const next = { ...prev };
+        delete next[`integrationConfigWebView.${e.target.name}`];
+        next['integrationConfigWebView.domainVerification'] =
+          'Domain ownership has not been verified. Please host the verification association file and verify domain ownership before proceeding to the next step.';
+        return next;
+      });
+    } else {
+      setLocalErrors((prev) => {
+        const key = `integrationConfigWebView.${e.target.name}`;
+        if (!prev[key]) return prev;
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
     }
   };
 
@@ -836,6 +887,9 @@ export function useMiniAppRegister() {
           delete next[`integrationConfigFlutter.${key}`];
         });
       }
+      if (extraData?.archiveFile || updates.packageStoragePath || updates.archiveChecksum) {
+        delete next['integrationConfigFlutter.archiveFile'];
+      }
       return next;
     });
   };
@@ -898,12 +952,20 @@ export function useMiniAppRegister() {
   const handleDeepLinkChange = (
     e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>
   ) => {
+    const { name, value } = e.target;
     setFormData({
       ...formData,
       integrationConfigDeepLink: {
         ...formData.integrationConfigDeepLink!,
-        [e.target.name]: e.target.value,
+        [name]: value,
       } as any,
+    });
+    setLocalErrors((prev) => {
+      const key = `integrationConfigDeepLink.${name}`;
+      if (!prev[key]) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
     });
   };
 
@@ -1009,20 +1071,53 @@ export function useMiniAppRegister() {
   };
 
   const nextStep = async () => {
-    if (!isCurrentStepComplete) {
-      toast.warning('Fill in the missing fields to continue.', 'Missing information');
-      await validateStep(step);
-      return;
-    }
     setIsSubmitting(true);
     const valid = await validateStep(step);
     // Name is set on step 1; for Deep link / Flutter / Native SDK the App ID is
     // re-derived from the package name on Integration (step 2), so re-check both there.
+    const unique = step === 1 || step === 2 ? await ensureUnique() : true;
+    const stepOk = valid && isCurrentStepComplete && unique;
+    setIsSubmitting(false);
+    if (stepOk) {
+      setErrorSteps((prev) => ({ ...prev, [step]: false }));
+      setStep((prev) => prev + 1);
+    } else {
+      setErrorSteps((prev) => ({ ...prev, [step]: true }));
+      if (!valid || !isCurrentStepComplete) {
+        toast.warning('Fix the highlighted fields on this step to continue.', 'Cannot continue yet');
+      }
+      if (typeof window !== 'undefined') {
+        const mainEl = document.querySelector('main');
+        if (mainEl && mainEl.scrollTop > 0) {
+          mainEl.scrollTo({ top: 0, behavior: 'smooth' });
+        } else {
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+      }
+    }
+  };
+
+  const selectStep = async (targetStep: number) => {
+    if (targetStep === step || isSubmitting) return;
+    if (targetStep < step) {
+      setStep(targetStep);
+      return;
+    }
+    if (!isCurrentStepComplete) {
+      toast.warning('Fill in the missing fields to continue.', 'Missing information');
+      await validateStep(step);
+      setErrorSteps((prev) => ({ ...prev, [step]: true }));
+      return;
+    }
+    setIsSubmitting(true);
+    const valid = await validateStep(step);
     const unique = valid && (step === 1 || step === 2) ? await ensureUnique() : true;
     setIsSubmitting(false);
     if (valid && unique) {
-      setStep((prev) => prev + 1);
+      setErrorSteps((prev) => ({ ...prev, [step]: false }));
+      setStep(targetStep);
     } else if (!valid) {
+      setErrorSteps((prev) => ({ ...prev, [step]: true }));
       toast.warning('Fix the highlighted fields on this step to continue.', 'Cannot continue yet');
     }
   };
@@ -1319,6 +1414,7 @@ export function useMiniAppRegister() {
     setFormData,
     step,
     setStep,
+    selectStep,
     nextStep,
     prevStep,
     isCurrentStepComplete,

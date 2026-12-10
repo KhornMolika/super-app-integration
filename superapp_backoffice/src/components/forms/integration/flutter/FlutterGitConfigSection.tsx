@@ -168,13 +168,15 @@ export default function FlutterGitConfigSection({
   const hasKey = Boolean(flutterConfig?.deployPublicKey || flutterConfig?.hasDeployKey);
 
   const seg = (active: boolean) =>
-    `px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+    `px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
       active
-        ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm"
-        : "text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
+        ? "bg-brand-600 text-white shadow-sm"
+        : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200"
     }`;
   const smallBtn =
     "h-8 px-3 rounded-lg text-xs font-semibold border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 transition-colors";
+  const primarySmallBtn =
+    "h-8 px-3 rounded-lg text-xs font-semibold bg-brand-600 hover:bg-brand-700 text-white disabled:opacity-50 transition-colors";
 
   // Resolve validation object whether flat or nested in data/validation envelope
   const val =
@@ -237,7 +239,10 @@ export default function FlutterGitConfigSection({
   const currentTag = (activeRefType === "tag" ? selectedRef : "") || flutterConfig?.gitTag || "";
   const commitSha = String(flutterConfig?.commitSha || lockedCommitSha || "");
   const commitError =
-    commitSha && !/^[0-9a-f]{40}$/i.test(commitSha) ? "A commit is 40 characters: 0-9 and a-f." : "";
+    allErrors["integrationConfigFlutter.commitSha"] ||
+    (commitSha && !/^[0-9a-f]{40}$/i.test(commitSha)
+      ? "A commit is 40 characters: 0-9 and a-f."
+      : "");
   const ago = (iso: string) => {
     const t = new Date(iso).getTime();
     if (Number.isNaN(t)) return "";
@@ -257,19 +262,23 @@ export default function FlutterGitConfigSection({
   }, [commitSha, commits, branchHeadSha, onCommitChange]);
 
   return (
-    <div className="space-y-6">
-      {/* Repository */}
+    <section className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900/40 p-5 space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800/80 pb-3">
+        <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+          Git Repository
+        </h3>
+        {detectedProvider && (
+          <span className="inline-flex items-center rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-0.5 text-xs font-medium text-slate-700 dark:text-slate-300">
+            {detectedProvider === "github" ? "GitHub" : "GitLab"}
+          </span>
+        )}
+      </div>
+
+      {/* Repository URL */}
       <div>
-        <div className="flex items-baseline justify-between gap-2">
-          <Label htmlFor="git-url">
-            Repository URL <span className="text-rose-500">*</span>
-          </Label>
-          {detectedProvider && (
-            <span className="text-xs text-slate-500 dark:text-slate-400">
-              {detectedProvider === "github" ? "GitHub" : "GitLab"}
-            </span>
-          )}
-        </div>
+        <Label htmlFor="git-url">
+          Repository URL <span className="text-rose-500">*</span>
+        </Label>
         <Input
           id="git-url"
           required
@@ -278,23 +287,35 @@ export default function FlutterGitConfigSection({
           onChange={handleGitUrlChange}
           disabled={!isEditable}
           placeholder="https://github.com/org/repo or git@github.com:org/repo.git"
-          className={`font-mono ${hasExplicitError || urlError ? "border-rose-500 ring-1 ring-rose-500" : isSuccess ? "border-emerald-500/50" : ""}`}
+          className={`font-mono ${
+            hasExplicitError || urlError
+              ? "border-rose-500 dark:border-rose-600 focus:border-rose-500 focus:ring-rose-500/20"
+              : isSuccess
+                ? "border-emerald-500/60"
+                : ""
+          }`}
         />
-        <p className={`mt-1.5 text-xs ${status?.tone || "text-slate-500 dark:text-slate-400"}`}>
-          {urlError || status?.text || "A link to a subfolder works too, e.g. .../tree/main/packages/my_app."}
-        </p>
+        {urlError ? (
+          <p className="mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400">
+            {urlError}
+          </p>
+        ) : (
+          <p className={`mt-1.5 text-xs ${status?.tone || "text-slate-500 dark:text-slate-400"}`}>
+            {status?.text || "A link to a subfolder works too, e.g. .../tree/main/packages/my_app."}
+          </p>
+        )}
       </div>
 
       {/* Access (SSH Deploy Key only — placed before Branch/Tag & Commit) */}
-      <section className="rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 space-y-4">
+      <div className="rounded-xl border border-slate-200/70 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-4 space-y-3.5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Access</h3>
+            <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Repository visibility</h4>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              {isPrivateRepo ? "The build needs read access via SSH Deploy Key." : "Anyone can read it. Nothing to set up."}
+              {isPrivateRepo ? "Private repo — requires a read-only SSH deploy key." : "Public repo — no deploy key needed."}
             </p>
           </div>
-          <div className="inline-flex p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800" role="tablist">
+          <div className="inline-flex p-1 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-100 dark:bg-slate-950/80" role="tablist">
             <button type="button" role="tab" aria-selected={!isPrivateRepo} onClick={() => handleRepoVisibilityChange(false)} disabled={!isEditable} className={seg(!isPrivateRepo)}>
               Public
             </button>
@@ -305,123 +326,99 @@ export default function FlutterGitConfigSection({
         </div>
 
         {isPrivateRepo && (
-          <>
-            <ol className="space-y-4">
-              <li className="flex gap-3">
-                <span className="w-6 h-6 rounded-full bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300 flex items-center justify-center shrink-0">1</span>
-                <div className="min-w-0 flex-1 space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-sm text-slate-700 dark:text-slate-300">
-                      {flutterConfig?.deployPublicKey ? "Copy this public key. It was made for this app only." : "Make a key for this app."}
-                    </p>
-                    <div className="flex items-center gap-2">
-                      {isEditable && hasKey && flutterConfig?.deployPublicKey && (
-                        <button type="button" onClick={handleGenerateDedicatedKey} disabled={isGeneratingKey} className={smallBtn}>
-                          {isGeneratingKey ? "Making..." : "New key"}
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => handleCopyPublicKey(flutterConfig?.deployPublicKey)}
-                        disabled={!flutterConfig?.deployPublicKey}
-                        className={smallBtn}
-                      >
-                        {copiedKey ? "Copied" : "Copy key"}
-                      </button>
-                    </div>
-                  </div>
-                  {flutterConfig?.deployPublicKey ? (
-                    <pre
-                      ref={publicKeyRef}
-                      onClick={flutterConfig?.deployPublicKey ? selectPublicKey : undefined}
-                      className="max-h-28 overflow-y-auto whitespace-pre-wrap break-all rounded-xl bg-slate-50 dark:bg-slate-900/60 p-3 font-mono text-xs text-slate-800 dark:text-slate-200 select-all cursor-text"
-                    >
-                      {flutterConfig.deployPublicKey}
-                    </pre>
-                  ) : hasKey ? (
-                    <div className="rounded-xl bg-slate-50 dark:bg-slate-900/60 p-3 space-y-2">
-                      <p className="text-xs text-slate-600 dark:text-slate-300">
-                        A key is saved, but its public half wasn&apos;t kept, so it can&apos;t be shown.
-                        {isEditable
-                          ? " Make a new key, then replace the deploy key in the repository."
-                          : " Edit the app to make a new key."}
-                      </p>
-                      {isEditable && (
-                        <button type="button" onClick={handleGenerateDedicatedKey} disabled={isGeneratingKey} className={smallBtn}>
-                          {isGeneratingKey ? "Making a key..." : "Make a new key"}
-                        </button>
-                      )}
-                    </div>
-                  ) : (
-                    <button type="button" onClick={handleGenerateDedicatedKey} disabled={isGeneratingKey || !isEditable} className={smallBtn}>
-                      {isGeneratingKey ? "Making a key..." : "Make a key"}
-                    </button>
-                  )}
-                  {keyError && <p className="text-xs text-rose-600 dark:text-rose-400">{keyError}</p>}
-                  {copyFailed && (
-                    <p className="text-xs text-amber-600 dark:text-amber-400">
-                      Copy was blocked. The key is selected: press Ctrl+C (Cmd+C on Mac).
-                    </p>
-                  )}
-                  {flutterConfig?.deployKeyFingerprint && (
-                    <p className="text-xs text-slate-500 dark:text-slate-400 font-mono truncate" title={flutterConfig.deployKeyFingerprint}>
-                      {flutterConfig.deployKeyFingerprint}
-                    </p>
-                  )}
-                </div>
-              </li>
-              <li className="flex gap-3">
-                <span className="w-6 h-6 rounded-full bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300 flex items-center justify-center shrink-0">2</span>
-                <div className="text-sm text-slate-700 dark:text-slate-300 space-y-1">
-                  <p>Add it to the repository as a read-only deploy key:</p>
-                  <ul className="text-xs text-slate-500 dark:text-slate-400 space-y-0.5">
-                    <li>GitHub: Settings → Deploy keys → Add deploy key</li>
-                    <li>GitLab: Settings → Repository → Deploy keys → Add key</li>
-                  </ul>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">Leave write access off.</p>
-                </div>
-              </li>
-              <li className="flex gap-3">
-                <span className="w-6 h-6 rounded-full bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300 flex items-center justify-center shrink-0">3</span>
-                <p className="text-sm text-slate-700 dark:text-slate-300">
-                  Branches, tags, and commits below auto-fetch once the key is added.
-                </p>
-              </li>
-            </ol>
+          <div className="space-y-2.5 pt-2 border-t border-slate-200/70 dark:border-slate-800/80">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-slate-600 dark:text-slate-300">
+                Add this read-only deploy key to GitHub (<span className="font-medium">Settings → Deploy keys</span>) or GitLab (<span className="font-medium">Settings → Repository → Deploy keys</span>).
+              </p>
+              {flutterConfig?.deployPublicKey && (
+                <button
+                  type="button"
+                  onClick={() => handleCopyPublicKey(flutterConfig?.deployPublicKey)}
+                  className={primarySmallBtn}
+                >
+                  {copiedKey ? "Copied" : "Copy key"}
+                </button>
+              )}
+            </div>
 
-            <div>
+            {flutterConfig?.deployPublicKey ? (
+              <pre
+                ref={publicKeyRef}
+                onClick={selectPublicKey}
+                title={flutterConfig?.deployKeyFingerprint || undefined}
+                className="max-h-20 overflow-y-auto whitespace-pre-wrap break-all rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-950 p-2.5 font-mono text-xs text-slate-800 dark:text-slate-200 select-all cursor-text"
+              >
+                {flutterConfig.deployPublicKey}
+              </pre>
+            ) : hasKey ? (
+              <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-950/60 p-3 flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs text-slate-600 dark:text-slate-300">
+                  A deploy key is saved, but its public half is not stored.
+                </p>
+                {isEditable && (
+                  <button type="button" onClick={handleGenerateDedicatedKey} disabled={isGeneratingKey} className={smallBtn}>
+                    {isGeneratingKey ? "Making..." : "Make a new key"}
+                  </button>
+                )}
+              </div>
+            ) : (
+              <button type="button" onClick={handleGenerateDedicatedKey} disabled={isGeneratingKey || !isEditable} className={smallBtn}>
+                {isGeneratingKey ? "Making a key..." : "Generate deploy key"}
+              </button>
+            )}
+
+            {keyError && <p className="text-xs font-medium text-rose-600 dark:text-rose-400">{keyError}</p>}
+            {copyFailed && (
+              <p className="text-xs text-amber-600 dark:text-amber-400">
+                Copy was blocked. Press Ctrl+C (Cmd+C on Mac) to copy the selected key.
+              </p>
+            )}
+
+            <div className="flex flex-wrap items-center gap-4 text-xs">
+              {isEditable && hasKey && flutterConfig?.deployPublicKey && (
+                <button
+                  type="button"
+                  onClick={handleGenerateDedicatedKey}
+                  disabled={isGeneratingKey}
+                  className="font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+                >
+                  {isGeneratingKey ? "Generating..." : "Regenerate key"}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setShowManualOverride(!showManualOverride)}
                 aria-expanded={showManualOverride}
-                className="text-xs font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+                className="font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
               >
-                {showManualOverride ? "Hide own key" : "Use your own private key instead"}
+                {showManualOverride ? "Hide own key" : "Use your own private key"}
               </button>
-              {showManualOverride && (
-                <div className="mt-2 space-y-1.5">
-                  <textarea
-                    name="deployKey"
-                    aria-label="Your private key"
-                    value={flutterConfig?.deployKey || ""}
-                    onChange={(e: any) => {
-                      if (onUpdateFlutterConfig) onUpdateFlutterConfig({ deployKey: e.target.value });
-                      else handleFlutterChange(e);
-                    }}
-                    disabled={!isEditable}
-                    rows={4}
-                    placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"
-                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 p-2.5 font-mono text-xs text-slate-800 dark:text-slate-200 focus:ring-2 focus:ring-brand-500"
-                  />
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Only if your organization doesn&apos;t allow platform keys. It is stored encrypted.
-                  </p>
-                </div>
-              )}
             </div>
-          </>
+
+            {showManualOverride && (
+              <div className="space-y-1.5">
+                <textarea
+                  name="deployKey"
+                  aria-label="Your private key"
+                  value={flutterConfig?.deployKey || ""}
+                  onChange={(e: any) => {
+                    if (onUpdateFlutterConfig) onUpdateFlutterConfig({ deployKey: e.target.value });
+                    else handleFlutterChange(e);
+                  }}
+                  disabled={!isEditable}
+                  rows={4}
+                  placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 p-2.5 font-mono text-xs text-slate-800 dark:text-slate-200 focus:ring-2 focus:ring-brand-500"
+                />
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Stored encrypted. Use only if your organization disallows platform-generated keys.
+                </p>
+              </div>
+            )}
+          </div>
         )}
-      </section>
+      </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-5">
         <div>
@@ -444,10 +441,11 @@ export default function FlutterGitConfigSection({
 
         <div>
           <div className="flex items-center justify-between min-h-9 mb-1.5">
-            <Label htmlFor="git-ref" className="!mb-0 flex items-center gap-1.5">
+            <Label htmlFor="git-ref" className="!mb-0 flex items-center gap-1">
               <span>{activeRefType === "tag" ? "Tag" : "Branch"}</span>
+              <span className="text-rose-500">*</span>
             </Label>
-            <div className="inline-flex p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs" role="tablist">
+            <div className="inline-flex p-0.5 rounded-lg border border-slate-200/80 dark:border-slate-800 bg-slate-100 dark:bg-slate-950/80 text-xs" role="tablist">
               <button
                 type="button"
                 role="tab"
@@ -456,8 +454,8 @@ export default function FlutterGitConfigSection({
                 disabled={!isEditable}
                 className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-all ${
                   activeRefType === "branch"
-                    ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm"
-                    : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                    ? "bg-brand-600 text-white shadow-sm"
+                    : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200"
                 }`}
               >
                 Branch
@@ -470,8 +468,8 @@ export default function FlutterGitConfigSection({
                 disabled={!isEditable}
                 className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-all ${
                   activeRefType === "tag"
-                    ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm"
-                    : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                    ? "bg-brand-600 text-white shadow-sm"
+                    : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200"
                 }`}
               >
                 Tag {tags.length > 0 ? `(${tags.length})` : ""}
@@ -534,20 +532,18 @@ export default function FlutterGitConfigSection({
           )}
           <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
             {activeRefType === "tag"
-              ? "The Git release tag (e.g. v1.0.0)."
-              : "The branch your release is on."}
+              ? "Release tag (already points to a fixed commit)."
+              : "Branch to scan and build from."}
           </p>
         </div>
       </div>
 
-      {/* Commit of that branch: what is scanned and built, exactly */}
+      {/* Commit of that branch (hidden when Tag is selected, since tags already pin a commit) */}
+      {activeRefType === "branch" && (
       <div>
-        <div className="flex items-center justify-between gap-2 min-h-9 mb-1.5">
-          <Label htmlFor="git-commit" className="!mb-0 flex items-center gap-2">
-            <span>Commit</span>
-            <span className="text-xs font-normal px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 border border-slate-200 dark:border-slate-700">
-              Auto-detected
-            </span>
+        <div className="flex items-center justify-between gap-2 min-h-8 mb-1.5">
+          <Label htmlFor="git-commit" className="!mb-0">
+            Commit <span className="text-rose-500">*</span>
           </Label>
           <div className="flex items-center gap-2 text-xs">
             {(isLoadingCommits || isGitValidating) && (
@@ -566,25 +562,25 @@ export default function FlutterGitConfigSection({
                 className="text-brand-600 dark:text-brand-400 hover:underline font-medium"
                 title={`Reset to latest commit on ${branch || 'branch'}: ${branchHeadSha}`}
               >
-                ↻ Latest ({branchHeadSha.substring(0, 7)})
+                Use latest ({branchHeadSha.substring(0, 7)})
               </button>
             )}
             {onAutoDetectSha && (
               <button
                 type="button"
                 onClick={onAutoDetectSha}
-                className="text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 font-medium"
+                className="text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white font-medium"
                 title="Fetch latest commit SHA from remote"
               >
-                ⚡ Detect
+                Detect
               </button>
             )}
             <button
               type="button"
               onClick={() => setIsManualCommit(!isManualCommit)}
-              className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 underline"
+              className="text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 underline underline-offset-2"
             >
-              {isManualCommit ? "Use Dropdown" : "Custom SHA"}
+              {isManualCommit ? "Use list" : "Custom SHA"}
             </button>
           </div>
         </div>
@@ -601,7 +597,7 @@ export default function FlutterGitConfigSection({
               }
             }}
             disabled={!isEditable}
-            className="font-mono text-xs"
+            className={`font-mono text-xs ${commitError ? "border-rose-500 dark:border-rose-600 focus:border-rose-500 focus:ring-rose-500/20" : ""}`}
           >
             {commits.length > 0 ? (
               <>
@@ -610,21 +606,21 @@ export default function FlutterGitConfigSection({
                 )}
                 {commits.map((c, i) => (
                   <option key={c.sha} value={c.sha}>
-                    {`${i === 0 ? "★ [Latest] " : ""}${c.message ? c.message.split("\n")[0].slice(0, 55) : "Commit"} (${c.shortSha || c.sha.substring(0, 7)}) · ${ago(c.date)}`}
+                    {`${i === 0 ? "[Latest] " : ""}${c.message ? c.message.split("\n")[0].slice(0, 55) : "Commit"} (${c.shortSha || c.sha.substring(0, 7)}) · ${ago(c.date)}`}
                   </option>
                 ))}
               </>
             ) : branchHeadSha ? (
               <>
                 <option value={branchHeadSha}>
-                  {`★ [Latest HEAD] ${branchHeadSha.substring(0, 7)} · Newest on ${branch || "branch"}`}
+                  {`[Latest HEAD] ${branchHeadSha.substring(0, 7)} · Newest on ${branch || "branch"}`}
                 </option>
                 {commitSha && commitSha !== branchHeadSha && (
                   <option value={commitSha}>{commitSha.substring(0, 7)} (custom saved)</option>
                 )}
               </>
             ) : null}
-            <option value="__manual__">✏️ Custom / Paste 40-character SHA...</option>
+            <option value="__manual__">Custom / Paste 40-character SHA...</option>
           </Select>
         ) : (
           <div className="relative">
@@ -634,7 +630,7 @@ export default function FlutterGitConfigSection({
               onChange={(e: any) => onCommitChange(e.target.value.trim())}
               disabled={!isEditable}
               placeholder={branchHeadSha || "40-character commit SHA (e.g. a1b2c3d...)"}
-              className={`font-mono text-xs pr-24 ${commitError ? "border-rose-500 ring-1 ring-rose-500" : ""}`}
+              className={`font-mono text-xs pr-24 ${commitError ? "border-rose-500 dark:border-rose-600 focus:border-rose-500 focus:ring-rose-500/20" : ""}`}
             />
             {branchHeadSha && (
               <button
@@ -652,15 +648,14 @@ export default function FlutterGitConfigSection({
           </div>
         )}
 
-        <p className={`mt-1.5 text-xs ${commitError ? "text-rose-600 dark:text-rose-400" : "text-slate-500 dark:text-slate-400"}`}>
+        <p className={`mt-1.5 text-xs ${commitError ? "font-medium text-rose-600 dark:text-rose-400" : "text-slate-500 dark:text-slate-400"}`}>
           {commitError ||
-            (commits.length > 0
-              ? `Select any commit from ${branch || "the branch"} to pin scans and builds to that exact version.`
-              : branchHeadSha
-                ? `Latest commit on ${branch || "the branch"}: ${branchHeadSha.substring(0, 7)} (Auto-detected).`
-                : "Scans and builds use exactly this commit.")}
+            (branchHeadSha
+              ? `Pins scans and builds to this commit (latest: ${branchHeadSha.substring(0, 7)}).`
+              : "Pins scans and builds to this exact commit.")}
         </p>
       </div>
-    </div>
+      )}
+    </section>
   );
 }

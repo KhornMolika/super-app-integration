@@ -20,6 +20,7 @@ function RegisterMiniAppContent() {
     setFormData,
     step,
     setStep,
+    selectStep,
     nextStep,
     prevStep,
     isCurrentStepComplete,
@@ -92,7 +93,7 @@ function RegisterMiniAppContent() {
           isSubmitting={isSubmitting}
           completedSteps={completionMap}
           errorSteps={errorSteps}
-          onSelectStep={setStep}
+          onSelectStep={selectStep}
           onCancel={() => router.push('/miniapps')}
           onSaveDraft={handleSaveDraft}
           onSubmitReview={() => handleSubmit()}

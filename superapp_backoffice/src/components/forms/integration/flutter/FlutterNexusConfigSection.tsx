@@ -29,6 +29,7 @@ export default function FlutterNexusConfigSection({
       flutterConfig?.archiveChecksum ||
       flutterConfig?.isArchiveSubmission,
   );
+  const packageNameError = allErrors["integrationConfigFlutter.packageName"];
   const versionError = allErrors["integrationConfigFlutter.versionConstraint"];
   const versions: string[] = nexusValidationResult?.versions || [];
 
@@ -56,17 +57,25 @@ export default function FlutterNexusConfigSection({
           onChange={handleFlutterChange}
           disabled={!isEditable}
           placeholder="my_mini_app"
-          className="font-mono"
-        />
-        <p
-          className={`mt-1.5 text-xs ${
-            nexusValidationResult && !nexusValidationResult.exists && !isArchiveUploaded
-              ? "text-amber-600 dark:text-amber-400"
-              : "text-slate-500 dark:text-slate-400"
+          className={`font-mono ${
+            packageNameError
+              ? "border-rose-500 dark:border-rose-600 focus:border-rose-500 focus:ring-rose-500/20"
+              : ""
           }`}
-        >
-          {nameHint}
-        </p>
+        />
+        {packageNameError ? (
+          <p className="mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400">{packageNameError}</p>
+        ) : (
+          <p
+            className={`mt-1.5 text-xs ${
+              nexusValidationResult && !nexusValidationResult.exists && !isArchiveUploaded
+                ? "text-amber-600 dark:text-amber-400"
+                : "text-slate-500 dark:text-slate-400"
+            }`}
+          >
+            {nameHint}
+          </p>
+        )}
       </div>
 
       <div>
@@ -81,7 +90,11 @@ export default function FlutterNexusConfigSection({
             onChange={handleFlutterChange}
             disabled={!isEditable}
             placeholder="^1.0.0"
-            className={`font-mono ${versionError ? "border-rose-500 ring-1 ring-rose-500" : ""}`}
+            className={`font-mono ${
+              versionError
+                ? "border-rose-500 dark:border-rose-600 focus:border-rose-500 focus:ring-rose-500/20"
+                : ""
+            }`}
           />
           {versions.length > 0 && (
             <Select
@@ -107,7 +120,7 @@ export default function FlutterNexusConfigSection({
           )}
         </div>
         {versionError ? (
-          <p className="mt-1.5 text-sm text-rose-600 dark:text-rose-400">{versionError}</p>
+          <p className="mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400">{versionError}</p>
         ) : (
           <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">A pub version range, e.g. ^1.2.0.</p>
         )}

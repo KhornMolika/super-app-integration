@@ -59,17 +59,33 @@ export function isStepRequiredInfoComplete(
 
       if (method === IntegrationMethod.WEBVIEW) {
         const prodUrl = formData.integrationConfigWebView?.productionUrl?.trim();
-        return Boolean(prodUrl && prodUrl.length > 0);
+        const isVerified = Boolean(
+          formData.isDomainVerified ||
+          (formData.integrationConfigWebView as any)?.domainVerified ||
+          (formData as any).domainVerifiedAt,
+        );
+        return Boolean(prodUrl && prodUrl.length > 0 && isVerified);
       }
 
       if (method === IntegrationMethod.FLUTTER_PACKAGE) {
         const conf = formData.integrationConfigFlutter;
+        const hasEntryPoint = Boolean(
+          conf?.entryPoint && /^[A-Z][A-Za-z0-9_]*$/.test(conf.entryPoint.trim()),
+        );
         if (conf?.sourceType === SourceType.GIT) {
           const hasGitUrl = Boolean(conf.gitUrl && conf.gitUrl.trim());
+          const hasCommitOrTag =
+            Boolean(conf.gitTag && conf.gitTag.trim()) ||
+            Boolean(conf.commitSha && /^[0-9a-f]{40}$/i.test(conf.commitSha.trim()));
           if (conf.isPrivateRepo && conf.authMethod === 'token') {
-            return hasGitUrl && Boolean(conf.gitAccessToken && conf.gitAccessToken.trim());
+            return (
+              hasGitUrl &&
+              Boolean(conf.gitAccessToken && conf.gitAccessToken.trim()) &&
+              hasCommitOrTag &&
+              hasEntryPoint
+            );
           }
-          return hasGitUrl;
+          return hasGitUrl && hasCommitOrTag && hasEntryPoint;
         }
 
         // Artifact / upload source
@@ -84,20 +100,27 @@ export function isStepRequiredInfoComplete(
         );
         const hasPkgName = Boolean(conf?.packageName && conf.packageName.trim());
         const hasVersion = Boolean(conf?.versionConstraint && conf.versionConstraint.trim());
-        return hasArchive && hasPkgName && hasVersion;
+        return hasArchive && hasPkgName && hasVersion && hasEntryPoint;
       }
 
       if (method === IntegrationMethod.NATIVE_SDK) {
         const conf = formData.integrationConfigNativeSdk;
-        return Boolean(
-          (conf?.androidPackageName && conf.androidPackageName.trim()) ||
-          (conf?.iosModuleName && conf.iosModuleName.trim())
+        const hasAndroid = Boolean(
+          conf?.androidPackageName?.trim() && conf?.androidObjectName?.trim(),
         );
+        const hasIos = Boolean(
+          conf?.iosModuleName?.trim() && conf?.iosTypeName?.trim(),
+        );
+        return hasAndroid || hasIos;
       }
 
       if (method === IntegrationMethod.DEEP_LINK) {
-        const conf = formData.integrationConfigDeepLink;
-        return Boolean(conf?.urlScheme && conf.urlScheme.trim());
+        const scheme = formData.integrationConfigDeepLink?.urlScheme?.trim() || '';
+        if (!scheme || !scheme.includes('://')) return false;
+        const proto = scheme.split(':')[0].toLowerCase();
+        const reserved = ['http', 'https', 'file', 'javascript', 'data', 'about', 'vbscript', 'intent'];
+        if (reserved.includes(proto)) return false;
+        return /^[a-z][a-z0-9+.-]*$/i.test(proto);
       }
 
       return false;
@@ -204,11 +227,18 @@ export function getMissingRequirements(
         else if (!formData.isDomainVerified) missing.push('domain verification');
       } else if (method === IntegrationMethod.FLUTTER_PACKAGE) {
         const conf = formData.integrationConfigFlutter;
+        const hasEntryPoint = Boolean(
+          conf?.entryPoint && /^[A-Z][A-Za-z0-9_]*$/.test(conf.entryPoint.trim()),
+        );
         if (conf?.sourceType === SourceType.GIT) {
           if (!conf.gitUrl?.trim()) missing.push('the Git URL');
           if (conf.isPrivateRepo && conf.authMethod === 'token' && !conf.gitAccessToken?.trim()) missing.push('an access token');
+          if (!conf.gitTag?.trim() && !(conf.commitSha && /^[0-9a-f]{40}$/i.test(conf.commitSha.trim()))) {
+            missing.push('the commit SHA');
+          }
+          if (!hasEntryPoint) missing.push('the entry widget class');
         } else if (!isStepRequiredInfoComplete(3, formData, pendingArchiveFile)) {
-          missing.push('the package file, name and version');
+          missing.push('the package file, name, version and entry widget class');
         }
       } else if (method === IntegrationMethod.NATIVE_SDK) {
         if (!isStepRequiredInfoComplete(3, formData, pendingArchiveFile)) missing.push('an Android package or iOS module name');

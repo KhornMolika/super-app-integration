@@ -13,7 +13,7 @@ export interface FlutterContainerIntegrationSectionProps {
   isSyncingPubspec: boolean;
   precheckResult: any;
   resolutionResult: any;
-  onRunPrecheck: () => void;
+  onRunPrecheck?: () => void;
   onSyncPubspec: () => void;
   onTestResolution: () => void;
   onClosePrecheckResult: () => void;
@@ -54,7 +54,6 @@ export default function FlutterContainerIntegrationSection({
   isSyncingPubspec,
   precheckResult,
   resolutionResult,
-  onRunPrecheck,
   onSyncPubspec,
   onTestResolution,
   onClosePrecheckResult,
@@ -106,59 +105,42 @@ export default function FlutterContainerIntegrationSection({
         ? "Not published yet, so only part of it could be checked."
         : "Conflicts with the Super App's packages.";
 
+  const showBanner = Boolean(hasPackageSource && (isPrechecking || result));
+  const showAdminTools = Boolean(isSuperAdminOrAdmin && isPublished);
+
+  if (!showBanner && !showAdminTools && !resolutionResult) {
+    return null;
+  }
+
   return (
-    <section className="rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 space-y-3">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Works with the Super App</h3>
-          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            <code className="font-mono text-slate-700 dark:text-slate-300">{rawPkg || "your_package"}</code>
-            {" · "}
-            {isPublished && isInjected
-              ? "in the Super App"
-              : isPublished
-                ? "approved, not synced yet"
-                : "added when the app is approved"}
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={onRunPrecheck}
-          disabled={busy || !hasPackageSource}
-          title={
-            hasPackageSource
-              ? "Check compatibility against the Super App host"
-              : "Upload a package (.zip) or enter a Git URL first"
-          }
-          className={btn}
+    <div className="space-y-3">
+      {isPrechecking && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex items-center gap-2.5 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/50 px-3.5 py-2.5 text-xs text-slate-600 dark:text-slate-300"
         >
-          {isPrechecking ? "Checking..." : "Check compatibility"}
-        </button>
-      </div>
-
-      {!hasPackageSource && (
-        <p className="text-xs text-slate-500 dark:text-slate-400">
-          Upload a Flutter package (.zip) or enter a Git repository URL first to check compatibility.
-        </p>
-      )}
-
-      {isSuperAdminOrAdmin && isPublished && (
-        <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-slate-200/70 dark:border-slate-800">
-          <span className="text-xs text-slate-500 dark:text-slate-400 mr-auto">Admin tools</span>
-          <button type="button" onClick={onTestResolution} disabled={busy} className={btn}>
-            {isTestingResolution ? "Resolving..." : "Test resolution"}
-          </button>
-          <button type="button" onClick={onSyncPubspec} disabled={busy} className={btn}>
-            {isSyncingPubspec ? "Syncing..." : "Sync container"}
-          </button>
+          <svg className="w-4 h-4 animate-spin text-brand-500 shrink-0" fill="none" viewBox="0 0 24 24" aria-hidden="true">
+            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
+          </svg>
+          <span>Checking compatibility with the SuperApp host...</span>
         </div>
       )}
 
-      {hasPackageSource && result && (
-        <div className="rounded-xl bg-slate-50 dark:bg-slate-900/60 p-3 text-sm space-y-2">
+      {!isPrechecking && hasPackageSource && result && (
+        <div
+          className={`rounded-xl border px-3.5 py-2.5 text-sm space-y-2 ${
+            isSkippedRemote || result?.isPendingPublication
+              ? "border-amber-200/80 dark:border-amber-800/60 bg-amber-50/70 dark:bg-amber-950/30"
+              : result?.compatible
+                ? "border-emerald-200/80 dark:border-emerald-800/60 bg-emerald-50/70 dark:bg-emerald-950/30"
+                : "border-rose-200/80 dark:border-rose-800/60 bg-rose-50/70 dark:bg-rose-950/30"
+          }`}
+        >
           <div className="flex items-start justify-between gap-2">
-            <p className={`font-medium flex items-center gap-1.5 ${resultTone}`}>
-              {result.compatible && !isSkippedRemote && <CheckIcon className="w-4 h-4" />}
+            <p className={`text-xs font-medium flex items-center gap-1.5 ${resultTone}`}>
+              {result.compatible && !isSkippedRemote && <CheckIcon className="w-4 h-4 shrink-0" />}
               {resultTitle}
             </p>
             <CloseButton onClick={onClosePrecheckResult} />
@@ -213,6 +195,27 @@ export default function FlutterContainerIntegrationSection({
         </div>
       )}
 
+      {showAdminTools && (
+        <section className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900/40 p-4 space-y-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="mr-auto">
+              <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                Container Host Sync
+              </span>
+              <span className="ml-2 text-xs text-slate-500 dark:text-slate-400">
+                {isInjected ? "In SuperApp host" : "Approved, not synced yet"}
+              </span>
+            </div>
+            <button type="button" onClick={onTestResolution} disabled={busy} className={btn}>
+              {isTestingResolution ? "Resolving..." : "Test resolution"}
+            </button>
+            <button type="button" onClick={onSyncPubspec} disabled={busy} className={btn}>
+              {isSyncingPubspec ? "Syncing..." : "Sync container"}
+            </button>
+          </div>
+        </section>
+      )}
+
       {resolutionResult && (
         <div className="rounded-xl bg-slate-950 p-3 font-mono text-xs text-slate-200 space-y-2">
           <div className="flex items-center justify-between gap-2 text-slate-400">
@@ -239,6 +242,6 @@ export default function FlutterContainerIntegrationSection({
           )}
         </div>
       )}
-    </section>
+    </div>
   );
 }

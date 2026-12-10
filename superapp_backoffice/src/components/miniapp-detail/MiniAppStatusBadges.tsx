@@ -20,11 +20,12 @@ import React from 'react';
  * brand color marks only the live state.
  */
 
-type Tone = 'neutral' | 'progress' | 'attention' | 'success' | 'danger' | 'muted';
+type Tone = 'neutral' | 'progress' | 'ready' | 'attention' | 'success' | 'danger' | 'muted';
 
 const DOT: Record<Tone, string> = {
   neutral: 'bg-slate-400',
   progress: 'bg-sky-500',
+  ready: 'bg-teal-500',
   attention: 'bg-amber-500',
   success: 'bg-brand-500',
   danger: 'bg-rose-500',
@@ -77,9 +78,9 @@ const APP_STATUS: Record<AppStatus, { label: string; tone: Tone; hint: string }>
 const STAGE: Record<string, { label: string; tone: Tone; pulse?: boolean }> = {
   DRAFT: { label: 'Draft', tone: 'neutral' },
   PENDING_REVIEW: { label: 'Pending review', tone: 'attention' },
-  CHANGES_REQUESTED: { label: 'Changes requested', tone: 'attention' },
+  CHANGES_REQUESTED: { label: 'Changes requested', tone: 'danger' },
   TESTING: { label: 'Testing', tone: 'progress' },
-  READY_TO_PUBLISH: { label: 'Ready to publish', tone: 'progress' },
+  READY_TO_PUBLISH: { label: 'Ready to publish', tone: 'ready' },
   ACTIVE: { label: 'Active', tone: 'success' },
 };
 

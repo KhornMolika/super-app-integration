@@ -47,10 +47,10 @@ export function RegisterWizardBottomBar({
             key="next"
             type="button"
             onClick={onNextStep}
-            disabled={blocked || isSubmitting}
+            disabled={isSubmitting}
             title={disabledHint}
             className={`h-10 px-5 rounded-xl text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors sm:shrink-0 ${
-              blocked || isSubmitting
+              isSubmitting
                 ? 'bg-slate-100 text-slate-400 border border-slate-200 dark:bg-slate-800/80 dark:text-slate-500 dark:border-slate-700/80 cursor-not-allowed'
                 : 'bg-brand-600 hover:bg-brand-700 text-white shadow-sm cursor-pointer'
             }`}
