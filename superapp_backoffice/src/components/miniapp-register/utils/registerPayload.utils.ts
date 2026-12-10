@@ -28,6 +28,7 @@ function keepShippedNativePlatforms(payload: Partial<CreateMiniAppDto>, files: P
   const conf: Record<string, unknown> | undefined = payload.integrationConfigNativeSdk as any;
   if (!conf) return;
   const next = { ...conf };
+  delete next.targetPlatform;
   if (!nativeSdkShipsIos(conf, files.ios)) IOS_KEYS.forEach((k) => delete next[k]);
   if (!nativeSdkShipsAndroid(conf, files.android)) ANDROID_KEYS.forEach((k) => delete next[k]);
   payload.integrationConfigNativeSdk = next as any;

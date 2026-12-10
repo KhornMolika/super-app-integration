@@ -1,5 +1,7 @@
 import { CreateMiniAppDto, IntegrationMethod, SourceType } from '@/types/miniapp.types';
+import { hasAndroidSdkFile, hasIosSdkFile } from '@/lib/miniapp-form.validator';
 import { STEP_SECTIONS, TOTAL_STEPS } from '../constants';
+import type { PendingSdkFiles } from './registerPayload.utils';
 
 /**
  * Validates whether all required fields for a specific wizard step are fulfilled.
@@ -7,7 +9,8 @@ import { STEP_SECTIONS, TOTAL_STEPS } from '../constants';
 export function isStepRequiredInfoComplete(
   stepNumber: number,
   formData: Partial<CreateMiniAppDto>,
-  pendingArchiveFile?: File | null
+  pendingArchiveFile?: File | null,
+  pendingSdkFiles?: PendingSdkFiles
 ): boolean {
   switch (stepNumber) {
     case 1: {
@@ -105,22 +108,44 @@ export function isStepRequiredInfoComplete(
 
       if (method === IntegrationMethod.NATIVE_SDK) {
         const conf = formData.integrationConfigNativeSdk;
-        const hasAndroid = Boolean(
+        const target = conf?.targetPlatform as 'both' | 'android' | 'ios' | undefined;
+        const hasAndroidFile = hasAndroidSdkFile(conf, pendingSdkFiles?.android);
+        const hasIosFile = hasIosSdkFile(conf, pendingSdkFiles?.ios);
+        const hasAndroidNames = Boolean(
           conf?.androidPackageName?.trim() && conf?.androidObjectName?.trim(),
         );
-        const hasIos = Boolean(
+        const hasIosNames = Boolean(
           conf?.iosModuleName?.trim() && conf?.iosTypeName?.trim(),
         );
-        return hasAndroid || hasIos;
+
+        if (target === 'both') {
+          return hasAndroidFile && hasAndroidNames && hasIosFile && hasIosNames;
+        }
+        if (target === 'android') {
+          return hasAndroidFile && hasAndroidNames;
+        }
+        if (target === 'ios') {
+          return hasIosFile && hasIosNames;
+        }
+        if (!hasAndroidFile && !hasIosFile) return false;
+        if (hasAndroidFile && !hasAndroidNames) return false;
+        if (hasIosFile && !hasIosNames) return false;
+        return true;
       }
 
       if (method === IntegrationMethod.DEEP_LINK) {
-        const scheme = formData.integrationConfigDeepLink?.urlScheme?.trim() || '';
+        const dl = formData.integrationConfigDeepLink;
+        const scheme = dl?.urlScheme?.trim() || '';
         if (!scheme || !scheme.includes('://')) return false;
         const proto = scheme.split(':')[0].toLowerCase();
         const reserved = ['http', 'https', 'file', 'javascript', 'data', 'about', 'vbscript', 'intent'];
         if (reserved.includes(proto)) return false;
-        return /^[a-z][a-z0-9+.-]*$/i.test(proto);
+        if (!/^[a-z][a-z0-9+.-]*$/i.test(proto)) return false;
+        if (dl?.playStoreUrl?.trim() && !dl.playStoreUrl.trim().startsWith('https://')) return false;
+        if (dl?.appStoreUrl?.trim() && !dl.appStoreUrl.trim().startsWith('https://')) return false;
+        const webFb = (dl?.webFallbackUrl || (dl as any)?.fallbackUrl || '').trim();
+        if (webFb && !webFb.startsWith('https://')) return false;
+        return true;
       }
 
       return false;
@@ -155,20 +180,22 @@ export function isStepRequiredInfoComplete(
 export function isWizardStepComplete(
   wizardStep: number,
   formData: Partial<CreateMiniAppDto>,
-  pendingArchiveFile?: File | null
+  pendingArchiveFile?: File | null,
+  pendingSdkFiles?: PendingSdkFiles
 ): boolean {
   const sections = STEP_SECTIONS[wizardStep - 1] || [];
-  return sections.every((s) => isStepRequiredInfoComplete(s, formData, pendingArchiveFile));
+  return sections.every((s) => isStepRequiredInfoComplete(s, formData, pendingArchiveFile, pendingSdkFiles));
 }
 
 /** What still blocks a wizard step, across its sections. */
 export function getWizardStepMissing(
   wizardStep: number,
   formData: Partial<CreateMiniAppDto>,
-  pendingArchiveFile?: File | null
+  pendingArchiveFile?: File | null,
+  pendingSdkFiles?: PendingSdkFiles
 ): string[] {
   const sections = STEP_SECTIONS[wizardStep - 1] || [];
-  return sections.flatMap((s) => getMissingRequirements(s, formData, pendingArchiveFile));
+  return sections.flatMap((s) => getMissingRequirements(s, formData, pendingArchiveFile, pendingSdkFiles));
 }
 
 /**
@@ -178,12 +205,13 @@ export function getWizardStepMissing(
 export function getStepsCompletionMap(
   formData: Partial<CreateMiniAppDto>,
   pendingArchiveFile?: File | null,
-  maxVisitedStep: number = 1
+  maxVisitedStep: number = 1,
+  pendingSdkFiles?: PendingSdkFiles
 ): Record<number, boolean> {
   const map: Record<number, boolean> = {};
   let allBefore = true;
   for (let step = 1; step <= TOTAL_STEPS; step++) {
-    allBefore = allBefore && isWizardStepComplete(step, formData, pendingArchiveFile);
+    allBefore = allBefore && isWizardStepComplete(step, formData, pendingArchiveFile, pendingSdkFiles);
     map[step] = allBefore && maxVisitedStep >= step;
   }
   return map;
@@ -198,7 +226,8 @@ const isHttpUrl = (v?: string) => !v || !v.trim() || /^https?:\/\/.+/i.test(v.tr
 export function getMissingRequirements(
   stepNumber: number,
   formData: Partial<CreateMiniAppDto>,
-  pendingArchiveFile?: File | null
+  pendingArchiveFile?: File | null,
+  pendingSdkFiles?: PendingSdkFiles
 ): string[] {
   const missing: string[] = [];
   switch (stepNumber) {
@@ -241,9 +270,37 @@ export function getMissingRequirements(
           missing.push('the package file, name, version and entry widget class');
         }
       } else if (method === IntegrationMethod.NATIVE_SDK) {
-        if (!isStepRequiredInfoComplete(3, formData, pendingArchiveFile)) missing.push('an Android package or iOS module name');
+        const conf = formData.integrationConfigNativeSdk;
+        const target = conf?.targetPlatform as 'both' | 'android' | 'ios' | undefined;
+        const hasAndroidFile = hasAndroidSdkFile(conf, pendingSdkFiles?.android);
+        const hasIosFile = hasIosSdkFile(conf, pendingSdkFiles?.ios);
+        if (target === 'both') {
+          if (!hasAndroidFile) missing.push('an Android .aar file');
+          if (!hasIosFile) missing.push('an iOS .xcframework.zip file');
+          if (hasAndroidFile && hasIosFile && !isStepRequiredInfoComplete(3, formData, pendingArchiveFile, pendingSdkFiles)) {
+            missing.push('the SDK package/module and entry class names');
+          }
+        } else if (target === 'android') {
+          if (!hasAndroidFile) missing.push('an Android .aar file');
+          else if (!isStepRequiredInfoComplete(3, formData, pendingArchiveFile, pendingSdkFiles)) {
+            missing.push('the Android package and entry class');
+          }
+        } else if (target === 'ios') {
+          if (!hasIosFile) missing.push('an iOS .xcframework.zip file');
+          else if (!isStepRequiredInfoComplete(3, formData, pendingArchiveFile, pendingSdkFiles)) {
+            missing.push('the iOS module and entry class');
+          }
+        } else if (!hasAndroidFile && !hasIosFile) {
+          missing.push('an Android .aar or iOS .xcframework.zip file');
+        } else if (!isStepRequiredInfoComplete(3, formData, pendingArchiveFile, pendingSdkFiles)) {
+          missing.push('an Android package or iOS module name');
+        }
       } else if (method === IntegrationMethod.DEEP_LINK) {
-        if (!formData.integrationConfigDeepLink?.urlScheme?.trim()) missing.push('the URL scheme');
+        if (!formData.integrationConfigDeepLink?.urlScheme?.trim()) {
+          missing.push('the URL scheme');
+        } else if (!isStepRequiredInfoComplete(3, formData, pendingArchiveFile, pendingSdkFiles)) {
+          missing.push('valid HTTPS fallback URLs');
+        }
       } else {
         missing.push('an integration method');
       }

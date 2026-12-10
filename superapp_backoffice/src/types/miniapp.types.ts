@@ -110,6 +110,7 @@ export interface DeepLinkConfigDto {
 }
 
 export interface NativeSdkConfigDto {
+  targetPlatform?: 'both' | 'android' | 'ios';
   iosModuleName: string;
   iosTypeName: string;
   iosArtifactFilename: string;

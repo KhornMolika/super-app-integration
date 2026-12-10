@@ -247,7 +247,7 @@ export function useMiniAppRegister() {
     // Guard: do not allow advancing if any previous step is incomplete
     if (clamped > 1) {
       for (let s = 1; s < clamped; s++) {
-        if (!isWizardStepComplete(s, formData, pendingArchiveFile)) {
+        if (!isWizardStepComplete(s, formData, pendingArchiveFile, { android: pendingAndroidFile, ios: pendingIosFile })) {
           toast.warning(`Finish step ${s} first.`, 'Missing information');
           setStepState(s);
           router.replace(buildRegisterUrl(s), { scroll: false });
@@ -348,18 +348,23 @@ export function useMiniAppRegister() {
   const [showUnsupportedModal, setShowUnsupportedModal] = useState(false);
 
   // Step completion calculation
+  const pendingSdkFiles = useMemo(
+    () => ({ android: pendingAndroidFile, ios: pendingIosFile }),
+    [pendingAndroidFile, pendingIosFile],
+  );
+
   const completionMap = useMemo(() => {
-    return getStepsCompletionMap(formData, pendingArchiveFile, maxVisitedStep);
-  }, [formData, pendingArchiveFile, maxVisitedStep]);
+    return getStepsCompletionMap(formData, pendingArchiveFile, maxVisitedStep, pendingSdkFiles);
+  }, [formData, pendingArchiveFile, maxVisitedStep, pendingSdkFiles]);
 
   // Check if all required info for current step is completed
   const isCurrentStepComplete = useMemo(() => {
-    return isWizardStepComplete(step, formData, pendingArchiveFile);
-  }, [step, formData, pendingArchiveFile]);
+    return isWizardStepComplete(step, formData, pendingArchiveFile, pendingSdkFiles);
+  }, [step, formData, pendingArchiveFile, pendingSdkFiles]);
 
   const missingForStep = useMemo(
-    () => getWizardStepMissing(step, formData, pendingArchiveFile),
-    [step, formData, pendingArchiveFile],
+    () => getWizardStepMissing(step, formData, pendingArchiveFile, pendingSdkFiles),
+    [step, formData, pendingArchiveFile, pendingSdkFiles],
   );
 
   // Synchronize completed steps to the sidebar navigation
@@ -371,14 +376,14 @@ export function useMiniAppRegister() {
   useEffect(() => {
     if (step > 1) {
       for (let s = 1; s < step; s++) {
-        if (!isWizardStepComplete(s, formData, pendingArchiveFile)) {
+        if (!isWizardStepComplete(s, formData, pendingArchiveFile, pendingSdkFiles)) {
           setStepState(s);
           router.replace(buildRegisterUrl(s), { scroll: false });
           break;
         }
       }
     }
-  }, [step, formData, pendingArchiveFile, router, buildRegisterUrl]);
+  }, [step, formData, pendingArchiveFile, pendingSdkFiles, router, buildRegisterUrl]);
 
   // Auto-populate owner & Telegram details from telegram profile and auth user
   useEffect(() => {
@@ -945,6 +950,25 @@ export function useMiniAppRegister() {
       Object.keys(updates).forEach((key) => {
         delete next[`integrationConfigNativeSdk.${key}`];
       });
+      if (extraData?.androidFile || updates.androidStoragePath || updates.androidArtifactFilename) {
+        delete next['integrationConfigNativeSdk.androidArtifactFilename'];
+      }
+      if (extraData?.iosFile || updates.iosStoragePath || updates.iosArtifactFilename) {
+        delete next['integrationConfigNativeSdk.iosArtifactFilename'];
+        delete next['integrationConfigNativeSdk.androidArtifactFilename'];
+      }
+      if (updates.targetPlatform === 'android') {
+        delete next['integrationConfigNativeSdk.iosArtifactFilename'];
+        delete next['integrationConfigNativeSdk.iosModuleName'];
+        delete next['integrationConfigNativeSdk.iosTypeName'];
+      } else if (updates.targetPlatform === 'ios') {
+        delete next['integrationConfigNativeSdk.androidArtifactFilename'];
+        delete next['integrationConfigNativeSdk.androidPackageName'];
+        delete next['integrationConfigNativeSdk.androidObjectName'];
+        delete next['integrationConfigNativeSdk.androidMavenGroupId'];
+        delete next['integrationConfigNativeSdk.androidMavenArtifactId'];
+        delete next['integrationConfigNativeSdk.androidMavenVersion'];
+      }
       return next;
     });
   };

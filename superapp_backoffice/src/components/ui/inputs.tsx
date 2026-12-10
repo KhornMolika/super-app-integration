@@ -10,26 +10,38 @@ export const Label = ({ className = '', children, ...props }: React.LabelHTMLAtt
 );
 
 export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement>>(
-  ({ className = '', value, ...props }, ref) => (
-    <input
-      ref={ref}
-      value={value === null ? '' : value}
-      className={`text-sm text-slate-800 dark:text-slate-100 w-full px-4 py-2.5 bg-slate-100/80 hover:bg-slate-100 focus:bg-white dark:bg-slate-900/90 dark:hover:bg-slate-900 dark:focus:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500 outline-none transition-all placeholder:text-slate-400 dark:placeholder:text-slate-500 disabled:opacity-50 dark:disabled:opacity-85 disabled:bg-slate-200/50 dark:disabled:bg-slate-900/60 dark:disabled:text-slate-200 ${className}`}
-      {...props}
-    />
-  )
+  ({ className = '', value, ...props }, ref) => {
+    const hasErrorBorder = className.includes('border-rose-');
+    const borderClasses = hasErrorBorder
+      ? 'border-rose-500 dark:border-rose-500 focus:ring-rose-500/20 focus:border-rose-500'
+      : 'border-slate-300 dark:border-slate-700 focus:ring-brand-500/20 focus:border-brand-500';
+    return (
+      <input
+        ref={ref}
+        value={value === null ? '' : value}
+        className={`text-sm text-slate-800 dark:text-slate-100 w-full px-4 py-2.5 bg-slate-100/80 hover:bg-slate-100 focus:bg-white dark:bg-slate-900/90 dark:hover:bg-slate-900 dark:focus:bg-slate-950 border ${borderClasses} rounded-xl focus:ring-2 outline-none transition-all placeholder:text-slate-400 dark:placeholder:text-slate-500 disabled:opacity-50 dark:disabled:opacity-85 disabled:bg-slate-200/50 dark:disabled:bg-slate-900/60 dark:disabled:text-slate-200 ${className}`}
+        {...props}
+      />
+    );
+  }
 );
 Input.displayName = 'Input';
 
 export const Textarea = React.forwardRef<HTMLTextAreaElement, React.TextareaHTMLAttributes<HTMLTextAreaElement>>(
-  ({ className = '', value, ...props }, ref) => (
-    <textarea
-      ref={ref}
-      value={value === null ? '' : value}
-      className={`text-sm text-slate-800 dark:text-slate-100 w-full px-4 py-2.5 bg-slate-100/80 hover:bg-slate-100 focus:bg-white dark:bg-slate-900/90 dark:hover:bg-slate-900 dark:focus:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500 outline-none transition-all placeholder:text-slate-400 dark:placeholder:text-slate-500 disabled:opacity-50 dark:disabled:opacity-85 resize-none disabled:bg-slate-200/50 dark:disabled:bg-slate-900/60 dark:disabled:text-slate-200 ${className}`}
-      {...props}
-    />
-  )
+  ({ className = '', value, ...props }, ref) => {
+    const hasErrorBorder = className.includes('border-rose-');
+    const borderClasses = hasErrorBorder
+      ? 'border-rose-500 dark:border-rose-500 focus:ring-rose-500/20 focus:border-rose-500'
+      : 'border-slate-300 dark:border-slate-700 focus:ring-brand-500/20 focus:border-brand-500';
+    return (
+      <textarea
+        ref={ref}
+        value={value === null ? '' : value}
+        className={`text-sm text-slate-800 dark:text-slate-100 w-full px-4 py-2.5 bg-slate-100/80 hover:bg-slate-100 focus:bg-white dark:bg-slate-900/90 dark:hover:bg-slate-900 dark:focus:bg-slate-950 border ${borderClasses} rounded-xl focus:ring-2 outline-none transition-all placeholder:text-slate-400 dark:placeholder:text-slate-500 disabled:opacity-50 dark:disabled:opacity-85 resize-none disabled:bg-slate-200/50 dark:disabled:bg-slate-900/60 dark:disabled:text-slate-200 ${className}`}
+        {...props}
+      />
+    );
+  }
 );
 Textarea.displayName = 'Textarea';
 

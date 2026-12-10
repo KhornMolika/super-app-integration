@@ -119,14 +119,14 @@ export default function DeepLinkIntegrationForm({
           placeholder="myapp://open or cambodia-tax://open"
           className={
             effectiveSchemeError
-              ? 'border-rose-500 ring-1 ring-rose-500'
+              ? 'border-rose-500 dark:border-rose-600 focus:border-rose-500 focus:ring-rose-500/20'
               : scheme && schemeFeedback.valid
               ? 'border-emerald-500'
               : ''
           }
         />
         {effectiveSchemeError ? (
-          <p className="flex items-center gap-1.5 text-xs text-rose-600 dark:text-rose-400 mt-1">
+          <p className="flex items-center gap-1.5 mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400">
             <AlertCircle className="w-3.5 h-3.5 shrink-0" />
             {effectiveSchemeError}
           </p>
@@ -150,14 +150,14 @@ export default function DeepLinkIntegrationForm({
               Configure where to redirect users if your external app is not yet installed.
             </p>
           </div>
-          <div className="inline-flex rounded-lg bg-slate-100 p-0.5 dark:bg-slate-800 text-xs font-medium self-start sm:self-auto">
+          <div className="inline-flex rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-100 dark:bg-slate-950/80 p-1 text-xs font-semibold self-start sm:self-auto">
             <button
               type="button"
               onClick={() => setPlatformTab('both')}
-              className={`px-3 py-1 rounded-md transition-colors ${
+              className={`px-3 py-1.5 rounded-lg transition-all ${
                 platformTab === 'both'
-                  ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow-sm'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                  ? 'bg-brand-600 text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
               }`}
             >
               Both Platforms
@@ -165,22 +165,22 @@ export default function DeepLinkIntegrationForm({
             <button
               type="button"
               onClick={() => setPlatformTab('android')}
-              className={`px-3 py-1 rounded-md transition-colors inline-flex items-center gap-1.5 ${
+              className={`px-3 py-1.5 rounded-lg transition-all inline-flex items-center gap-1.5 ${
                 platformTab === 'android'
-                  ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow-sm'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                  ? 'bg-brand-600 text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
               }`}
             >
-              <AndroidIcon className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+              <AndroidIcon className={`w-3.5 h-3.5 ${platformTab === 'android' ? 'text-white' : 'text-emerald-600 dark:text-emerald-400'}`} />
               <span>Android Only</span>
             </button>
             <button
               type="button"
               onClick={() => setPlatformTab('ios')}
-              className={`px-3 py-1 rounded-md transition-colors inline-flex items-center gap-1.5 ${
+              className={`px-3 py-1.5 rounded-lg transition-all inline-flex items-center gap-1.5 ${
                 platformTab === 'ios'
-                  ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow-sm'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                  ? 'bg-brand-600 text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
               }`}
             >
               <AppleIcon className="w-3.5 h-3.5" />
@@ -212,10 +212,10 @@ export default function DeepLinkIntegrationForm({
                   value={config.packageName || ''}
                   onChange={handleDeepLinkChange}
                   placeholder="com.example.myapp"
-                  className={packageBackendError ? 'border-rose-500 ring-1 ring-rose-500' : ''}
+                  className={packageBackendError ? 'border-rose-500 dark:border-rose-600 focus:border-rose-500 focus:ring-rose-500/20' : ''}
                 />
                 {packageBackendError && (
-                  <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">{packageBackendError}</p>
+                  <p className="mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400">{packageBackendError}</p>
                 )}
               </div>
 
@@ -231,10 +231,10 @@ export default function DeepLinkIntegrationForm({
                   onChange={handleDeepLinkChange}
                   type="url"
                   placeholder="https://play.google.com/store/apps/details?id=..."
-                  className={effectivePlayStoreError ? 'border-rose-500 ring-1 ring-rose-500' : ''}
+                  className={effectivePlayStoreError ? 'border-rose-500 dark:border-rose-600 focus:border-rose-500 focus:ring-rose-500/20' : ''}
                 />
                 {effectivePlayStoreError && (
-                  <p className="mt-1 text-xs text-rose-600 dark:text-rose-400 flex items-center gap-1">
+                  <p className="mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400 flex items-center gap-1">
                     <AlertCircle className="w-3.5 h-3.5 shrink-0" />
                     {effectivePlayStoreError}
                   </p>
@@ -264,10 +264,10 @@ export default function DeepLinkIntegrationForm({
                   value={config.bundleId || config.iosBundleId || ''}
                   onChange={handleDeepLinkChange}
                   placeholder="kh.gov.tax.etax"
-                  className={bundleBackendError ? 'border-rose-500 ring-1 ring-rose-500' : ''}
+                  className={bundleBackendError ? 'border-rose-500 dark:border-rose-600 focus:border-rose-500 focus:ring-rose-500/20' : ''}
                 />
                 {bundleBackendError && (
-                  <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">{bundleBackendError}</p>
+                  <p className="mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400">{bundleBackendError}</p>
                 )}
               </div>
 
@@ -283,10 +283,10 @@ export default function DeepLinkIntegrationForm({
                   onChange={handleDeepLinkChange}
                   type="url"
                   placeholder="https://apps.apple.com/app/id123456789"
-                  className={effectiveAppStoreError ? 'border-rose-500 ring-1 ring-rose-500' : ''}
+                  className={effectiveAppStoreError ? 'border-rose-500 dark:border-rose-600 focus:border-rose-500 focus:ring-rose-500/20' : ''}
                 />
                 {effectiveAppStoreError && (
-                  <p className="mt-1 text-xs text-rose-600 dark:text-rose-400 flex items-center gap-1">
+                  <p className="mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400 flex items-center gap-1">
                     <AlertCircle className="w-3.5 h-3.5 shrink-0" />
                     {effectiveAppStoreError}
                   </p>
@@ -319,10 +319,10 @@ export default function DeepLinkIntegrationForm({
             onChange={handleDeepLinkChange}
             type="url"
             placeholder="https://tax.gov.kh/app"
-            className={effectiveWebFallbackError ? 'border-rose-500 ring-1 ring-rose-500' : ''}
+            className={effectiveWebFallbackError ? 'border-rose-500 dark:border-rose-600 focus:border-rose-500 focus:ring-rose-500/20' : ''}
           />
           {effectiveWebFallbackError && (
-            <p className="mt-1 text-xs text-rose-600 dark:text-rose-400 flex items-center gap-1">
+            <p className="mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400 flex items-center gap-1">
               <AlertCircle className="w-3.5 h-3.5 shrink-0" />
               {effectiveWebFallbackError}
             </p>

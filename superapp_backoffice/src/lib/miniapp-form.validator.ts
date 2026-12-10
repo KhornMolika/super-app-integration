@@ -220,6 +220,24 @@ export async function validateMiniAppStep(
           isValid = false;
         }
       }
+      const pkg = conf?.packageName;
+      if (pkg && pkg.trim() !== '') {
+        if (!/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)+$/.test(pkg.trim())) {
+          errors['integrationConfigDeepLink.packageName'] =
+            'Android Package Name must be a valid dotted identifier (e.g. com.example.myapp).';
+          isValid = false;
+        }
+      }
+      if (conf?.playStoreUrl && conf.playStoreUrl.trim() !== '' && !conf.playStoreUrl.trim().startsWith('https://')) {
+        errors['integrationConfigDeepLink.playStoreUrl'] =
+          'Google Play Store URL must use secure HTTPS (https://).';
+        isValid = false;
+      }
+      if (conf?.appStoreUrl && conf.appStoreUrl.trim() !== '' && !conf.appStoreUrl.trim().startsWith('https://')) {
+        errors['integrationConfigDeepLink.appStoreUrl'] =
+          'Apple App Store URL must use secure HTTPS (https://).';
+        isValid = false;
+      }
     }
 
     // The uploaded file a Flutter package artifact / Native SDK needs (same rule on the detail page)
@@ -419,8 +437,15 @@ export async function validateMiniAppStep(
       // With no file at all, the Android checks ask for one.
       const sendsIos = nativeSdkShipsIos(conf, (formData as any)?.pendingIosFile);
       const sendsAndroid = nativeSdkShipsAndroid(conf, (formData as any)?.pendingAndroidFile);
+      const targetPlatform = conf?.targetPlatform as 'both' | 'android' | 'ios' | undefined;
+      const requireIos =
+        targetPlatform === 'both' || targetPlatform === 'ios' || (!targetPlatform && sendsIos);
+      const requireAndroid =
+        targetPlatform === 'both' ||
+        targetPlatform === 'android' ||
+        (!targetPlatform && (sendsAndroid || !sendsIos));
 
-      if (sendsIos) {
+      if (requireIos) {
         if (!conf?.iosModuleName || !conf.iosModuleName.trim()) {
           errors['integrationConfigNativeSdk.iosModuleName'] = 'iOS Module Name is required';
           isValid = false;
@@ -444,7 +469,7 @@ export async function validateMiniAppStep(
         }
       }
 
-      if (sendsAndroid || !sendsIos) {
+      if (requireAndroid) {
         if (!conf?.androidPackageName || !conf.androidPackageName.trim()) {
           errors['integrationConfigNativeSdk.androidPackageName'] = 'Android Package Name is required';
           isValid = false;
@@ -572,12 +597,12 @@ export function nativeSdkShipsAndroid(conf: any, pendingFile?: File | null): boo
 }
 
 /** The iOS SDK file is in storage, or chosen and sent on submit (a file name alone is not). */
-function hasIosSdkFile(conf: any, pendingFile?: File | null): boolean {
+export function hasIosSdkFile(conf: any, pendingFile?: File | null): boolean {
   return Boolean(pendingFile || filledText(conf?.iosMinioKey) || filledText(conf?.iosNexusZipUrl) || filledText(conf?.iosStoragePath));
 }
 
 /** The Android SDK file is in storage, or chosen and sent on submit (a file name alone is not). */
-function hasAndroidSdkFile(conf: any, pendingFile?: File | null): boolean {
+export function hasAndroidSdkFile(conf: any, pendingFile?: File | null): boolean {
   return Boolean(
     pendingFile || filledText(conf?.androidMinioKey) || filledText(conf?.androidNexusMavenUrl) || filledText(conf?.androidStoragePath),
   );
@@ -610,7 +635,25 @@ export function missingArtifactFiles(
   }
   if (formData.integrationMethod === IntegrationMethod.NATIVE_SDK) {
     const conf: any = formData.integrationConfigNativeSdk || {};
-    if (!hasIosSdkFile(conf, pending.ios) && !hasAndroidSdkFile(conf, pending.android)) {
+    const target = conf?.targetPlatform as 'both' | 'android' | 'ios' | undefined;
+    const hasIos = hasIosSdkFile(conf, pending.ios);
+    const hasAndroid = hasAndroidSdkFile(conf, pending.android);
+    if (target === 'both') {
+      if (!hasAndroid) {
+        errors['integrationConfigNativeSdk.androidArtifactFilename'] = 'Please upload an Android library (.aar).';
+      }
+      if (!hasIos) {
+        errors['integrationConfigNativeSdk.iosArtifactFilename'] = 'Please upload an iOS framework (.xcframework.zip).';
+      }
+    } else if (target === 'android') {
+      if (!hasAndroid) {
+        errors['integrationConfigNativeSdk.androidArtifactFilename'] = 'Please upload an Android library (.aar).';
+      }
+    } else if (target === 'ios') {
+      if (!hasIos) {
+        errors['integrationConfigNativeSdk.iosArtifactFilename'] = 'Please upload an iOS framework (.xcframework.zip).';
+      }
+    } else if (!hasIos && !hasAndroid) {
       errors['integrationConfigNativeSdk.androidArtifactFilename'] =
         'Attach the SDK file: an Android .aar, an iOS .xcframework.zip, or both.';
     }
