@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { ShieldCheckIcon, BuildingIcon, DevicePhoneIcon, PackageIcon, LockIcon, GlobeIcon, AndroidIcon, AppleIcon } from '@/components/ui/Icons';
+import { ShieldCheckIcon, BuildingIcon, LockIcon, GlobeIcon, AndroidIcon, AppleIcon } from '@/components/ui/Icons';
 import { MarkdownRenderer } from '@/components/ui/MarkdownRenderer';
 import { AppLogoAvatar } from '@/components/ui/AppLogoAvatar';
 import { CreateMiniAppDto, HOME_WIDGET_FIELD, IntegrationMethod } from '@/types/miniapp.types';
@@ -130,94 +130,6 @@ export default function ReviewSummaryStep({ formData, onEditStep }: ReviewSummar
 
   return (
     <div className="space-y-4">
-      {/* ─── Hero Overview Header Card (includes Registrant metadata strip) ─── */}
-      <div className={`${cardClass} p-5 space-y-4`}>
-        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
-            <AppLogoAvatar logo={formData.logo} name={formData.name || 'M'} size="xl" />
-            <div>
-              <div className="flex flex-wrap items-center gap-2 mb-1">
-                <h3 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white tracking-tight">
-                  {formData.name || 'Untitled MiniApp'}
-                </h3>
-                {formData.organization && (
-                  <span
-                    className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-50 text-slate-700 dark:bg-slate-950/60 dark:text-slate-300 border border-slate-200/60 dark:border-slate-800"
-                    title={getOrganizationFullName(formData.organization)}
-                  >
-                    <BuildingIcon className="w-3 h-3 text-slate-500" />
-                    <span>{getOrganizationCode(formData.organization)}</span>
-                  </span>
-                )}
-                <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold border ${methodMeta.color}`}>
-                  <span className={`w-1.5 h-1.5 rounded-full ${methodMeta.dot}`} />
-                  {methodMeta.label}
-                </span>
-              </div>
-
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">App ID:</span>
-                <code className="font-mono text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700">
-                  {formData.appId || 'miniapp_unassigned'}
-                </code>
-                <button
-                  type="button"
-                  onClick={handleCopyAppId}
-                  className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors p-1 cursor-pointer"
-                  title="Copy App ID"
-                >
-                  {copiedAppId ? (
-                    <span className="text-xs text-brand-600 font-semibold flex items-center gap-1">
-                      <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7" />
-                      </svg>
-                      Copied!
-                    </span>
-                  ) : (
-                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" />
-                    </svg>
-                  )}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Merged Registrant & Support Strip */}
-        <div className="pt-3 border-t border-slate-100 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-slate-400 dark:text-slate-500">Owner:</span>
-            <span className="font-semibold text-slate-800 dark:text-slate-200">
-              {formData.ownerName || 'Active User'}
-            </span>
-            {formData.ownerEmail && (
-              <span className="font-mono text-slate-500 dark:text-slate-400">
-                ({formData.ownerEmail})
-              </span>
-            )}
-            {formData.teamName && formData.teamName !== formData.ownerName && (
-              <span>· {formData.teamName}</span>
-            )}
-          </div>
-          <div className="flex items-center gap-3 flex-wrap">
-            {formData.supportEmail && (
-              <span>
-                Support: <span className="font-medium text-slate-700 dark:text-slate-300">{formData.supportEmail}</span>
-              </span>
-            )}
-            {(formData.alertTelegramChatId || formData.teamTelegramChatId) && (
-              <span className="inline-flex items-center gap-1 text-slate-600 dark:text-slate-300">
-                <svg className="w-3.5 h-3.5 text-slate-400" fill="currentColor" viewBox="0 0 24 24">
-                  <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.64 6.8c-.15 1.58-.8 5.42-1.13 7.19-.14.75-.42 1-.68 1.03-.58.05-1.02-.38-1.58-.75-.88-.58-1.38-.94-2.23-1.5-.99-.65-.35-1.01.22-1.59.15-.15 2.71-2.48 2.76-2.69a.2.2 0 00-.05-.18c-.06-.05-.14-.03-.21-.02-.09.02-1.49.95-4.22 2.79-.4.27-.76.41-1.08.4-.36-.01-1.04-.2-1.55-.37-.63-.2-1.12-.31-1.08-.66.02-.18.27-.36.75-.55 2.92-1.27 4.86-2.11 5.83-2.51 2.78-1.16 3.35-1.36 3.73-1.36.08 0 .27.02.39.12.1.08.13.19.14.27-.01.06.01.24 0 .38z"/>
-                </svg>
-                <span>Alerts Linked</span>
-              </span>
-            )}
-          </div>
-        </div>
-      </div>
-
       {/* ─── Row 1: Basic Information (1) & Integration (3) ─── */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {/* 1. Basic Information Card */}
@@ -235,47 +147,81 @@ export default function ReviewSummaryStep({ formData, onEditStep }: ReviewSummar
           </div>
 
           <div className="space-y-4 text-sm">
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <span className="text-xs font-medium text-slate-400 dark:text-slate-500 uppercase tracking-wider block mb-1">
-                  App Name
-                </span>
-                <span className="font-semibold text-slate-900 dark:text-slate-100">{formData.name || '-'}</span>
-              </div>
-              <div>
-                <span className="text-xs font-medium text-slate-400 dark:text-slate-500 uppercase tracking-wider block mb-1">
-                  Organization
-                </span>
-                <span className="font-medium text-slate-800 dark:text-slate-200">
-                  {getOrganizationCode(formData.organization)}
-                  <span className="text-xs font-normal text-slate-500 ml-1.5 block sm:inline">
-                    ({getOrganizationFullName(formData.organization)})
+            {/* App identity: icon, name, App ID, organization */}
+            <div className="flex items-start gap-3.5">
+              <AppLogoAvatar logo={formData.logo} name={formData.name} size="lg" />
+              <div className="min-w-0 space-y-1.5">
+                <h5 className="text-base font-bold text-slate-900 dark:text-white truncate">
+                  {formData.name || 'Untitled MiniApp'}
+                </h5>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="text-slate-400 dark:text-slate-500">App ID:</span>
+                    <code className="font-mono font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700">
+                      {formData.appId || 'Not assigned'}
+                    </code>
+                    {formData.appId && (
+                      <button
+                        type="button"
+                        onClick={handleCopyAppId}
+                        className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors p-1 cursor-pointer"
+                        title="Copy App ID"
+                      >
+                        {copiedAppId ? (
+                          <span className="text-xs text-brand-600 font-semibold flex items-center gap-1">
+                            <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7" />
+                            </svg>
+                            <span>Copied!</span>
+                          </span>
+                        ) : (
+                          <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" />
+                          </svg>
+                        )}
+                      </button>
+                    )}
                   </span>
-                </span>
-              </div>
-              <div className="col-span-2">
-                <span className="text-xs font-medium text-slate-400 dark:text-slate-500 uppercase tracking-wider block mb-1">
-                  Target Audience Scope
-                </span>
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-200 border-slate-200 dark:border-slate-700">
-                  {formData.targetAudience === 'ORGANIZATION_ONLY' ? (
-                    <>
-                      <span className="w-2 h-2 rounded-full bg-amber-500" />
-                      <span>Organization Only (Private Authority)</span>
-                    </>
-                  ) : formData.targetAudience === 'ALL_FSA_STAFF' ? (
-                    <>
-                      <span className="w-2 h-2 rounded-full bg-indigo-500" />
-                      <span>All FSA Staff (Regulatory & Internal)</span>
-                    </>
-                  ) : (
-                    <>
-                      <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                      <span>Public (Citizens & Consumers)</span>
-                    </>
+                  {formData.organization && (
+                    <span className="inline-flex items-center gap-1.5 min-w-0 max-w-full">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-semibold bg-slate-50 text-slate-700 dark:bg-slate-950/60 dark:text-slate-300 border border-slate-200/60 dark:border-slate-800 shrink-0">
+                        <BuildingIcon className="w-3 h-3 text-slate-500" />
+                        <span>{getOrganizationCode(formData.organization)}</span>
+                      </span>
+                      <span
+                        className="text-slate-500 dark:text-slate-400 truncate"
+                        title={getOrganizationFullName(formData.organization)}
+                      >
+                        {getOrganizationFullName(formData.organization)}
+                      </span>
+                    </span>
                   )}
-                </span>
+                </div>
               </div>
+            </div>
+
+            <div>
+              <span className="text-xs font-medium text-slate-400 dark:text-slate-500 uppercase tracking-wider block mb-1">
+                Target Audience Scope
+              </span>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-200 border-slate-200 dark:border-slate-700">
+                {formData.targetAudience === 'ORGANIZATION_ONLY' ? (
+                  <>
+                    <span className="w-2 h-2 rounded-full bg-amber-500" />
+                    <span>Organization Only (Private Authority)</span>
+                  </>
+                ) : formData.targetAudience === 'ALL_FSA_STAFF' ? (
+                  <>
+                    <span className="w-2 h-2 rounded-full bg-indigo-500" />
+                    <span>All FSA Staff (Regulatory & Internal)</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                    <span>Public (Citizens & Consumers)</span>
+                  </>
+                )}
+              </span>
             </div>
 
             {(formData.tagline || formData.shortDescription) && (
