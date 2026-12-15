@@ -235,7 +235,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             setIsAuthenticated(false);
             setCurrentUser(null);
             if (typeof window !== 'undefined') {
-              const currentPath = window.location.pathname;
+              const currentPath = `${window.location.pathname}${window.location.search}`;
               const redirectParam = currentPath && currentPath !== '/' ? `?redirect=${encodeURIComponent(currentPath)}&expired=true` : '?expired=true';
               // eslint-disable-next-line @next/next/no-location-assign-relative-destination
               window.location.href = `/login${redirectParam}`;

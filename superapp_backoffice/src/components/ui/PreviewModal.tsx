@@ -11,6 +11,51 @@ import DownloadApkModal from './DownloadApkModal';
 import { miniappsApi } from '@/api/miniapps.api';
 import { authApi } from '@/api/auth.api';
 
+function DeepLinkPreviewPanel({ url, title }: { url: string; title: string }) {
+  const [copied, setCopied] = useState(false);
+  const target = url || 'app://open';
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(target);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setCopied(false);
+    }
+  };
+  return (
+    <div className="flex h-full w-full flex-col items-center justify-center gap-4 bg-slate-950 p-6 text-center">
+      <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-500/15 text-indigo-300">
+        <svg className="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13.19 8.69a4 4 0 0 1 5.65 5.65l-3 3a4 4 0 0 1-5.65-5.65m.81 2.62a4 4 0 0 1-5.65-5.65l3-3a4 4 0 0 1 5.65 5.65" />
+        </svg>
+      </div>
+      <div>
+        <p className="text-sm font-bold text-white">{title} uses a Deep Link</p>
+        <p className="mt-1 max-w-xs text-xs leading-relaxed text-slate-400">
+          This app opens from a link on a device with the test SuperApp installed.
+          It cannot be embedded in the browser preview.
+        </p>
+      </div>
+      <div className="flex w-full max-w-xs items-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2">
+        <code className="min-w-0 flex-1 truncate text-left text-xs text-indigo-300">
+          {target}
+        </code>
+        <button
+          type="button"
+          onClick={copy}
+          className="shrink-0 rounded-lg bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-slate-200 hover:bg-slate-700"
+        >
+          {copied ? 'Copied' : 'Copy'}
+        </button>
+      </div>
+      <p className="text-[11px] text-slate-500">
+        Test on device: install the test APK, then open this link.
+      </p>
+    </div>
+  );
+}
+
 export type DeviceType = 
   | 'Responsive' | 'Custom' 
   | 'iPhone 16 Pro' | 'Galaxy S25 Ultra' | 'iPad Pro 11"' | 'Laptop 14"';
@@ -31,6 +76,9 @@ interface PreviewModalProps {
   packageName?: string;
   status?: string;
   buildCompletedAt?: string | Date;
+  /** Restored from the URL so a refresh reopens the same preview tab. */
+  initialTab?: 'sandbox' | 'miniapp';
+  onTabChange?: (tab: 'sandbox' | 'miniapp') => void;
 }
 
 const DEVICE_DIMENSIONS = {
@@ -54,6 +102,8 @@ export default function PreviewModal({
   packageName,
   status,
   buildCompletedAt,
+  initialTab,
+  onTabChange,
 }: PreviewModalProps) {
   const [device, setDevice] = useState<DeviceType>('iPhone 16 Pro');
   const [orientation, setOrientation] = useState<Orientation>('Portrait');
@@ -97,9 +147,11 @@ export default function PreviewModal({
       setSandboxPreviewCode(null);
       setMiniAppSessionReady(false);
       setMiniAppPreviewCode(null);
-      setCurrentScreen(isDirectWebUrl ? 'miniapp' : 'sandbox');
+      setCurrentScreen(
+        isDirectWebUrl ? 'miniapp' : initialTab === 'miniapp' ? 'miniapp' : 'sandbox',
+      );
     }
-  }, [isOpen, isDirectWebUrl]);
+  }, [isOpen, isDirectWebUrl, initialTab]);
 
   // Live reload preview iframe when new SuperApp Web builds are published
   const reloadPreview = useCallback(() => setReloadKey((k) => k + 1), []);
@@ -245,7 +297,8 @@ export default function PreviewModal({
     setSandboxSessionReady(false);
     setSandboxPreviewCode(null);
     setCurrentScreen('sandbox');
-  }, [currentScreen]);
+    onTabChange?.('sandbox');
+  }, [currentScreen, onTabChange]);
 
   const openMiniAppScreen = useCallback(() => {
     if (currentScreen === 'miniapp') return;
@@ -253,7 +306,8 @@ export default function PreviewModal({
     setMiniAppSessionReady(false);
     setMiniAppPreviewCode(null);
     setCurrentScreen('miniapp');
-  }, [currentScreen]);
+    onTabChange?.('miniapp');
+  }, [currentScreen, onTabChange]);
 
   const handleReload = () => {
     setPreviewToken(null);
@@ -558,13 +612,17 @@ export default function PreviewModal({
 
                   {/* Sandboxed Flutter Web Iframe */}
                   <div className="flex-1 relative bg-slate-900 w-full h-full">
-                    <iframe
-                      key={`sandbox-${reloadKey}`}
-                      src={superAppContainerUrl}
-                      className="w-full h-full border-0 bg-slate-900"
-                      title="Flutter SuperApp Web Container"
-                      allow="geolocation; camera; microphone; clipboard-read; clipboard-write; autoplay"
-                    />
+                    {methodUpper === 'DEEP_LINK' ? (
+                      <DeepLinkPreviewPanel url={url} title={title} />
+                    ) : (
+                      <iframe
+                        key={`sandbox-${reloadKey}`}
+                        src={superAppContainerUrl}
+                        className="w-full h-full border-0 bg-slate-900"
+                        title="Flutter SuperApp Web Container"
+                        allow="geolocation; camera; microphone; clipboard-read; clipboard-write; autoplay"
+                      />
+                    )}
                   </div>
                 </div>
               ) : (
@@ -619,7 +677,9 @@ export default function PreviewModal({
 
                   {/* Sandboxed MiniApp Engine: Direct Webview or Sandboxed Flutter Web MiniApp Home */}
                   <div className="flex-1 relative bg-white">
-                    {isDirectWebUrl ? (
+                    {methodUpper === 'DEEP_LINK' ? (
+                      <DeepLinkPreviewPanel url={url} title={title} />
+                    ) : isDirectWebUrl ? (
                       <IframePreviewEngine url={miniAppHomeUrl} reloadKey={reloadKey} />
                     ) : !miniAppSessionReady || (isLoadingToken && !previewToken) ? (
                       <div className="w-full h-full flex flex-col items-center justify-center bg-slate-900 text-slate-400 gap-3">

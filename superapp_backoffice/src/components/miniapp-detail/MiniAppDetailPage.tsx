@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/lib/auth';
@@ -65,6 +65,73 @@ export function MiniAppDetailPage() {
   const versionsAvailable = useMemo(() => hasVersionHistory(formData), [formData]);
   const routeKey = miniAppPathKey(formData) || id;
   useCanonicalMiniAppPath(id, formData);
+
+  const previewRestoredRef = useRef(false);
+  const [previewTab, setPreviewTab] = useState<'sandbox' | 'miniapp'>(
+    () => (searchParams?.get('previewTab') === 'miniapp' ? 'miniapp' : 'sandbox'),
+  );
+
+  const updatePreviewUrl = useCallback(
+    (open: boolean, tab?: 'sandbox' | 'miniapp') => {
+      if (typeof window === 'undefined') return;
+      const params = new URLSearchParams(window.location.search);
+      if (open) {
+        params.set('preview', '1');
+        if (tab) params.set('previewTab', tab);
+      } else {
+        params.delete('preview');
+        params.delete('previewTab');
+      }
+      const query = params.toString();
+      window.history.replaceState(
+        null,
+        '',
+        `/miniapps/${routeKey}${query ? `?${query}` : ''}`,
+      );
+    },
+    [routeKey],
+  );
+
+  // Restore an open preview after a browser refresh (or from a copied URL).
+  useEffect(() => {
+    if (previewRestoredRef.current || isLoading || !formData.id) return;
+    previewRestoredRef.current = true;
+    if (searchParams?.get('preview') === '1') {
+      const tab =
+        searchParams.get('previewTab') === 'miniapp' ? 'miniapp' : 'sandbox';
+      setPreviewTab(tab);
+      openSandboxPreview();
+    }
+  }, [isLoading, formData.id, searchParams, openSandboxPreview]);
+
+  // Any preview opened programmatically (for example from a review flow) also
+  // gets a URL marker, so refreshing keeps it open.
+  useEffect(() => {
+    if (!showPreview || !formData.id || typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('preview') === '1') return;
+    updatePreviewUrl(true, previewTab);
+  }, [showPreview, formData.id, previewTab, updatePreviewUrl]);
+
+  const handleOpenSandbox = useCallback(() => {
+    setPreviewTab('sandbox');
+    openSandboxPreview();
+    updatePreviewUrl(true, 'sandbox');
+  }, [openSandboxPreview, updatePreviewUrl]);
+
+  const handleClosePreview = useCallback(() => {
+    setShowPreview(false);
+    setPreviewTab('sandbox');
+    updatePreviewUrl(false);
+  }, [setShowPreview, updatePreviewUrl]);
+
+  const handlePreviewTabChange = useCallback(
+    (tab: 'sandbox' | 'miniapp') => {
+      setPreviewTab(tab);
+      updatePreviewUrl(true, tab);
+    },
+    [updatePreviewUrl],
+  );
 
   const setActiveTab = useCallback(
     (tab: MiniAppTabType) => {
@@ -227,7 +294,7 @@ export function MiniAppDetailPage() {
           onLifecycleAction={handleLifecycleAction}
           onDelete={handleDelete}
           onDeletePermanently={() => handleDeletePermanently()}
-          onOpenSandbox={openSandboxPreview}
+          onOpenSandbox={handleOpenSandbox}
           onOpenReviewDiff={() => router.push(`/miniapps/${routeKey}/review`)}
           onOpenBuildModal={openBuildModal}
           isSubmitting={isSubmitting}
@@ -256,7 +323,9 @@ export function MiniAppDetailPage() {
 
         <PreviewModal
           isOpen={showPreview}
-          onClose={() => setShowPreview(false)}
+          onClose={handleClosePreview}
+          initialTab={previewTab}
+          onTabChange={handlePreviewTabChange}
           url={previewUrl}
           title={formData.name}
           version={
@@ -385,7 +454,7 @@ export function MiniAppDetailPage() {
           setBuildModalState((prev) => ({ ...prev, isOpen: false }));
           handleLifecycleAction('start-testing');
         }}
-        onOpenSandbox={openSandboxPreview}
+        onOpenSandbox={handleOpenSandbox}
       />
     </>
   );
