@@ -1,4 +1,5 @@
 import { ScanScope, signScanTicket } from '../validation/scan-source-ticket';
+import { isProductionRuntime } from '../../common/utils/environment.util';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
@@ -579,8 +580,14 @@ export class JenkinsService {
     publishToNexus?: boolean;
     repoUrl?: string;
     nexusUrl?: string;
+    apiBaseUrl?: string;
+    pubGatewayUrl?: string;
   }): Promise<{ success: boolean; message: string }> {
     const jobName = 'superapp-sandbox-build';
+    const isProd = isProductionRuntime(
+      process.env,
+      this.configService.get<string>('ENVIRONMENT'),
+    );
     const callbackUrl = this.getCallbackUrl('/release-assembly/build-callback');
     const branch = options?.branch || this.superAppBranch;
     const baseHref = options?.baseHref || this.sandboxBaseHref;
@@ -589,8 +596,15 @@ export class JenkinsService {
     const publishToNexus = options?.publishToNexus === false ? 'false' : 'true';
     const repoUrl = options?.repoUrl || this.superAppRepoUrl;
     const nexusUrl = options?.nexusUrl || this.jenkinsNexusUrl;
-
     const callbackToken = this.callbackToken();
+    if (!callbackToken) {
+      return {
+        success: false,
+        message:
+          'RELEASE_CALLBACK_TOKEN is not configured: Jenkins cannot read build-miniapps for the sandbox build.',
+      };
+    }
+
     const params = new URLSearchParams({
       REPO_URL: repoUrl,
       BRANCH: branch,
@@ -607,10 +621,39 @@ export class JenkinsService {
         process.env.NEXUS_PASSWORD ||
         '',
     });
-    // Backend URL the web Super App talks to (https only)
-    if (/^https:\/\/[A-Za-z0-9._:-]+(?:\/[A-Za-z0-9._~%/-]*)?$/.test(this.mobileApiBaseUrl)) {
-      params.set('API_BASE_URL', this.mobileApiBaseUrl.replace(/\/+$/, ''));
+
+    // Backend URL the web Super App talks to. Production stays HTTPS-only;
+    // local/dev may point at a LAN/localhost HTTP backend.
+    const rawApiBase = (options?.apiBaseUrl || this.mobileApiBaseUrl || '')
+      .trim()
+      .replace(/\/+$/, '');
+    const validApiBase =
+      /^https?:\/\/[A-Za-z0-9._:-]+(?:\/[A-Za-z0-9._~%/-]*)?$/.test(rawApiBase) &&
+      (!isProd || rawApiBase.startsWith('https://'));
+    if (validApiBase) {
+      params.set('API_BASE_URL', rawApiBase);
+    } else if (rawApiBase) {
+      this.logger.warn(
+        `Ignoring invalid MOBILE_API_BASE_URL for the ${isProd ? 'production' : 'local'} sandbox build (production requires HTTPS): ${rawApiBase}`,
+      );
     }
+
+    // Pub gateway is environment-specific: local HTTPS Nexus proxy in dev,
+    // public gateway in production.
+    const pubGatewayUrl = (
+      options?.pubGatewayUrl ||
+      this.configService.get<string>('SUPER_APP_PUB_URL') ||
+      ''
+    )
+      .trim()
+      .replace(/\/+$/, '');
+    const validPubGateway =
+      /^https?:\/\/[A-Za-z0-9._:-]+(?:\/[A-Za-z0-9._~%/-]*)?$/.test(pubGatewayUrl) &&
+      (!isProd || pubGatewayUrl.startsWith('https://'));
+    // Only the production public /pub gateway is token-authenticated in CI.
+    // Local/LAN Nexus gateways serve the synced package URLs anonymously; adding
+    // a local token there would make pub send an invalid Authorization header.
+    if (validPubGateway && isProd) params.set('PUB_GATEWAY_URL', pubGatewayUrl);
 
     const triggerUrl = `${this.jenkinsUrl}/job/${jobName}/buildWithParameters`;
     this.logger.log(

@@ -12,6 +12,7 @@ import 'package:mobile_super_app/core/network/api_exception.dart';
 import 'package:mobile_super_app/core/l10n/l10n.dart';
 import 'package:mobile_super_app/core/miniapp/mini_app_launching.dart';
 import 'package:mobile_super_app/core/config/app_config.dart';
+import 'package:mobile_super_app/core/config/show_mocks.dart';
 import 'package:mobile_super_app/core/layout/responsive.dart';
 import 'package:mobile_super_app/core/session/session_manager.dart';
 import 'package:mobile_super_app/core/widgets/refreshable_scroll_view.dart';
@@ -326,17 +327,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with MiniAppLaunching {
     );
   }
 
-  /// Search results: up to eight apps, the real catalog (launchable) first, then mock apps,
-  /// which only say "Coming soon", fill the rest. The catalog's loading state sits above the mock
-  /// apps; its errors are hidden for now while mock apps fill Home, and only
-  /// show (with Retry) when there would be nothing else to see.
+  /// Search results: up to eight apps, the real catalog (launchable) first;
+  /// mock apps fill the rest only when SHOW_MOCKS is explicitly enabled.
   Widget _buildMiniAppsGrid() {
     final l = context.l10n;
     final catalog = ref.watch(miniAppsProvider(_query));
+    final showMocks = ref.watch(showMocksProvider);
     final mocks = [
-      for (final app
-          in mockMiniApps.where((a) => a.matches(_query)).take(_homeAppCount))
-        (app, _comingSoon),
+      if (showMocks)
+        for (final app
+            in mockMiniApps.where((a) => a.matches(_query)).take(_homeAppCount))
+          (app, _comingSoon),
     ];
     Widget aboveMocks(Widget status) => SliverMainAxisGroup(
       slivers: [
@@ -353,7 +354,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with MiniAppLaunching {
           child: Center(child: CircularProgressIndicator(color: primaryGreen)),
         ),
       ),
-      error: (e, _) => mocks.isNotEmpty
+      error: (e, _) => showMocks && mocks.isNotEmpty
           ? _miniAppsGrid(mocks)
           : SliverToBoxAdapter(
               child: _catalogMessage(
@@ -397,9 +398,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with MiniAppLaunching {
   /// Home's arranged apps (no search): the Widget Slot, [header], the
   /// catalog's spinner or "Last updated" hint (under the header: above it, the
   /// hint would read as the widget's data age), then up to eight apps in the
-  /// user's order. Arranging waits for the catalog, so a half-loaded list is
-  /// never saved as the user's order; until then mock apps show.
+  /// user's order. Mock apps appear only when SHOW_MOCKS is explicitly enabled.
   Widget _buildWorkspace(Widget header) {
+    final l = context.l10n;
+    final showMocks = ref.watch(showMocksProvider);
+    final mockApps = showMocks ? mockMiniApps : const <MiniAppSummary>[];
     HomeWorkspace workspace(
       List<MiniAppSummary> apps, {
       required bool editable,
@@ -422,7 +425,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with MiniAppLaunching {
           // A failed refresh keeps the apps already shown.
           skipError: true,
           loading: () => workspace(
-            mockMiniApps,
+            mockApps,
             editable: false,
             status: const Padding(
               padding: EdgeInsets.symmetric(vertical: 32),
@@ -431,14 +434,32 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with MiniAppLaunching {
               ),
             ),
           ),
-          // Errors stay hidden while mock apps fill Home (as before).
-          error: (_, _) => workspace(mockMiniApps, editable: false),
+          error: (e, _) => showMocks && mockApps.isNotEmpty
+              ? workspace(mockApps, editable: false)
+              : workspace(
+                  const [],
+                  editable: false,
+                  status: _catalogMessage(
+                    Icons.cloud_off,
+                    e is ApiException ? e.describe(l) : l.homeCatalogLoadFailed,
+                    action: TextButton(
+                      style: TextButton.styleFrom(foregroundColor: primaryGreen),
+                      onPressed: () => ref.invalidate(miniAppsProvider('')),
+                      child: Text(
+                        l.commonRetry,
+                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                  ),
+                ),
           data: (page) => workspace(
-            [...page.items, ...mockMiniApps],
+            [...page.items, ...mockApps],
             editable: true,
-            status: page.fromCache && page.savedAt != null
-                ? _cachedHint(page.savedAt!)
-                : null,
+            status: page.items.isEmpty && !showMocks
+                ? _catalogMessage(Icons.apps, l.homeNoMiniApps)
+                : page.fromCache && page.savedAt != null
+                    ? _cachedHint(page.savedAt!)
+                    : null,
           ),
         );
   }

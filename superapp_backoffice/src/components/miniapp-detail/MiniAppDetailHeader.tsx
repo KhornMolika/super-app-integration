@@ -403,6 +403,10 @@ export default function MiniAppDetailHeader({
         }
       : null;
 
+  const isTestingPhase =
+    actions.phase === 'testing' ||
+    Boolean(actions.passTesting) ||
+    Boolean(actions.failTesting);
   const primary: HeaderAction | null =
     publishAction ||
     activateAction ||
@@ -424,19 +428,31 @@ export default function MiniAppDetailHeader({
     sandboxAction,
     revertAction && primary?.key !== revertAction.key ? revertAction : null,
   ];
-  const secondary = secondaryCandidates
-    .filter((action): action is HeaderAction => Boolean(action))
-    .slice(0, 2);
+  // During Testing only the primary pass/fail decisions stay outside; every
+  // supporting action (sandbox, APK download, rebuild, revert, build status,
+  // review diff) lives in More actions.
+  const secondary = isTestingPhase
+    ? []
+    : secondaryCandidates
+        .filter((action): action is HeaderAction => Boolean(action))
+        .slice(0, 2);
 
   // Delete is the one destructive action owners/org admins need immediately
   // for a DRAFT app or a DRAFT revision, so keep it visible instead of hidden
   // inside the overflow menu.
   const dangerAction = deleteRevisionAction || deleteAppAction;
+  const visibleDangerAction = isTestingPhase ? null : dangerAction;
+  const testingVisibleActions = isTestingPhase
+    ? [passTestingAction, failTestingAction].filter((a): a is HeaderAction => Boolean(a))
+    : [];
 
   const shownKeys = new Set<string>(
-    [primary?.key, ...secondary.map((action) => action.key), dangerAction?.key].filter(
-      Boolean,
-    ) as string[],
+    [
+      ...(isTestingPhase ? [] : [primary?.key]),
+      ...testingVisibleActions.map((action) => action.key),
+      ...secondary.map((action) => action.key),
+      visibleDangerAction?.key,
+    ].filter(Boolean) as string[],
   );
 
   const overflowCandidates: Array<HeaderAction | null> = [
@@ -643,11 +659,24 @@ export default function MiniAppDetailHeader({
         </div>
 
         <div className="flex shrink-0 flex-col items-start gap-1.5 lg:items-end">
-        {(primary || secondary.length > 0 || dangerAction || overflow.length > 0) && (
+        {((!isTestingPhase && primary) ||
+          secondary.length > 0 ||
+          testingVisibleActions.length > 0 ||
+          visibleDangerAction ||
+          overflow.length > 0) && (
           <div className="flex shrink-0 flex-wrap items-center gap-2 lg:justify-end">
-            {primary ? renderActionButton(primary, true) : null}
-            {secondary.map((action) => renderActionButton(action, false))}
-            {dangerAction ? renderActionButton(dangerAction, false) : null}
+            {isTestingPhase ? (
+              <>
+                {passTestingAction ? renderActionButton(passTestingAction, true) : null}
+                {failTestingAction ? renderActionButton(failTestingAction, false) : null}
+              </>
+            ) : (
+              <>
+                {primary ? renderActionButton(primary, true) : null}
+                {secondary.map((action) => renderActionButton(action, false))}
+                {visibleDangerAction ? renderActionButton(visibleDangerAction, false) : null}
+              </>
+            )}
 
             {overflow.length > 0 && (
               <div className="relative" ref={menuRef}>

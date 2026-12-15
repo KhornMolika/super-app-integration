@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile_super_app/app/providers.dart';
+import 'package:mobile_super_app/core/config/show_mocks.dart';
 import 'package:mobile_super_app/core/miniapp/token/mini_app_token.dart';
 import 'package:mobile_super_app/core/cache/cache_store.dart';
 import 'package:mobile_super_app/core/miniapp/home_widget_registry.dart';
@@ -73,6 +74,7 @@ Future<ProviderContainer> _pumpHome(
   bool useRouter = false,
   Locale locale = testLocale,
   bool signIn = true,
+  bool showMocks = true,
   Future<void> Function(ProviderContainer c)? beforePump,
   HomeWidgetRegistry? homeWidgets,
 }) async {
@@ -92,6 +94,7 @@ Future<ProviderContainer> _pumpHome(
       externalLauncherProvider.overrideWithValue(FakeExternalLauncher()),
       // No token-exchange server here: mini apps get the mock token.
       miniAppTokenServiceProvider.overrideWith((ref) => MockMiniAppTokenService(ref, latency: Duration.zero)),
+      showMocksProvider.overrideWithValue(showMocks),
       if (launcher != null)
         nativeSdkLauncherProvider.overrideWithValue(launcher),
       if (homeWidgets != null)
@@ -198,6 +201,48 @@ void main() {
     expect(adapter.requests.first.authorization, 'Bearer access-1');
     await _dispose(tester);
   });
+
+  testWidgets(
+    'with mocks disabled (default SHOW_MOCKS=false), only real catalog apps show',
+    (tester) async {
+      await _pumpHome(
+        tester,
+        FakeAdapter(
+          (r) => FakeReply(
+            200,
+            _page([
+              {
+                'id': '1',
+                'appId': 'spa.booking',
+                'name': 'Spa',
+                'integrationMethod': 'NATIVE_SDK',
+              },
+            ]),
+          ),
+        ),
+        showMocks: false,
+      );
+      await _load(tester);
+      expect(find.text('Spa'), findsOneWidget);
+      expect(find.text(_firstMock), findsNothing);
+      await _dispose(tester);
+    },
+  );
+
+  testWidgets(
+    'with mocks disabled, an empty catalog shows the empty message, not mock apps',
+    (tester) async {
+      await _pumpHome(
+        tester,
+        FakeAdapter((r) => FakeReply(200, _page([]))),
+        showMocks: false,
+      );
+      await _load(tester);
+      expect(find.text(_firstMock), findsNothing);
+      expect(find.text(l10nEn.homeNoMiniApps), findsOneWidget);
+      await _dispose(tester);
+    },
+  );
 
   testWidgets(
     'an empty catalog shows just the mock apps, without the empty message',

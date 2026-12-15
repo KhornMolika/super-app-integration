@@ -67,6 +67,8 @@ export default function PreviewModal({
   const [isLoadingToken, setIsLoadingToken] = useState<boolean>(false);
   const [sandboxPreviewCode, setSandboxPreviewCode] = useState<string | null>(null);
   const [sandboxSessionReady, setSandboxSessionReady] = useState<boolean>(false);
+  const [miniAppPreviewCode, setMiniAppPreviewCode] = useState<string | null>(null);
+  const [miniAppSessionReady, setMiniAppSessionReady] = useState<boolean>(false);
   
   const previewAreaRef = useRef<HTMLDivElement>(null);
   const [autoScale, setAutoScale] = useState(1);
@@ -87,9 +89,14 @@ export default function PreviewModal({
     !url.includes('repository')
   );
 
-  // Set initial active screen whenever preview opens
+  // Set initial active screen whenever preview opens (and clear consumed
+  // single-use preview codes so a fresh session is fetched for each iframe).
   useEffect(() => {
     if (isOpen) {
+      setSandboxSessionReady(false);
+      setSandboxPreviewCode(null);
+      setMiniAppSessionReady(false);
+      setMiniAppPreviewCode(null);
       setCurrentScreen(isDirectWebUrl ? 'miniapp' : 'sandbox');
     }
   }, [isOpen, isDirectWebUrl]);
@@ -125,13 +132,18 @@ export default function PreviewModal({
     ? `${sandboxBase}?t=${reloadKey}${sandboxPreviewCode ? `&previewCode=${encodeURIComponent(sandboxPreviewCode)}` : ''}`
     : 'about:blank';
 
-  // Effective MiniApp starting URL (Loads directly into the mini app's own home screen)
+  // Effective MiniApp starting URL (Loads directly into the mini app's own home screen).
+  // Each iframe needs its own single-use previewCode, because the SuperApp iframe
+  // already consumed the first one; without it the MiniApp iframe has no catalog session.
   const tokenQueryParam = previewToken ? `&token=${encodeURIComponent(previewToken)}` : '';
+  const miniAppPreviewCodeParam = miniAppPreviewCode
+    ? `&previewCode=${encodeURIComponent(miniAppPreviewCode)}`
+    : '';
   const miniAppHomeUrl = isDirectWebUrl
     ? url
     : (targetAppId
-        ? `${sandboxBase}?t=${reloadKey}#/miniapp/${encodeURIComponent(targetAppId)}?pkg=${encodeURIComponent(pkgParam)}&name=${encodeURIComponent(title)}&method=${encodeURIComponent(methodUpper)}&preview=true${tokenQueryParam}`
-        : `${sandboxBase}?t=${reloadKey}`);
+        ? `${sandboxBase}?t=${reloadKey}${miniAppPreviewCodeParam}#/miniapp/${encodeURIComponent(targetAppId)}?pkg=${encodeURIComponent(pkgParam)}&name=${encodeURIComponent(title)}&method=${encodeURIComponent(methodUpper)}&preview=true${tokenQueryParam}`
+        : `${sandboxBase}?t=${reloadKey}${miniAppPreviewCodeParam}`);
 
   const displayMiniAppSubtitle = isDirectWebUrl
     ? url.replace(/^https?:\/\//, '')
@@ -160,6 +172,30 @@ export default function PreviewModal({
       cancelled = true;
     };
   }, [isOpen, currentScreen, reloadKey]);
+
+  // Fetch a fresh single-use preview SSO code for the MiniApp iframe when it opens
+  useEffect(() => {
+    let cancelled = false;
+    if (isOpen && currentScreen === 'miniapp' && !isDirectWebUrl) {
+      setMiniAppSessionReady(false);
+      authApi
+        .createMobilePreviewSession()
+        .then((res) => {
+          if (!cancelled && res?.code) {
+            setMiniAppPreviewCode(res.code);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) setMiniAppPreviewCode(null);
+        })
+        .finally(() => {
+          if (!cancelled) setMiniAppSessionReady(true);
+        });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, currentScreen, reloadKey, isDirectWebUrl]);
 
   // Fetch dynamic preview token from backend only when user accesses the MiniApp tab or reloads
   useEffect(() => {
@@ -204,8 +240,27 @@ export default function PreviewModal({
     return () => { document.body.style.overflow = 'auto'; };
   }, [isOpen]);
 
+  const openSandboxScreen = useCallback(() => {
+    if (currentScreen === 'sandbox') return;
+    setSandboxSessionReady(false);
+    setSandboxPreviewCode(null);
+    setCurrentScreen('sandbox');
+  }, [currentScreen]);
+
+  const openMiniAppScreen = useCallback(() => {
+    if (currentScreen === 'miniapp') return;
+    setPreviewToken(null);
+    setMiniAppSessionReady(false);
+    setMiniAppPreviewCode(null);
+    setCurrentScreen('miniapp');
+  }, [currentScreen]);
+
   const handleReload = () => {
     setPreviewToken(null);
+    setSandboxSessionReady(false);
+    setSandboxPreviewCode(null);
+    setMiniAppSessionReady(false);
+    setMiniAppPreviewCode(null);
     setReloadKey(prev => prev + 1);
   };
   const handleZoomIn = () => setZoom(z => Math.min(z + 25, 200));
@@ -389,7 +444,7 @@ export default function PreviewModal({
           <div className="flex bg-slate-800/90 rounded-xl p-0.5 border border-slate-700/80 text-xs shadow-xs">
             <button
               type="button"
-              onClick={() => setCurrentScreen('sandbox')}
+              onClick={openSandboxScreen}
               className={`px-3 py-1 font-semibold rounded-lg transition-all flex items-center gap-1.5 ${
                 currentScreen === 'sandbox'
                   ? 'bg-brand-600 text-white shadow-xs'
@@ -403,12 +458,7 @@ export default function PreviewModal({
             </button>
             <button
               type="button"
-              onClick={() => {
-                if (currentScreen !== 'miniapp') {
-                  setPreviewToken(null);
-                  setCurrentScreen('miniapp');
-                }
-              }}
+              onClick={openMiniAppScreen}
               className={`px-3 py-1 font-semibold rounded-lg transition-all flex items-center gap-1.5 ${
                 currentScreen === 'miniapp'
                   ? 'bg-brand-600 text-white shadow-xs'
@@ -526,7 +576,7 @@ export default function PreviewModal({
                   <div className="h-11 bg-slate-900 border-b border-slate-800 text-white px-2.5 flex items-center justify-between gap-2 z-20 flex-shrink-0">
                     <button
                       type="button"
-                      onClick={() => setCurrentScreen('sandbox')}
+                      onClick={openSandboxScreen}
                       className="flex items-center gap-1 text-xs text-brand-400 hover:text-brand-300 font-semibold px-2 py-1 rounded-lg hover:bg-slate-800 transition-colors shrink-0 whitespace-nowrap"
                       title="Switch to SuperApp Shell"
                     >
@@ -558,7 +608,7 @@ export default function PreviewModal({
                       </button>
                       <button
                         type="button"
-                        onClick={() => setCurrentScreen('sandbox')}
+                        onClick={openSandboxScreen}
                         className="p-1.5 text-slate-400 hover:text-rose-400 rounded-lg hover:bg-slate-800"
                         title="Back to SuperApp"
                       >
@@ -571,7 +621,7 @@ export default function PreviewModal({
                   <div className="flex-1 relative bg-white">
                     {isDirectWebUrl ? (
                       <IframePreviewEngine url={miniAppHomeUrl} reloadKey={reloadKey} />
-                    ) : isLoadingToken && !previewToken ? (
+                    ) : !miniAppSessionReady || (isLoadingToken && !previewToken) ? (
                       <div className="w-full h-full flex flex-col items-center justify-center bg-slate-900 text-slate-400 gap-3">
                         <div className="w-8 h-8 border-2 border-emerald-500 border-t-transparent rounded-full animate-spin" />
                         <span className="text-xs font-medium text-slate-300">

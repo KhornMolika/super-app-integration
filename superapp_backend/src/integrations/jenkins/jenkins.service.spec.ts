@@ -115,6 +115,87 @@ describe('JenkinsService.triggerSuperAppBuild CODEGEN_MR_IID', () => {
   });
 });
 
+describe('JenkinsService.triggerSuperAppSandboxBuild environment parameters', () => {
+  let fetchSpy: jest.SpyInstance;
+  beforeEach(() => {
+    fetchSpy = jest.spyOn(global, 'fetch' as any).mockResolvedValue({
+      status: 201,
+      ok: true,
+      text: async () => '',
+    } as any);
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  const make = (env: Record<string, string>) => {
+    const svc = new JenkinsService({
+      get: (k: string, d?: string) =>
+        ({ JENKINS_URL: 'http://jenkins.test', ...env })[k] ?? d,
+    } as any);
+    jest.spyOn(svc as any, 'getCrumb').mockResolvedValue(null);
+    return svc;
+  };
+
+  const bodyOf = async (svc: JenkinsService) => {
+    const res = await svc.triggerSuperAppSandboxBuild();
+    expect(res.success).toBe(true);
+    const call = fetchSpy.mock.calls.find((c) =>
+      String(c[0]).includes('/job/superapp-sandbox-build/buildWithParameters'),
+    );
+    return new URLSearchParams(String(call![1]?.body ?? ''));
+  };
+
+  it('passes local callback, token, Nexus, and HTTP API base for dev sandbox builds', async () => {
+    const body = await bodyOf(
+      make({
+        ENVIRONMENT: 'DEV',
+        CALLBACK_BASE_URL: 'http://host.docker.internal:3000/api',
+        RELEASE_CALLBACK_TOKEN: 'local-token',
+        MOBILE_API_BASE_URL: 'http://192.168.1.6:3000/',
+        SUPER_APP_PUB_URL: 'https://192.168.1.6:8443/repository/pub-group',
+        JENKINS_NEXUS_URL: 'http://host.docker.internal:8081',
+      }),
+    );
+    expect(body.get('CALLBACK_URL')).toBe(
+      'http://host.docker.internal:3000/api/release-assembly/build-callback',
+    );
+    expect(body.get('CALLBACK_TOKEN')).toBe('local-token');
+    expect(body.get('API_BASE_URL')).toBe('http://192.168.1.6:3000');
+    expect(body.get('NEXUS_URL')).toBe('http://host.docker.internal:8081');
+    expect(body.has('PUB_GATEWAY_URL')).toBe(false);
+  });
+
+  it('passes production HTTPS API and pub gateway with the callback token', async () => {
+    const body = await bodyOf(
+      make({
+        ENVIRONMENT: 'PROD',
+        CALLBACK_BASE_URL: 'https://app.fintechcenterfsa.com/api',
+        RELEASE_CALLBACK_TOKEN: 'prod-token',
+        MOBILE_API_BASE_URL: 'https://app.fintechcenterfsa.com/api',
+        SUPER_APP_PUB_URL: 'https://app.fintechcenterfsa.com/pub',
+        JENKINS_NEXUS_URL: 'https://app.fintechcenterfsa.com/nexus',
+      }),
+    );
+    expect(body.get('CALLBACK_URL')).toBe(
+      'https://app.fintechcenterfsa.com/api/release-assembly/build-callback',
+    );
+    expect(body.get('CALLBACK_TOKEN')).toBe('prod-token');
+    expect(body.get('API_BASE_URL')).toBe('https://app.fintechcenterfsa.com/api');
+    expect(body.get('PUB_GATEWAY_URL')).toBe('https://app.fintechcenterfsa.com/pub');
+    expect(body.get('NEXUS_URL')).toBe('https://app.fintechcenterfsa.com/nexus');
+  });
+
+  it('refuses to trigger without the callback token instead of causing a Jenkins 401', async () => {
+    const svc = make({
+      ENVIRONMENT: 'DEV',
+      CALLBACK_BASE_URL: 'http://host.docker.internal:3000/api',
+    });
+    const res = await svc.triggerSuperAppSandboxBuild();
+    expect(res.success).toBe(false);
+    expect(res.message).toContain('RELEASE_CALLBACK_TOKEN');
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+});
+
 describe('JenkinsService.triggerMiniAppValidation modular pipelines', () => {
   const make = () =>
     new JenkinsService({
