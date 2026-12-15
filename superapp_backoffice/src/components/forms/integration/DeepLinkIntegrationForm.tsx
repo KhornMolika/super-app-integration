@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Input, Label } from '@/components/ui/inputs';
+import { Input, Label, Select } from '@/components/ui/inputs';
 import { AlertCircle, CheckCircle2, ExternalLink, Info, Smartphone } from 'lucide-react';
 import { AndroidIcon, AppleIcon } from '@/components/ui/Icons';
 
@@ -90,7 +90,34 @@ export default function DeepLinkIntegrationForm({
     return { valid: true, error: null };
   }, [webFallbackUrl]);
 
+  // Real-time Package Name & Bundle ID validation
+  const packageName = (config.packageName || '').trim();
+  const packageFeedback = React.useMemo(() => {
+    if (!packageName) return { valid: true, error: null };
+    if (!/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)+$/.test(packageName)) {
+      return {
+        valid: false,
+        error: 'Android Package Name must be a valid dotted identifier (e.g. com.example.myapp).',
+      };
+    }
+    return { valid: true, error: null };
+  }, [packageName]);
+
+  const bundleId = (config.bundleId || config.iosBundleId || '').trim();
+  const bundleFeedback = React.useMemo(() => {
+    if (!bundleId) return { valid: true, error: null };
+    if (!/^[a-zA-Z0-9.-]+$/.test(bundleId)) {
+      return {
+        valid: false,
+        error: 'iOS Bundle Identifier contains invalid characters (must use alphanumeric, dots or dashes).',
+      };
+    }
+    return { valid: true, error: null };
+  }, [bundleId]);
+
   const effectiveSchemeError = schemeBackendError || (scheme ? schemeFeedback.error : null);
+  const effectivePackageError = packageBackendError || packageFeedback.error;
+  const effectiveBundleError = bundleBackendError || bundleFeedback.error;
   const effectivePlayStoreError = playStoreBackendError || playStoreFeedback.error;
   const effectiveAppStoreError = appStoreBackendError || appStoreFeedback.error;
   const effectiveWebFallbackError = webFallbackBackendError || webFallbackFeedback.error;
@@ -150,42 +177,17 @@ export default function DeepLinkIntegrationForm({
               Configure where to redirect users if your external app is not yet installed.
             </p>
           </div>
-          <div className="inline-flex rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-100 dark:bg-slate-950/80 p-1 text-xs font-semibold self-start sm:self-auto">
-            <button
-              type="button"
-              onClick={() => setPlatformTab('both')}
-              className={`px-3 py-1.5 rounded-lg transition-all ${
-                platformTab === 'both'
-                  ? 'bg-brand-600 text-white shadow-sm'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-              }`}
+          <div className="w-full sm:w-64 shrink-0">
+            <Select
+              aria-label="Platform Store Fallbacks"
+              value={platformTab}
+              onChange={(e) => setPlatformTab(e.target.value as PlatformTab)}
+              disabled={!isEditable}
             >
-              Both Platforms
-            </button>
-            <button
-              type="button"
-              onClick={() => setPlatformTab('android')}
-              className={`px-3 py-1.5 rounded-lg transition-all inline-flex items-center gap-1.5 ${
-                platformTab === 'android'
-                  ? 'bg-brand-600 text-white shadow-sm'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-              }`}
-            >
-              <AndroidIcon className={`w-3.5 h-3.5 ${platformTab === 'android' ? 'text-white' : 'text-emerald-600 dark:text-emerald-400'}`} />
-              <span>Android Only</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setPlatformTab('ios')}
-              className={`px-3 py-1.5 rounded-lg transition-all inline-flex items-center gap-1.5 ${
-                platformTab === 'ios'
-                  ? 'bg-brand-600 text-white shadow-sm'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-              }`}
-            >
-              <AppleIcon className="w-3.5 h-3.5" />
-              <span>iOS Only</span>
-            </button>
+              <option value="both">Both Platforms (Android &amp; iOS)</option>
+              <option value="android">Android Only</option>
+              <option value="ios">iOS Only</option>
+            </Select>
           </div>
         </div>
 
@@ -212,10 +214,13 @@ export default function DeepLinkIntegrationForm({
                   value={config.packageName || ''}
                   onChange={handleDeepLinkChange}
                   placeholder="com.example.myapp"
-                  className={packageBackendError ? 'border-rose-500 dark:border-rose-600 focus:border-rose-500 focus:ring-rose-500/20' : ''}
+                  className={effectivePackageError ? 'border-rose-500 dark:border-rose-600 focus:border-rose-500 focus:ring-rose-500/20' : ''}
                 />
-                {packageBackendError && (
-                  <p className="mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400">{packageBackendError}</p>
+                {effectivePackageError && (
+                  <p className="mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400 flex items-center gap-1">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    {effectivePackageError}
+                  </p>
                 )}
               </div>
 
@@ -264,10 +269,13 @@ export default function DeepLinkIntegrationForm({
                   value={config.bundleId || config.iosBundleId || ''}
                   onChange={handleDeepLinkChange}
                   placeholder="kh.gov.tax.etax"
-                  className={bundleBackendError ? 'border-rose-500 dark:border-rose-600 focus:border-rose-500 focus:ring-rose-500/20' : ''}
+                  className={effectiveBundleError ? 'border-rose-500 dark:border-rose-600 focus:border-rose-500 focus:ring-rose-500/20' : ''}
                 />
-                {bundleBackendError && (
-                  <p className="mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400">{bundleBackendError}</p>
+                {effectiveBundleError && (
+                  <p className="mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400 flex items-center gap-1">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    {effectiveBundleError}
+                  </p>
                 )}
               </div>
 

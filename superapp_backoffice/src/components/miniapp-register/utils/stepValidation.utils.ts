@@ -143,6 +143,9 @@ export function isStepRequiredInfoComplete(
         if (!/^[a-z][a-z0-9+.-]*$/i.test(proto)) return false;
         if (dl?.playStoreUrl?.trim() && !dl.playStoreUrl.trim().startsWith('https://')) return false;
         if (dl?.appStoreUrl?.trim() && !dl.appStoreUrl.trim().startsWith('https://')) return false;
+        if (dl?.packageName?.trim() && !/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)+$/.test(dl.packageName.trim())) return false;
+        const bundle = (dl?.bundleId || dl?.iosBundleId || '').trim();
+        if (bundle && !/^[a-zA-Z0-9.-]+$/.test(bundle)) return false;
         const webFb = (dl?.webFallbackUrl || (dl as any)?.fallbackUrl || '').trim();
         if (webFb && !webFb.startsWith('https://')) return false;
         return true;
