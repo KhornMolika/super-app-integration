@@ -74,6 +74,7 @@ describe('ReleaseAssemblyVerificationService', () => {
       trackTestBuild: jest.fn().mockReturnValue({
         poll: jest.fn().mockResolvedValue({ available: false, state: 'pending' }),
       }),
+      getJobBuildStatus: jest.fn().mockResolvedValue({ available: false }),
     };
 
     notificationsService = {
@@ -329,6 +330,76 @@ describe('ReleaseAssemblyVerificationService', () => {
       expect(res).toEqual({ success: true });
     });
 
+    it('moves a live app revision from PENDING_REVIEW to TESTING only on build success callback', async () => {
+      const candidate: any = {
+        id: 'app-live-rev',
+        name: 'Live Revision App',
+        appStatus: AppStatus.LIVE,
+        availabilityStatus: MiniAppAvailabilityStatus.PRODUCTION,
+        lifecycleStatus: 'ACTIVE',
+        versionStage: 'PENDING_REVIEW',
+        integrationMethod: 'FLUTTER_PACKAGE',
+        versions: [
+          { id: 'v-live', status: 'ACTIVE' },
+          { id: 'v-rev', status: 'PENDING_REVIEW' },
+        ],
+        pendingRevision: {
+          revisionStatus: 'PENDING_REVIEW',
+          validationStatus: 'PASSED',
+          integrationMethod: 'FLUTTER_PACKAGE',
+        },
+        ownerId: 'u1',
+        ownerEmail: 'o@x.com',
+      };
+      mockMiniappRepo.find.mockResolvedValue([candidate]);
+      mockRuns.appIdsWithBuildInProgress.mockResolvedValue(['app-live-rev']);
+
+      await service.handleBuildCallback({
+        appName: 'superapp',
+        releaseVersion: 'v1.6.0',
+        status: 'SUCCESS',
+        buildType: 'debug',
+        miniAppSet: 'test',
+        repoName: 'apk-test-builds',
+        apkUrl: 'http://nexus/apk-test-builds/superapp/v1.6.0/app-debug.apk',
+      });
+
+      expect(candidate.pendingRevision.revisionStatus).toBe('TESTING');
+    });
+
+    it('leaves a PENDING_REVIEW version unchanged when a test build fails', async () => {
+      const candidate: any = {
+        id: 'app-pending-fail',
+        name: 'Pending Build App',
+        appStatus: AppStatus.DRAFT,
+        versionStage: 'PENDING_REVIEW',
+        lifecycleStatus: 'PENDING_REVIEW',
+        integrationMethod: 'NATIVE_SDK',
+        versions: [{ id: 'v-pending', status: 'PENDING_REVIEW' }],
+        ownerId: 'u1',
+        ownerEmail: 'o@x.com',
+      };
+      mockMiniappRepo.find.mockResolvedValue([candidate]);
+      mockRuns.appIdsWithBuildInProgress.mockResolvedValue(['app-pending-fail']);
+
+      await service.handleBuildCallback({
+        appName: 'superapp',
+        releaseVersion: 'v1.6.1',
+        status: 'FAILED',
+        buildType: 'debug',
+        miniAppSet: 'test',
+        repoName: 'apk-test-builds',
+        errorMessage: 'Gradle failed',
+      });
+
+      expect(candidate.versionStage).toBe('PENDING_REVIEW');
+      expect(candidate.lifecycleStatus).toBe('PENDING_REVIEW');
+      expect(mockRuns.recordBuild).toHaveBeenCalledWith(
+        'app-pending-fail',
+        expect.objectContaining({ status: 'FAILED', error: 'Gradle failed' }),
+      );
+    });
+
     it('keeps ACTIVE apps as ACTIVE (never downgrades to TESTING) on release build callback', async () => {
       const candidate: any = {
         id: 'app-trust',
@@ -553,7 +624,40 @@ describe('ReleaseAssemblyVerificationService', () => {
       expect(res).toEqual({ success: true });
     });
 
-    it('never downgrades LIVE or ACTIVE apps on release failure callback, stage update failure, or watchdog failure', async () => {
+    it('replaces a generic Jenkins failure with the concrete reason from the console log', async () => {
+    (jenkinsService.getJobBuildStatus as jest.Mock).mockResolvedValue({
+      available: true,
+      result: 'FAILURE',
+      consoleText:
+        '[Pipeline] sh\n+ set -e +x\nERROR: debug build skipped mini app for unexpected reason: {"appId":"ma_flutter_trust_regulator","reason":"package registry URL is not valid"}\nERROR: script returned exit code 1\nFinished: FAILURE',
+    });
+    await service.handleBuildCallback({
+      appName: 'superapp',
+      releaseVersion: 'v1.0.0',
+      status: 'FAILED',
+      buildType: 'debug',
+      miniAppSet: 'test',
+      repoName: 'apk-test-builds',
+      errorMessage: '1. Pre-Flight & Source Checkout: script returned exit code 1',
+    });
+    expect(mockRuns.recordBuild).toHaveBeenCalledWith(
+      'app-1',
+      expect.objectContaining({
+        status: 'FAILED',
+        error: expect.stringContaining('package registry URL is not valid'),
+      }),
+    );
+    expect(mockRuns.recordBuild).toHaveBeenCalledWith(
+      'app-1',
+      expect.objectContaining({
+        error: expect.stringContaining('ma_flutter_trust_regulator'),
+      }),
+    );
+    const recordedError = mockRuns.recordBuild.mock.calls.at(-1)[1].error as string;
+    expect(recordedError).not.toContain('script returned exit code');
+  });
+
+  it('never downgrades LIVE or ACTIVE apps on release failure callback, stage update failure, or watchdog failure', async () => {
       const liveApp = {
         id: 'app-live',
         name: 'Flutter Artifact',

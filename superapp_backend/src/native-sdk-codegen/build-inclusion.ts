@@ -46,16 +46,40 @@ export function buildStagesFor(type: SuperAppBuildType): string[] {
  */
 export const BUILD_CANDIDATE_STATUSES = ['DRAFT', 'LIVE', 'SUSPENDED'];
 
+const BUILD_IN_PROGRESS = new Set(['BUILDING', 'RUNNING', 'QUEUED']);
+
+/**
+ * A compiled app approved for testing stays PENDING_REVIEW while its test build
+ * runs (it only moves to TESTING when the build succeeds). The test build must
+ * bundle that app/revision, but only while the build is actually in progress.
+ */
+export function isPendingReviewBuildInProgress(
+  app: { lifecycleStatus?: string | null; buildStatus?: string | null },
+  type: SuperAppBuildType,
+): boolean {
+  return (
+    type === 'debug' &&
+    String(app.lifecycleStatus || '').toUpperCase() === 'PENDING_REVIEW' &&
+    BUILD_IN_PROGRESS.has(String(app.buildStatus || '').toUpperCase())
+  );
+}
+
 /** The app's stage is one this build type takes. */
-export function inBuildStages(app: { lifecycleStatus?: string | null }, type: SuperAppBuildType): boolean {
-  return buildStagesFor(type).includes(String(app.lifecycleStatus || '').toUpperCase());
+export function inBuildStages(
+  app: { lifecycleStatus?: string | null; buildStatus?: string | null },
+  type: SuperAppBuildType,
+): boolean {
+  const stage = String(app.lifecycleStatus || '').toUpperCase();
+  return (
+    buildStagesFor(type).includes(stage) ||
+    isPendingReviewBuildInProgress(app, type)
+  );
 }
 
 /** Approved but not yet tested: only included while its own test build runs. */
 const AWAITING_TEST_BUILD = new Set([
   'BUILDING',
 ]);
-const BUILD_IN_PROGRESS = new Set(['BUILDING', 'RUNNING', 'QUEUED']);
 
 export interface BuildCandidate {
   lifecycleStatus?: string | null;
@@ -72,7 +96,8 @@ export function buildExclusionReason(
   type: SuperAppBuildType,
 ): string | null {
   const stage = String(app.lifecycleStatus || '').toUpperCase();
-  if (!buildStagesFor(type).includes(stage)) {
+  const approvalBuild = isPendingReviewBuildInProgress(app, type);
+  if (!buildStagesFor(type).includes(stage) && !approvalBuild) {
     return `${stage || 'no'} stage is not part of a ${type === 'release' ? 'release' : 'test'} build`;
   }
 
@@ -84,6 +109,8 @@ export function buildExclusionReason(
   if (String(app.validationStatus || '').toUpperCase() === 'FAILED') {
     return 'security scan failed';
   }
+
+  if (approvalBuild) return null;
 
   const build = String(app.buildStatus || '').toUpperCase();
   if (AWAITING_TEST_BUILD.has(stage)) {
@@ -119,7 +146,8 @@ export function resolveEffectiveDebugApp<T extends Record<string, any>>(
   const revStage = String(rev.revisionStatus || app.versionStage || '').toUpperCase();
   const buildInProgress = BUILD_IN_PROGRESS.has(String(app.buildStatus || '').toUpperCase());
   const stageMatches =
-    TEST_REVISION_STAGES.has(revStage) || (revStage === 'APPROVED' && buildInProgress);
+    TEST_REVISION_STAGES.has(revStage) ||
+    ((revStage === 'APPROVED' || revStage === 'PENDING_REVIEW') && buildInProgress);
   if (!stageMatches || String(rev.validationStatus || '').toUpperCase() === 'FAILED') {
     return app;
   }

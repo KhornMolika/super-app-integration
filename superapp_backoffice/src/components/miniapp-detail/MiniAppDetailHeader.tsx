@@ -28,6 +28,7 @@ import {
   Trash2,
   Wrench,
   X,
+  XCircle,
 } from 'lucide-react';
 import { Button } from '@/components/ui/inputs';
 import { AppLogoAvatar } from '@/components/ui/AppLogoAvatar';
@@ -37,6 +38,7 @@ import type { MiniAppAllowedActions } from './miniappActions';
 import type { LifecycleActionType } from './types';
 import {
   AppStatusBadge,
+  RunActivityBadge,
   VersionStageBadge,
   appStatusOf,
   releaseVersionOf,
@@ -164,6 +166,7 @@ export default function MiniAppDetailHeader({
           title: requestNewVersion
             ? 'Open the registration form with the current settings to stage a new draft version.'
             : 'Continue editing this draft in the registration form.',
+          tone: 'info',
         }
       : null;
 
@@ -191,6 +194,7 @@ export default function MiniAppDetailHeader({
         label: 'Request changes',
         icon: <MessageSquareWarning className="h-4 w-4" />,
         onClick: lifecycle('request-changes'),
+        tone: 'warning',
       }
     : null;
 
@@ -230,6 +234,16 @@ export default function MiniAppDetailHeader({
         label: 'Pass testing',
         icon: <CheckCircle2 className="h-4 w-4" />,
         onClick: lifecycle('pass-testing'),
+      }
+    : null;
+
+  const failTestingAction: HeaderAction | null = actions.failTesting
+    ? {
+        key: 'fail-testing',
+        label: 'Fail testing',
+        icon: <XCircle className="h-4 w-4" />,
+        onClick: lifecycle('fail-testing'),
+        tone: 'danger',
       }
     : null;
 
@@ -288,6 +302,7 @@ export default function MiniAppDetailHeader({
           label: 'Download test APK',
           icon: <Download className="h-4 w-4" />,
           onClick: onOpenSandbox,
+          tone: 'info',
         }
       : null;
 
@@ -405,10 +420,9 @@ export default function MiniAppDetailHeader({
     requestChangesAction && primary?.key !== requestChangesAction.key ? requestChangesAction : null,
     viewFeedbackAction && primary?.key !== viewFeedbackAction.key ? viewFeedbackAction : null,
     editAction && primary?.key !== editAction.key ? editAction : null,
-    revertAction && primary?.key !== revertAction.key ? revertAction : null,
-    rebuildAction,
+    failTestingAction,
     sandboxAction,
-    downloadTestApkAction,
+    revertAction && primary?.key !== revertAction.key ? revertAction : null,
   ];
   const secondary = secondaryCandidates
     .filter((action): action is HeaderAction => Boolean(action))
@@ -438,6 +452,7 @@ export default function MiniAppDetailHeader({
     submitAction,
     approveAction,
     passTestingAction,
+    failTestingAction,
     publishAction,
     activateAction,
     resumeAction,
@@ -490,14 +505,14 @@ export default function MiniAppDetailHeader({
   const renderActionButton = (action: HeaderAction, isPrimary: boolean) => {
     const variant = isPrimary ? 'primary' : 'outline';
     const toneClass = isPrimary
-      ? ''
+      ? '!text-white hover:!text-white'
       : action.tone === 'info'
-        ? '!text-sky-700 dark:!text-sky-300 !border-sky-200 dark:!border-sky-800 hover:!bg-sky-50 dark:hover:!bg-sky-950/40'
+        ? '!text-sky-700 dark:!text-sky-300 !border-sky-200 dark:!border-sky-800 hover:!bg-sky-50 hover:!text-sky-800 hover:!border-sky-300 dark:hover:!bg-sky-950/40 dark:hover:!text-sky-200 dark:hover:!border-sky-700'
         : action.tone === 'warning'
-          ? '!text-amber-700 dark:!text-amber-300 !border-amber-200 dark:!border-amber-800 hover:!bg-amber-50 dark:hover:!bg-amber-950/40'
+          ? '!text-amber-700 dark:!text-amber-300 !border-amber-200 dark:!border-amber-800 hover:!bg-amber-50 hover:!text-amber-800 hover:!border-amber-300 dark:hover:!bg-amber-950/40 dark:hover:!text-amber-200 dark:hover:!border-amber-700'
           : action.tone === 'danger'
-            ? '!text-rose-700 dark:!text-rose-300 !border-rose-200 dark:!border-rose-800 hover:!bg-rose-50 dark:hover:!bg-rose-950/40'
-            : '';
+            ? '!text-rose-700 dark:!text-rose-300 !border-rose-200 dark:!border-rose-800 hover:!bg-rose-50 hover:!text-rose-800 hover:!border-rose-300 dark:hover:!bg-rose-950/40 dark:hover:!text-rose-200 dark:hover:!border-rose-700'
+            : '!text-slate-700 dark:!text-slate-300 !border-slate-300 dark:!border-slate-600 hover:!bg-slate-50 hover:!text-slate-900 hover:!border-slate-400 dark:hover:!bg-slate-800/70 dark:hover:!text-slate-100 dark:hover:!border-slate-500';
     const disabled = isSubmitting || Boolean(action.disabled);
     const icon =
       isPrimary && isSubmitting && !action.href ? (
@@ -550,15 +565,15 @@ export default function MiniAppDetailHeader({
     const shared =
       'flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50';
     if (tone === 'danger') {
-      return `${shared} text-rose-700 hover:bg-rose-50 dark:text-rose-300 dark:hover:bg-rose-950/40`;
+      return `${shared} text-rose-700 hover:bg-rose-50 hover:text-rose-800 dark:text-rose-300 dark:hover:bg-rose-950/40 dark:hover:text-rose-200`;
     }
     if (tone === 'info') {
-      return `${shared} text-sky-700 hover:bg-sky-50 dark:text-sky-300 dark:hover:bg-sky-950/40`;
+      return `${shared} text-sky-700 hover:bg-sky-50 hover:text-sky-800 dark:text-sky-300 dark:hover:bg-sky-950/40 dark:hover:text-sky-200`;
     }
     if (tone === 'warning') {
-      return `${shared} text-amber-700 hover:bg-amber-50 dark:text-amber-300 dark:hover:bg-amber-950/40`;
+      return `${shared} text-amber-700 hover:bg-amber-50 hover:text-amber-800 dark:text-amber-300 dark:hover:bg-amber-950/40 dark:hover:text-amber-200`;
     }
-    return `${shared} text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800/70`;
+    return `${shared} text-slate-700 hover:bg-slate-50 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/70 dark:hover:text-slate-100`;
   };
 
   return (
@@ -573,6 +588,13 @@ export default function MiniAppDetailHeader({
               </h1>
               <AppStatusBadge app={formData} size="md" />
               {showStageChip ? <VersionStageBadge app={formData} size="md" /> : null}
+              <RunActivityBadge
+                app={formData}
+                size="md"
+                onClick={(activity) => {
+                  if (activity.kind === 'build') onOpenBuildModal?.();
+                }}
+              />
             </div>
 
             <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-500 dark:text-slate-400">
@@ -636,7 +658,7 @@ export default function MiniAppDetailHeader({
                   aria-haspopup="menu"
                   aria-expanded={menuOpen}
                   title="More actions"
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-300 bg-transparent text-slate-600 transition-colors hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-brand-500/40 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-800"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-300 bg-transparent text-slate-600 transition-colors hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700 focus-visible:ring-2 focus-visible:ring-brand-500/40 dark:border-slate-600 dark:text-slate-300 dark:hover:border-brand-700 dark:hover:bg-brand-950/40 dark:hover:text-brand-300"
                 >
                   <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
                 </button>

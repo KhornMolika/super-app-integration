@@ -32,9 +32,103 @@ export interface HostDryRunResult {
   stage?: 'pub_get' | 'analyze';
   message: string;
   rawOutput?: string;
+  /** Short, actionable incompatibility lines (why it failed). */
+  conflicts?: string[];
+  /** Dependency/package names involved in the incompatibility. */
+  offendingPackages?: string[];
 }
 
 const execFileAsync = promisify(child_process.execFile);
+
+function uniqueLines(lines: string[], max = 5): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of lines) {
+    const line = raw.replace(/\s+/g, ' ').trim();
+    if (!line || seen.has(line)) continue;
+    seen.add(line);
+    out.push(line);
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+function dependencyNamesFrom(text: string, rootPackage: string): string[] {
+  const stop = new Set([
+    'both', 'version', 'solving', 'failed', 'sdk', 'the', 'and', 'because',
+    'depends', 'on', 'requires', 'current', 'constraint', 'dart', 'flutter',
+    'host', 'superapp', 'super', 'app', 'package', 'packages', 'platform',
+  ]);
+  const names = new Set<string>();
+  const add = (name: string) => {
+    const n = String(name || '').trim();
+    if (
+      /^[a-zA-Z][a-zA-Z0-9_]{1,}$/.test(n) &&
+      n !== rootPackage &&
+      !stop.has(n.toLowerCase())
+    ) {
+      names.add(n);
+    }
+  };
+  for (const m of text.matchAll(/(?:depends on|requires)\s+(?:both\s+)?([a-zA-Z][a-zA-Z0-9_]*)/gi)) {
+    add(m[1]);
+  }
+  for (const m of text.matchAll(/hosted\/pub\.dev\/([a-zA-Z0-9_-]+)-([0-9][^/\\\s:]+)/gi)) {
+    add(m[1]);
+  }
+  for (const m of text.matchAll(/\bpackage:([a-zA-Z][a-zA-Z0-9_]*)\//g)) {
+    add(m[1]);
+  }
+  return [...names].slice(0, 8);
+}
+
+/** Pulls the "Because X depends on Y ... version solving failed" lines out of pub output. */
+export function parsePubGetIncompatibility(
+  rawOutput: string,
+  rootPackage = '',
+): { conflicts: string[]; packages: string[] } {
+  const lines = String(rawOutput || '')
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const picked: string[] = [];
+  for (const line of lines) {
+    if (/^Because\s+/i.test(line) ||
+        /^So, because\s+/i.test(line) ||
+        /^And because\s+/i.test(line) ||
+        /^Thus,\s+/i.test(line) ||
+        /requires SDK version/i.test(line) ||
+        /version solving failed/i.test(line) ||
+        /could not find package/i.test(line)) {
+      picked.push(line);
+    } else if (/^pub get failed\s*\(\d+;/i.test(line)) {
+      const inner = line.replace(/^pub get failed\s*\(\d+;\s*/i, '').replace(/\)\s*$/, '');
+      if (/because|failed|requires|version/i.test(inner)) picked.push(inner);
+    }
+  }
+  const conflicts = uniqueLines(picked, 5);
+  return {
+    conflicts,
+    packages: dependencyNamesFrom(conflicts.join('\n'), rootPackage),
+  };
+}
+
+/** Pulls compiler error lines and the packages they come from. */
+export function parseAnalyzeIncompatibility(
+  rawOutput: string,
+  rootPackage = '',
+): { conflicts: string[]; packages: string[] } {
+  const lines = String(rawOutput || '')
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const errorLines = lines.filter(
+    (l) => /\berror\b/i.test(l) && !/^Failed to update packages/i.test(l),
+  );
+  const conflicts = uniqueLines(errorLines, 6);
+  const packages = dependencyNamesFrom([...errorLines, ...lines].join('\n'), rootPackage);
+  return { conflicts, packages };
+}
 
 @Injectable()
 export class PubspecPrecheckService {
@@ -316,7 +410,10 @@ export class PubspecPrecheckService {
   async runHostDryRunForArchive(
     archiveBuffer: Buffer,
     expectedPackageName?: string,
+    options: { pubGetTimeoutMs?: number; bundleTimeoutMs?: number } = {},
   ): Promise<HostDryRunResult> {
+    const pubGetTimeoutMs = options.pubGetTimeoutMs ?? 90000;
+    const bundleTimeoutMs = options.bundleTimeoutMs ?? 90000;
     const hostPubspecPath = this.pubspecService.getPubspecPath();
     if (!hostPubspecPath || !fs.existsSync(hostPubspecPath)) {
       return {
@@ -423,7 +520,7 @@ export class PubspecPrecheckService {
       try {
         await execFileAsync(flutterBin, ['pub', 'get'], {
           cwd: hostDir,
-          timeout: 90000,
+          timeout: pubGetTimeoutMs,
           maxBuffer: 4 * 1024 * 1024,
           windowsHide: true,
           shell: useShell,
@@ -431,19 +528,28 @@ export class PubspecPrecheckService {
       } catch (err: any) {
         const rawOut = `${err.stdout || ''}\n${err.stderr || ''}`.trim();
         const snippet = rawOut.split('\n').slice(-8).join(' | ');
+        const parsed = parsePubGetIncompatibility(rawOut, pkgName);
         const isPlatformAuthOrNetwork =
-          /Permission denied|Could not read from remote|timed out|Connection refused/i.test(
+          /Permission denied|Could not read from remote|timed out|Connection refused|SocketException|Failed host lookup/i.test(
             rawOut,
           );
         const ownerNote = isPlatformAuthOrNetwork
           ? 'Responsible: SuperApp Platform / CI (host or private registry access failed).'
           : `Responsible: MiniApp Developer — update "${pkgName}" pubspec.yaml dependency constraints to match the SuperApp host, run "flutter pub get" locally, and re-upload.`;
+        const packageNote = parsed.packages.length
+          ? ` Conflicting packages: ${parsed.packages.join(', ')}.`
+          : '';
+        const reason = parsed.conflicts.length
+          ? parsed.conflicts.join(' | ')
+          : snippet || err.message;
         return {
           executed: true,
           compatible: false,
           stage: 'pub_get',
-          message: `Dependency resolution failed for MiniApp "${pkgName}" when merged with SuperApp host. ${ownerNote} Details: ${snippet || err.message}`,
+          message: `Dependency resolution failed for MiniApp "${pkgName}" when merged with SuperApp host.${packageNote} ${ownerNote} Reason: ${reason}`,
           rawOutput: rawOut,
+          conflicts: parsed.conflicts,
+          offendingPackages: parsed.packages,
         };
       }
 
@@ -475,20 +581,20 @@ export class PubspecPrecheckService {
       try {
         await execFileAsync(flutterBin, ['build', 'bundle', '--no-pub'], {
           cwd: hostDir,
-          timeout: 90000,
+          timeout: bundleTimeoutMs,
           maxBuffer: 4 * 1024 * 1024,
           windowsHide: true,
           shell: useShell,
         });
       } catch (err: any) {
         const rawOut = `${err.stdout || ''}\n${err.stderr || ''}`.trim();
-        const errorLines = rawOut
-          .split('\n')
-          .filter((l) => /\berror\b/i.test(l))
-          .slice(0, 6)
-          .join('\n');
+        const parsed = parseAnalyzeIncompatibility(rawOut, pkgName);
+        const errorLines = parsed.conflicts.join('\n');
         const pkgMatch = rawOut.match(/hosted\/pub\.dev\/([a-zA-Z0-9_-]+)-([0-9][^/\\]+)/);
         const offendingPkg = pkgMatch ? `${pkgMatch[1]} (${pkgMatch[2]})` : null;
+        const packageNote = parsed.packages.length
+          ? ` Affected packages: ${parsed.packages.join(', ')}.`
+          : '';
         const fixHint = offendingPkg
           ? `Responsible: MiniApp Developer — your package "${pkgName}" pulls in incompatible transitive package "${offendingPkg}". Upgrade or replace "${pkgMatch![1]}" in your pubspec.yaml, verify with "flutter build bundle" locally, and re-upload.`
           : `Responsible: MiniApp Developer — fix the Dart compile errors in "${pkgName}" (or its dependencies), verify with "flutter build bundle" locally, and re-upload.`;
@@ -496,8 +602,10 @@ export class PubspecPrecheckService {
           executed: true,
           compatible: false,
           stage: 'analyze',
-          message: `Compile compatibility check failed for MiniApp "${pkgName}" against SuperApp host. ${fixHint} Details: ${errorLines || rawOut.split('\n').slice(-8).join('\n') || err.message}`,
+          message: `Compile compatibility check failed for MiniApp "${pkgName}" against SuperApp host.${packageNote} ${fixHint} Errors: ${errorLines || rawOut.split('\n').slice(-8).join('\n') || err.message}`,
           rawOutput: rawOut,
+          conflicts: parsed.conflicts,
+          offendingPackages: parsed.packages,
         };
       }
 

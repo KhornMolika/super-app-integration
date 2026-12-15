@@ -7,6 +7,9 @@ import { RegisterMiniAppButton } from '@/components/ui/RegisterMiniAppButton';
 import { ArrowRightIcon } from '@/components/ui/Icons';
 import PreviewModal from '@/components/ui/PreviewModal';
 import ReasonPromptModal, { ARCHIVE_QUICK_REASONS } from '@/components/ui/ReasonPromptModal';
+import StructuredReviewDecisionModal, {
+  type StructuredReviewDecisionPayload,
+} from '@/components/ui/StructuredReviewDecisionModal';
 import SubmissionModal, { type SubmissionModalState } from '@/components/ui/SubmissionModal';
 import { useConfirm } from '@/components/ui/ConfirmationProvider';
 
@@ -28,7 +31,11 @@ import {
   hasAllowedActionsPayload,
   listedActionEntries,
 } from '@/components/miniapp-actions/miniAppActionCatalog';
-import { AppStatusBadge, VersionStageBadge } from '@/components/miniapp-detail/MiniAppStatusBadges';
+import {
+  AppStatusBadge,
+  RunActivityBadge,
+  VersionStageBadge,
+} from '@/components/miniapp-detail/MiniAppStatusBadges';
 import { useAuth } from '@/lib/auth';
 import { toast } from '@/components/ui/Toast';
 import ActionMenu, { type ActionMenuItem } from '@/components/ui/ActionMenu';
@@ -111,6 +118,7 @@ type ConfirmedActionKey =
   | 'approve'
   | 'revertToDraft'
   | 'passTesting'
+  | 'failTesting'
   | 'rebuildTestBuild'
   | 'publishRevision'
   | 'activate'
@@ -155,6 +163,14 @@ const CONFIRMED_ACTIONS: Record<
     message: 'Confirm the test build works? The MiniApp can then be prepared for release.',
     confirmText: 'Pass Testing',
     success: 'marked testing as passed',
+  },
+  failTesting: {
+    route: 'fail-testing',
+    title: 'Fail Testing',
+    message: 'Mark testing as failed and return this version to DRAFT so you can fix it and submit again?',
+    confirmText: 'Fail Testing',
+    success: 'marked testing as failed and returned to draft',
+    variant: 'warning',
   },
   rebuildTestBuild: {
     route: 'start-testing',
@@ -284,6 +300,10 @@ function MiniAppsContent() {
   const [reasonModal, setReasonModal] = useState<{
     app: MiniApp;
     action: 'suspend' | 'archive' | 'request-archive' | 'delete-permanently';
+  } | null>(null);
+  const [reviewDecisionModal, setReviewDecisionModal] = useState<{
+    app: MiniApp;
+    mode: 'request-changes' | 'reject' | 'fail-testing';
   } | null>(null);
   const [isActionSubmitting, setIsActionSubmitting] = useState(false);
   const [scanModal, setScanModal] = useState<SubmissionModalState>({
@@ -542,6 +562,37 @@ function MiniAppsContent() {
     [reasonModal, fetchApps],
   );
 
+  const handleStructuredReviewSubmit = useCallback(
+    async (payload: StructuredReviewDecisionPayload) => {
+      if (!reviewDecisionModal) return;
+      const { app, mode } = reviewDecisionModal;
+      setIsActionSubmitting(true);
+      try {
+        const res = await miniappsApi.triggerAction(
+          app.id,
+          mode,
+          payload as unknown as Record<string, unknown>,
+        );
+        toast.success(
+          res?.message ||
+            (mode === 'reject'
+              ? `MiniApp "${app.name}" rejected.`
+              : mode === 'fail-testing'
+                ? `Testing marked as failed for MiniApp "${app.name}".`
+                : `Changes requested for MiniApp "${app.name}".`),
+          'Review Updated',
+        );
+        setReviewDecisionModal(null);
+        fetchApps();
+      } catch (err: any) {
+        toast.error(err?.message || 'Failed to submit review decision.', 'Action Failed');
+      } finally {
+        setIsActionSubmitting(false);
+      }
+    },
+    [reviewDecisionModal, fetchApps],
+  );
+
   const runConfirmedAction = useCallback(
     async (app: MiniApp, key: ConfirmedActionKey) => {
       const config = CONFIRMED_ACTIONS[key];
@@ -646,7 +697,14 @@ function MiniAppsContent() {
             item.onClick = () => setPreviewApp(app);
           } else if (key === 'deleteRevision') {
             item.onClick = () => handleDeleteRevision(app);
-          } else if (key === 'requestChanges' || key === 'decideArchive') {
+          } else if (key === 'requestChanges') {
+            item.onClick = () =>
+              setReviewDecisionModal({ app, mode: 'request-changes' });
+          } else if (key === 'failTesting') {
+            item.onClick = isPlatformAdmin
+              ? () => setReviewDecisionModal({ app, mode: 'fail-testing' })
+              : () => runConfirmedAction(app, 'failTesting');
+          } else if (key === 'decideArchive') {
             item.href = path;
           } else if (
             key === 'requestRollback' ||
@@ -679,7 +737,7 @@ function MiniAppsContent() {
 
       return items;
     },
-    [handleDeleteMiniApp, handleDeleteRevision, runConfirmedAction],
+    [handleDeleteMiniApp, handleDeleteRevision, isPlatformAdmin, runConfirmedAction],
   );
 
   const columns: DataTableColumn<MiniApp>[] = useMemo(
@@ -753,13 +811,16 @@ function MiniAppsContent() {
       {
         key: 'stage',
         header: 'Stage',
-        width: 'w-[12%]',
+        width: 'w-[15%]',
         className: 'whitespace-nowrap',
         cell: (app) => (
-          <VersionStageBadge
-            app={app}
-            empty={<span className="text-xs text-slate-400">-</span>}
-          />
+          <div className="flex flex-wrap items-center gap-1.5">
+            <VersionStageBadge
+              app={app}
+              empty={<span className="text-xs text-slate-400">-</span>}
+            />
+            <RunActivityBadge app={app} />
+          </div>
         ),
       },
       {
@@ -945,8 +1006,7 @@ function MiniAppsContent() {
           emptySubMessage={isFiltered ? 'Change or reset the filters.' : 'Register a MiniApp to get started.'}
           paginationProps={pagination}
           onRowClick={(app) => {
-            const isDraft = (app.status || '').toUpperCase() === 'DRAFT';
-            router.push(isDraft ? `/miniapps/register?draftId=${app.id}` : miniAppPath(app));
+            router.push(miniAppPath(app));
           }}
           rowClassName="group cursor-pointer"
           renderMobileCard={(app) => {
@@ -988,6 +1048,7 @@ function MiniAppsContent() {
                       </span>
                     }
                   />
+                  <RunActivityBadge app={app} />
                   {app.organization && (
                     <span className="text-xs font-semibold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
                       {app.organizationCode || getOrganizationCode(app.organization)}
@@ -1000,6 +1061,22 @@ function MiniAppsContent() {
               </div>
             );
           }}
+        />
+      )}
+
+      {reviewDecisionModal && (
+        <StructuredReviewDecisionModal
+          isOpen={true}
+          mode={reviewDecisionModal.mode}
+          appName={
+            reviewDecisionModal.app.name ||
+            reviewDecisionModal.app.appId ||
+            'MiniApp'
+          }
+          appId={reviewDecisionModal.app.appId || reviewDecisionModal.app.id}
+          isLoading={isActionSubmitting}
+          onClose={() => setReviewDecisionModal(null)}
+          onSubmit={handleStructuredReviewSubmit}
         />
       )}
 
@@ -1081,11 +1158,21 @@ function MiniAppsContent() {
         mode="manage"
         securityChecks={scanModal.securityChecks}
         integrationMethod={scanModal.integrationMethod}
-        onClose={() => setScanModal((prev) => ({ ...prev, isOpen: false }))}
-        onRunInBackground={() => setScanModal((prev) => ({ ...prev, isOpen: false }))}
-        onSuccessContinue={() => {
+        onClose={() => {
+          const targetId = scanModal.createdId;
           setScanModal((prev) => ({ ...prev, isOpen: false }));
-          fetchApps();
+          if (targetId) router.push(`/miniapps/${encodeURIComponent(targetId)}`);
+        }}
+        onRunInBackground={() => {
+          const targetId = scanModal.createdId;
+          setScanModal((prev) => ({ ...prev, isOpen: false }));
+          if (targetId) router.push(`/miniapps/${encodeURIComponent(targetId)}`);
+        }}
+        onSuccessContinue={() => {
+          const targetId = scanModal.createdId;
+          setScanModal((prev) => ({ ...prev, isOpen: false }));
+          if (targetId) router.push(`/miniapps/${encodeURIComponent(targetId)}`);
+          else fetchApps();
         }}
       />
 

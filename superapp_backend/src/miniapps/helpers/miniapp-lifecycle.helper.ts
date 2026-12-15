@@ -1,7 +1,7 @@
 import { MiniAppRunsService } from '../miniapp-runs.service';
 import { MiniAppVersionsService, applyLifecycle, persistAppVersions } from '../versions/miniapp-versions.service';
 import { revisionVersionOf } from '../versions/version-capabilities';
-import { appVersionStage } from '../status/app-status';
+import { appVersionStage, isPendingReviewVersion } from '../status/app-status';
 import {
   MiniAppStatusEvent,
   MiniAppStatusEventType,
@@ -30,6 +30,7 @@ import { MiniAppLegal } from '../entities/miniapp-legal.entity';
 import { NotificationsService, MailService } from '../../notifications';
 import { PipelinePacerService } from '../../notifications/pipeline-pacer.service';
 import { JenkinsService } from '../../integrations/jenkins/jenkins.service';
+import { extractJenkinsFailureReason } from '../../integrations/jenkins/jenkins-failure.util';
 import { SuperAppService } from '../../super-app/super-app.service';
 import { GitIntegrationService } from '../../integrations/git/git-integration.service';
 import { PubspecInjectorService } from '../../integrations/flutter/pubspec-injector.service';
@@ -1294,9 +1295,24 @@ export class MiniappLifecycleHelper {
     const isRevision =
       Boolean(rev) && (appStatus === 'LIVE' || appStatus === 'SUSPENDED');
 
-    // Every integration method enters TESTING after approval. Compiled apps
-    // build a test APK there; WebView and Deep Link use sandbox QA only.
-    const nextApprovedStatus = 'TESTING';
+    // WebView and Deep Link enter TESTING right away (sandbox QA only).
+    // Compiled apps start a test build and stay PENDING_REVIEW until that
+    // build succeeds, then the build callback moves them to TESTING.
+    const effectiveMethod = String(
+      rev?.integrationMethod ?? app.integrationMethod ?? '',
+    ).toUpperCase();
+    const isCompiled =
+      effectiveMethod === 'FLUTTER_PACKAGE' || effectiveMethod === 'NATIVE_SDK';
+    const nextApprovedStatus = isCompiled ? 'PENDING_REVIEW' : 'TESTING';
+
+    if (isCompiled) {
+      const since = await this.runs?.buildInProgressSince(app.id);
+      if (since && Date.now() - since.getTime() < TEST_BUILD_RETRY_AFTER_MS) {
+        throw new ConflictException(
+          'A test build is already running for this app. Wait for it to finish, or retry after two hours if it seems stuck.',
+        );
+      }
+    }
 
     let sourceChanged = false;
     let approvedArchive: any = null;
@@ -1405,6 +1421,12 @@ export class MiniappLifecycleHelper {
       }
     }
 
+    // Compiled apps build a test APK after approval. Their version stays in
+    // review until the build succeeds (build callback moves it to TESTING).
+    if (isCompiled) {
+      await this.startTesting(app, actorId, logActivityFn);
+    }
+
     // 1. Dispatch Notification (WebSocket + Telegram to MA Manager, MA Team Group, & SA Admins)
     if (app.ownerId) {
       await this.notificationsService.createNotification(
@@ -1457,8 +1479,13 @@ export class MiniappLifecycleHelper {
       oldVal?: any,
       newVal?: any,
     ) => Promise<void>,
+    options?: { kind?: 'request-changes' | 'fail-testing' },
   ) {
-    const reason = typeof decision === 'string' ? decision : (decision?.reason || decision?.notes || 'Please update the configuration and resubmit.');
+    const isFailTesting = options?.kind === 'fail-testing';
+    const defaultReason = isFailTesting
+      ? 'Testing failed; please fix the reported issues and resubmit.'
+      : 'Please update the configuration and resubmit.';
+    const reason = typeof decision === 'string' ? decision : (decision?.reason || decision?.notes || defaultReason);
     const category = typeof decision === 'object' ? (decision?.category || 'GENERAL') : 'GENERAL';
     const checklist = typeof decision === 'object' && Array.isArray(decision?.checklist) ? decision.checklist : [];
     const targetFiles = typeof decision === 'object' && Array.isArray(decision?.targetFiles) ? decision.targetFiles : [];
@@ -1496,8 +1523,7 @@ export class MiniappLifecycleHelper {
       app.pendingRevision = {
         ...app.pendingRevision,
         revisionStatus: 'CHANGES_REQUESTED',
-        changesRequestedReason:
-          reason || 'Please update the configuration and resubmit.',
+        changesRequestedReason: reason || defaultReason,
         changesRequestedAt: new Date().toISOString(),
         structuredFeedback,
       };
@@ -1507,8 +1533,12 @@ export class MiniappLifecycleHelper {
       if (app.ownerId) {
         await this.notificationsService.createNotification(
           app.ownerId,
-          'Changes Requested on Staged Revision',
-          `SuperApp Administrator requested changes for staged revision of "${app.name}". Reason: ${reason || 'Please update the configuration and resubmit.'} (Live version remains active in SuperApp)`,
+          isFailTesting
+            ? 'Testing Failed on Staged Revision'
+            : 'Changes Requested on Staged Revision',
+          isFailTesting
+            ? `SuperApp Administrator marked testing as failed for staged revision of "${app.name}". Reason: ${reason || defaultReason} (Live version remains active in SuperApp)`
+            : `SuperApp Administrator requested changes for staged revision of "${app.name}". Reason: ${reason || defaultReason} (Live version remains active in SuperApp)`,
           'CHANGES_REQUESTED',
           app.id,
         );
@@ -1519,7 +1549,7 @@ export class MiniappLifecycleHelper {
         await this.mailService.sendChangesRequestedEmail(
           targetEmail,
           app.name || app.appId,
-          reason || 'Please update the staged revision and resubmit.',
+          reason || defaultReason,
           `${this.backofficeBaseUrl}/miniapps/${app.id}`,
         );
       }
@@ -1528,10 +1558,12 @@ export class MiniappLifecycleHelper {
         app.id,
         actorId,
         'STATUS_CHANGE',
-        'Changes Requested on Revision',
+        isFailTesting ? 'Testing Failed on Revision' : 'Changes Requested on Revision',
         reason ||
-          'SA Admin sent staged revision back to Draft for remediation; live app remains active',
-        'REQUEST_CHANGES',
+          (isFailTesting
+            ? 'SA Admin marked staged revision testing as failed; live app remains active'
+            : 'SA Admin sent staged revision back to Draft for remediation; live app remains active'),
+        isFailTesting ? 'FAIL_TESTING' : 'REQUEST_CHANGES',
         null,
         app,
       );
@@ -1546,8 +1578,10 @@ export class MiniappLifecycleHelper {
     if (app.ownerId) {
       await this.notificationsService.createNotification(
         app.ownerId,
-        'Changes Requested',
-        `SuperApp Administrator requested changes for "${app.name}". Reason: ${reason || 'Please update the configuration and resubmit.'}`,
+        isFailTesting ? 'Testing Failed' : 'Changes Requested',
+        isFailTesting
+          ? `SuperApp Administrator marked testing as failed for "${app.name}". Reason: ${reason || defaultReason}`
+          : `SuperApp Administrator requested changes for "${app.name}". Reason: ${reason || defaultReason}`,
         'CHANGES_REQUESTED',
         app.id,
       );
@@ -1560,7 +1594,7 @@ export class MiniappLifecycleHelper {
       await this.mailService.sendChangesRequestedEmail(
         targetEmail,
         app.name || app.appId,
-        reason || 'Please update the configuration and resubmit.',
+        reason || defaultReason,
         `${this.backofficeBaseUrl}/miniapps/${app.id}`,
       );
     }
@@ -1569,9 +1603,12 @@ export class MiniappLifecycleHelper {
       app.id,
       actorId,
       'STATUS_CHANGE',
-      'Changes Requested',
-      reason || 'SA Admin sent app back to Draft for remediation',
-      'REQUEST_CHANGES',
+      isFailTesting ? 'Testing Failed' : 'Changes Requested',
+      reason ||
+        (isFailTesting
+          ? 'SA Admin marked testing as failed'
+          : 'SA Admin sent app back to Draft for remediation'),
+      isFailTesting ? 'FAIL_TESTING' : 'REQUEST_CHANGES',
       null,
       app,
     );
@@ -1599,13 +1636,13 @@ export class MiniappLifecycleHelper {
     ) => Promise<void>,
   ) {
     const stage = appVersionStage(app);
-    const revertible = ['PENDING_REVIEW', 'CHANGES_REQUESTED'];
+    const revertible = ['PENDING_REVIEW', 'CHANGES_REQUESTED', 'TESTING'];
     if (stage === 'DRAFT') {
       throw new BadRequestException('This version is already a draft.');
     }
     if (!revertible.includes(stage)) {
       throw new BadRequestException(
-        `Only a version in review or with changes requested can be reverted to draft (current stage: ${stage || 'unknown'}).`,
+        `Only a version in review, with changes requested, or in testing can be reverted to draft (current stage: ${stage || 'unknown'}).`,
       );
     }
 
@@ -1751,15 +1788,45 @@ export class MiniappLifecycleHelper {
         app.availabilityStatus === MiniAppAvailabilityStatus.PRODUCTION) &&
       app.pendingRevision
     ) {
+      const deferRevisionTesting =
+        String(app.pendingRevision?.revisionStatus || '').toUpperCase() ===
+        'PENDING_REVIEW';
       const releaseVersion = await this.testVersionFor(isDynamic);
       app.activeTestVersion = releaseVersion;
       app.pendingRevision = {
         ...app.pendingRevision,
-        revisionStatus: 'TESTING',
+        revisionStatus: deferRevisionTesting ? 'PENDING_REVIEW' : 'TESTING',
         testVersion: releaseVersion,
+      };
+      app.buildStatus = 'BUILDING';
+      app.buildError = null as any;
+      app.buildStages = {
+        preflight: {
+          id: 'preflight',
+          name: '1. Pre-Flight & Source Checkout',
+          status: 'RUNNING',
+          details:
+            'Verifying package checksums, dependencies, and manifest integrity...',
+          updatedAt: new Date().toISOString(),
+        },
+        compile: {
+          id: 'compile',
+          name: '2. Compile APK',
+          status: 'PENDING',
+          details: 'Awaiting container assembly and APK compilation...',
+          updatedAt: new Date().toISOString(),
+        },
+        publish: {
+          id: 'publish',
+          name: '3. Publish to Nexus & Finalize',
+          status: 'PENDING',
+          details: 'Awaiting artifact upload to Sonatype Nexus...',
+          updatedAt: new Date().toISOString(),
+        },
       };
       await this.miniappRepository.save(app);
       await persistAppVersions(this.miniappRepository, app);
+      await this.runs?.syncBuildFromApp(app, { buildType: 'debug' }, actorId);
 
       if (isDynamic) {
         if (app.ownerId) {
@@ -1925,13 +1992,22 @@ export class MiniappLifecycleHelper {
       return app;
     }
 
-    // For PENDING_REVIEW, TESTING, READY_TO_PUBLISH, APPROVED, BUILDING, BUILD_FAILED
-    app.lifecycleStatus = 'TESTING';
-    (app as any).status = 'TESTING';
+    // Approval-triggered builds stay in PENDING_REVIEW until the build passes;
+    // rebuilds of a version already in TESTING stay TESTING while they run.
+    const deferTestingUntilBuild =
+      currentStatus === 'PENDING_REVIEW' || isPendingReviewVersion(app);
+    const postBuildStage = deferTestingUntilBuild ? 'PENDING_REVIEW' : 'TESTING';
+    app.lifecycleStatus = postBuildStage;
+    (app as any).status = postBuildStage;
     app.availabilityStatus = MiniAppAvailabilityStatus.TESTING;
     app.buildStatus = 'BUILDING';
     app.buildError = null as any;
-    await applyLifecycle(this.miniappRepository, app.id, 'TESTING', MiniAppAvailabilityStatus.TESTING);
+    await applyLifecycle(
+      this.miniappRepository,
+      app.id,
+      postBuildStage,
+      MiniAppAvailabilityStatus.TESTING,
+    );
     app.buildStages = {
       preflight: {
         id: 'preflight',
@@ -2113,6 +2189,85 @@ export class MiniappLifecycleHelper {
       { status: 'READY_TO_PUBLISH' },
     );
     return saved;
+  }
+
+  /**
+   * TESTING failed. A platform reviewer sends the version back with structured
+   * feedback (CHANGES_REQUESTED) so the developer can revert/edit/resubmit;
+   * a requester self-failing returns it directly to DRAFT with content kept.
+   */
+  async failTesting(
+    app: MiniApp,
+    decision: any,
+    actorId: string,
+    isPlatformReviewer: boolean,
+    logActivityFn: (
+      miniAppId: string,
+      actorId: string,
+      actionType: string,
+      title: string,
+      description: string,
+      auditAction: string,
+      oldVal?: any,
+      newVal?: any,
+    ) => Promise<void>,
+  ) {
+    const stage = appVersionStage(app);
+    if (stage !== 'TESTING') {
+      throw new BadRequestException(
+        `Only a version in TESTING can fail testing (current stage: ${stage || 'unknown'})`,
+      );
+    }
+    const reason =
+      typeof decision === 'string'
+        ? decision.trim()
+        : String(decision?.reason || decision?.notes || '').trim();
+
+    if (isPlatformReviewer) {
+      if (!reason) {
+        throw new BadRequestException('A reason is required to fail testing.');
+      }
+      return this.requestChanges(app, decision, actorId, logActivityFn, {
+        kind: 'fail-testing',
+      });
+    }
+
+    // Requester self-fail: preserve all content and return to DRAFT.
+    const oldVal = { stage, revision: app.pendingRevision ?? null };
+    const liveRevision =
+      Boolean(app.pendingRevision) &&
+      typeof app.pendingRevision === 'object';
+    if (liveRevision) {
+      app.pendingRevision = {
+        ...app.pendingRevision,
+        revisionStatus: 'DRAFT',
+        validationStatus: null,
+        submittedAt: null,
+        updatedAt: new Date().toISOString(),
+      };
+    } else {
+      app.lifecycleStatus = 'DRAFT';
+      app.validationStatus = undefined;
+    }
+    await this.miniappRepository.save(app);
+    await persistAppVersions(this.miniappRepository, app);
+    if (!liveRevision) {
+      await applyLifecycle(this.miniappRepository, app.id, 'DRAFT');
+    }
+    await this.runs?.syncScan(app, actorId);
+
+    await logActivityFn(
+      app.id,
+      actorId,
+      'STATUS_CHANGE',
+      `Testing Failed for ${app.name}`,
+      reason ||
+        'Testing marked as failed; version returned to DRAFT for changes.',
+      'FAIL_TESTING',
+      oldVal,
+      app,
+    );
+    return app;
   }
 
   async activate(
@@ -2809,41 +2964,10 @@ export class MiniappLifecycleHelper {
         if (jStatus.available && jStatus.state === 'finished') {
           clearInterval(interval);
           if (jStatus.result === 'FAILURE' || jStatus.result === 'ABORTED') {
-            const candidateLines = (jStatus.consoleText || '')
-              .split('\n')
-              .map((l) => l.trim())
-              .filter(Boolean);
-
-            // Prioritize high-signal error lines (HTTP 429, 401, Dart compiler errors, Gradle failures) over generic exit codes
-            const specificErrorLines = candidateLines.filter(
-              (l) =>
-                !l.includes('script returned exit code') &&
-                !l.startsWith('+') &&
-                (l.includes('HTTP 429') ||
-                  l.includes('HTTP 401') ||
-                  l.includes('Too many failed login') ||
-                  l.includes('Could not download') ||
-                  l.includes('Target flutter_build failed') ||
-                  l.includes('Error: Undefined name') ||
-                  l.includes('pub get failed') ||
-                  l.includes('OutOfMemoryError') ||
-                  l.includes('BUILD FAILED') ||
-                  l.includes('FAILURE: Build failed')),
+            const errorLine = extractJenkinsFailureReason(
+              jStatus.consoleText,
+              `Jenkins pipeline build ended with ${jStatus.result || 'FAILURE'}.`,
             );
-
-            const fallbackErrorLines = candidateLines.filter(
-              (l) =>
-                !l.startsWith('+') &&
-                (l.includes('FAILURE') ||
-                  l.includes('ERROR') ||
-                  l.includes('Exception') ||
-                  l.includes('failed')),
-            );
-
-            const chosen = specificErrorLines.length > 0 ? specificErrorLines : fallbackErrorLines;
-            const errorLine =
-              chosen.slice(-2).join(' | ') ||
-              `Jenkins pipeline build ended with ${jStatus.result || 'FAILURE'}.`;
 
             this.logger.warn(
               `Jenkins test build #${jStatus.buildNumber ?? '?'} failure detected by watchdog for app ${miniAppId}: ${errorLine}`,
@@ -2910,12 +3034,17 @@ export class MiniappLifecycleHelper {
       }
     }
 
-    app.lifecycleStatus = MiniAppLifecycleStatus.APPROVED as any;
+    const pendingReview = isPendingReviewVersion(app);
+    if (!pendingReview) {
+      app.lifecycleStatus = MiniAppLifecycleStatus.APPROVED as any;
+    }
     app.buildStatus = 'FAILED';
     app.buildError = errorMessage;
     app.buildStages = stages;
     await this.miniappRepository.save(app);
-    await persistAppVersions(this.miniappRepository, app);
+    if (!pendingReview) {
+      await persistAppVersions(this.miniappRepository, app);
+    }
     await this.runs?.syncBuildFromApp(app);
 
     this.notificationsService.emitBuildCompleted({

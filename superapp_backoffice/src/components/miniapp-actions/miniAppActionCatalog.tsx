@@ -17,6 +17,7 @@ import {
   Smartphone,
   Trash2,
   Undo2,
+  XCircle,
 } from 'lucide-react';
 import type { ServerAllowedActions } from '@/components/miniapp-detail/miniappActions';
 
@@ -32,6 +33,7 @@ export type MiniAppActionKey =
   | 'requestRollback'
   | 'cancelRollbackRequest'
   | 'passTesting'
+  | 'failTesting'
   | 'approve'
   | 'requestChanges'
   | 'rebuildTestBuild'
@@ -71,6 +73,7 @@ export const MINIAPP_ACTION_META: Record<MiniAppActionKey, MiniAppActionMeta> = 
   requestChanges: { label: 'Request changes', icon: MessageSquareWarning, tone: 'warning', group: 'primary' },
   revertToDraft: { label: 'Revert to draft', icon: Undo2, tone: 'default', group: 'secondary' },
   passTesting: { label: 'Pass testing', icon: CheckCircle2, tone: 'primary', group: 'primary' },
+  failTesting: { label: 'Fail testing', icon: XCircle, tone: 'danger', group: 'primary' },
   rebuildTestBuild: { label: 'Rebuild test build', icon: Hammer, tone: 'default', group: 'secondary' },
   publishRevision: { label: 'Publish revision', icon: Rocket, tone: 'primary', group: 'primary' },
   activate: { label: 'Activate', icon: Rocket, tone: 'primary', group: 'primary' },
@@ -95,6 +98,7 @@ export const MINIAPP_ACTION_ORDER: MiniAppActionKey[] = [
   'submit',
   'approve',
   'passTesting',
+  'failTesting',
   'publishRevision',
   'activate',
   'resume',

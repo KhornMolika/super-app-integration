@@ -58,6 +58,7 @@ export type LifecycleActionType =
   | 'request-changes'
   | 'start-testing'
   | 'pass-testing'
+  | 'fail-testing'
   | 'activate'
   | 'suspend'
   | 'publish-revision'
@@ -78,6 +79,7 @@ export interface LifecycleReasonModalState {
   action:
     | 'reject'
     | 'request-changes'
+    | 'fail-testing'
     | 'discard-revision'
     | 'delete-revision'
     | 'revert-to-draft'

@@ -22,6 +22,7 @@ import { AppLogoAvatar } from '@/components/ui/AppLogoAvatar';
 import { ShieldIcon, DevicePhoneIcon, CheckIcon, SparklesIcon, ArrowRightIcon, DotBadge } from '@/components/ui/Icons';
 import {
   AppStatusBadge,
+  RunActivityBadge,
   VersionStageBadge,
   appStatusOf,
   versionStageOf,
@@ -1013,6 +1014,7 @@ export default function ReleasesPage() {
                         <div className="flex flex-wrap items-center gap-1.5">
                           <AppStatusBadge app={app} showPrefix={true} />
                           {showStageBadge && <VersionStageBadge app={app} showPrefix={true} />}
+                          <RunActivityBadge app={app} />
                         </div>
                       </td>
                       <td className="px-6 py-4 text-right">
@@ -1105,6 +1107,7 @@ export default function ReleasesPage() {
                     <div className="flex flex-wrap items-center gap-1.5">
                       <AppStatusBadge app={app} showPrefix={true} />
                       {showStageBadge && <VersionStageBadge app={app} showPrefix={true} />}
+                      <RunActivityBadge app={app} />
                     </div>
                     <Link
                       href={miniAppPath(app, '?tab=versions')}

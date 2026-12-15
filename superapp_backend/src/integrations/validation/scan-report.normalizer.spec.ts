@@ -101,6 +101,28 @@ describe('normalizeScanReport', () => {
     expect(r.findings![0]).toMatchObject({ id: 'SCA_NO_LOCKFILE', severity: 'MEDIUM' });
   });
 
+  it('reports a SuperApp host compatibility failure with the conflicting dependencies', () => {
+    const r = normalizeScanReport(
+      clean({
+        trivy: { Results: [] },
+        dependenciesResolved: false,
+        dependencyNote:
+          'flutter pub get failed: Because fsa_hr depends on flutter_html ^3.0.0 which depends on csslib ^1.0.0, csslib ^1.0.0 is required. So, because fsa_hr depends on both csslib ^1.0.0 and csslib ^0.14.0, version solving failed.',
+        errors: {
+          dependency_scan:
+            'Because fsa_hr depends on flutter_html ^3.0.0 which depends on csslib ^1.0.0, csslib ^1.0.0 is required. So, because fsa_hr depends on both csslib ^1.0.0 and csslib ^0.14.0, version solving failed.',
+        },
+      }),
+    );
+    expect(r.status).toBe('FAILED');
+    expect(r.checks!.dependency_scan.passed).toBe(false);
+    const f = r.findings!.find((x) => x.id === 'HOST_COMPATIBILITY_ERROR');
+    expect(f).toMatchObject({ severity: 'HIGH', category: 'DEPENDENCY' });
+    expect(f?.description).toContain('flutter_html');
+    expect(f?.description).toContain('csslib');
+    expect(f?.description).toContain('version solving failed');
+  });
+
   it('a check whose tool could not run fails the scan (never a silent pass)', () => {
     const r = normalizeScanReport(clean({ errors: { secret_scan: 'Gitleaks did not run (exit 125).' } }));
     expect(r.status).toBe('FAILED');

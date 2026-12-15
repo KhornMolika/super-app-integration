@@ -72,6 +72,7 @@ export interface MiniAppAllowedActions {
   retryBuild: boolean;
   rebuildTestBuild: boolean;
   passTesting: boolean;
+  failTesting: boolean;
   activate: boolean;
   publishRevision: boolean;
   testRevision: boolean;
@@ -183,6 +184,7 @@ export function getAllowedActions(
     retryBuild: Boolean(a.rebuildTestBuild),
     rebuildTestBuild: Boolean(a.rebuildTestBuild),
     passTesting: Boolean(a.passTesting),
+    failTesting: Boolean(a.failTesting),
     activate: Boolean(a.activate),
     publishRevision: Boolean(a.publishRevision),
     testRevision: Boolean(a.rebuildTestBuild),

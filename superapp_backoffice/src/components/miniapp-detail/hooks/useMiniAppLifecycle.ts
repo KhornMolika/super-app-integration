@@ -36,8 +36,9 @@ export function useMiniAppLifecycle({
   const [lifecycleReasonModal, setLifecycleReasonModal] = useState<LifecycleReasonModalState | null>(null);
   const [structuredReviewModalState, setStructuredReviewModalState] = useState<{
     isOpen: boolean;
-    mode: 'request-changes' | 'reject';
+    mode: 'request-changes' | 'reject' | 'fail-testing';
   } | null>(null);
+  const isPlatformAdminRole = role === 'SUPER_ADMIN' || role === 'PLATFORM_ADMIN';
 
   const handleLifecycleAction = async (
     action: LifecycleActionType,
@@ -48,7 +49,7 @@ export function useMiniAppLifecycle({
     const appLabel = formData.name || formData.appId || 'this mini app';
 
     if (action === 'suspend' && explicitReason === undefined) {
-      const isPlatformAdmin = role === 'SUPER_ADMIN' || role === 'PLATFORM_ADMIN';
+      const isPlatformAdmin = isPlatformAdminRole;
       setLifecycleReasonModal({
         isOpen: true,
         action: 'suspend',
@@ -158,8 +159,31 @@ export function useMiniAppLifecycle({
       return;
     }
 
+    if (action === 'fail-testing' && explicitReason === undefined) {
+      if (isPlatformAdminRole) {
+        setStructuredReviewModalState({
+          isOpen: true,
+          mode: 'fail-testing',
+        });
+      } else {
+        setLifecycleReasonModal({
+          isOpen: true,
+          action: 'fail-testing',
+          title: 'Fail Testing',
+          description: `Mark "${appLabel}" as failed testing? It returns to DRAFT so you can fix it and submit it again.`,
+          confirmText: 'Return to Draft',
+          confirmVariant: 'warning',
+          placeholder: 'Optional note for the activity log...',
+          required: false,
+          quickSuggestions: [],
+          audienceNote: 'The note is kept in the activity log',
+        });
+      }
+      return;
+    }
+
     const reason = explicitReason || '';
-    if (!explicitReason) {
+    if (!explicitReason && action !== 'fail-testing') {
       const isTestBuild = action === 'start-testing';
       const isPublishRev = action === 'publish-revision';
       const isDiscardRev =
@@ -225,9 +249,17 @@ export function useMiniAppLifecycle({
       if (!isConfirmed) return;
     }
 
+    const effectiveMethod = String(
+      formData.pendingRevision?.integrationMethod || formData.integrationMethod || '',
+    ).toUpperCase();
+    const isCompiledMethod =
+      effectiveMethod === 'FLUTTER_PACKAGE' || effectiveMethod === 'NATIVE_SDK';
+    const opensBuildModal =
+      action === 'start-testing' || (action === 'approve' && isCompiledMethod);
+
     setIsSubmitting(true);
     try {
-      if (action === 'start-testing') {
+      if (opensBuildModal) {
         const cleanStages = {
           preflight: {
             id: 'preflight',
@@ -255,7 +287,10 @@ export function useMiniAppLifecycle({
         setBuildModalState({
           isOpen: true,
           status: 'building',
-          releaseVersion: formData.activeTestVersion || (formData.integrationConfig as any)?.superAppTestVersion || 'v1.0.0',
+          releaseVersion:
+            formData.activeTestVersion ||
+            (formData.integrationConfig as any)?.superAppTestVersion ||
+            'v1.0.0',
           stages: cleanStages,
           appId: formData.appId,
           appName: formData.name,
@@ -264,7 +299,9 @@ export function useMiniAppLifecycle({
 
         setFormData((prev: any) => ({
           ...prev,
-          status: 'BUILDING',
+          // Approval starts a test build but keeps the version in review until
+          // the build succeeds; only Rebuild test build shows the legacy status.
+          ...(action === 'start-testing' ? { status: 'BUILDING' } : {}),
           buildStatus: 'BUILDING',
           buildError: undefined,
           buildStages: cleanStages,
@@ -283,13 +320,19 @@ export function useMiniAppLifecycle({
           : action === 'revert-to-draft'
           ? 'Version reverted to DRAFT. Edit it, then submit it for review again.'
           : action === 'approve'
-          ? 'MiniApp approved successfully! Redirecting to Security & Compliance scan...'
+          ? isCompiledMethod
+            ? 'MiniApp approved! Test APK build started.'
+            : 'MiniApp approved successfully!'
           : action === 'suspend'
           ? extra?.requestArchive
             ? 'MiniApp suspended. A Super Admin was asked to archive it.'
             : 'MiniApp suspended and hidden from users.'
           : action === 'pass-testing'
           ? 'Testing marked as passed. The MiniApp can now be activated.'
+          : action === 'fail-testing'
+          ? isPlatformAdminRole
+            ? 'Testing marked as failed. Changes were requested and the developer was notified.'
+            : 'Testing marked as failed. The version returned to DRAFT for changes.'
           : action === 'resume'
           ? 'MiniApp resumed and available again.'
           : action === 'request-archive'
@@ -312,9 +355,10 @@ export function useMiniAppLifecycle({
         ? ` (${err.unsupportedCapabilities.join(', ')})`
         : '';
       toast.error(`${err?.message || `Failed to execute ${action}.`}${unsupported}`, 'Action Failed');
-      if (action === 'start-testing') {
+      if (opensBuildModal) {
         setBuildModalState((prev) => ({
           ...prev,
+          isOpen: true,
           status: 'error',
           errorMessage: err?.message || 'Failed to trigger Jenkins test build.',
         }));

@@ -1298,6 +1298,24 @@ export class MiniappsService implements OnApplicationBootstrap {
     );
   }
 
+  async failTesting(
+    id: string,
+    decision: any,
+    actorId: string,
+    isPlatformReviewer: boolean,
+  ) {
+    const app = await this.findOne(id);
+    if (!app) throw new BadRequestException('App not found');
+    return this.lifecycleHelper.failTesting(
+      app,
+      decision,
+      actorId,
+      isPlatformReviewer,
+      (mId, aId, aType, t, d, aAction, oVal, nVal) =>
+        this.logActivity(mId, aId, aType, t, d, aAction, oVal, nVal),
+    );
+  }
+
   async activate(id: string, actorId: string) {
     const app = await this.findOne(id);
     if (!app) throw new BadRequestException('App not found');

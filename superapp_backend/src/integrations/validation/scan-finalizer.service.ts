@@ -215,9 +215,10 @@ export class ScanFinalizerService {
         app.lifecycleStatus = 'PENDING_REVIEW';
       }
       app.validationErrors = null;
+      // Scan state first: PENDING_REVIEW must never be visible with a RUNNING scan.
+      await this.runs?.syncScan(app);
       await this.miniappRepository.save(app);
       await persistAppVersions(this.miniappRepository, app);
-      await this.runs?.syncScan(app);
 
       // Rollback-and-resume: a suspended app whose rollback target just passed
       // its rescan becomes live again on the ACTIVE (rolled-back) version.
@@ -352,9 +353,9 @@ export class ScanFinalizerService {
         await this.issueRepository.save(issuesToCreate);
       }
 
+      await this.runs?.syncScan(app);
       await this.miniappRepository.save(app);
       await persistAppVersions(this.miniappRepository, app);
-      await this.runs?.syncScan(app);
 
       this.notificationsService.emitStageUpdate({
         miniAppId: app.id,

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { DeveloperMiniAppsTableProps } from './types';
 import {
   AppStatusBadge,
+  RunActivityBadge,
   VersionStageBadge,
   versionStageOf,
 } from '@/components/miniapp-detail/MiniAppStatusBadges';
@@ -90,6 +91,7 @@ export default function DeveloperMiniAppsTable({ miniAppsList }: DeveloperMiniAp
                       {versionStageOf(app) && versionStageOf(app) !== 'DRAFT' && (
                         <VersionStageBadge app={app} />
                       )}
+                      <RunActivityBadge app={app} />
                     </div>
                   </td>
                   <td className="py-3.5 px-4 text-right">

@@ -148,8 +148,129 @@ describe('Phase 3: Lifecycle & Governance State Machine Testing', () => {
     });
   });
 
+  describe('2b. Testing pass/fail decisions', () => {
+    it('platform reviewer failing testing moves the version to CHANGES_REQUESTED with feedback', async () => {
+      const app = {
+        id: 'app-testing-review',
+        appId: 'com.test.review',
+        name: 'Testing Review',
+        appStatus: 'DRAFT',
+        versionStage: 'TESTING',
+        lifecycleStatus: MiniAppLifecycleStatus.TESTING,
+        integrationMethod: 'FLUTTER_PACKAGE',
+        ownerId: 'dev-1',
+        ownerEmail: 'dev@test.com',
+      } as any;
+
+      const result = await helper.failTesting(
+        app,
+        { notes: 'APK crashes on login', checklist: [{ description: 'Fix login crash' }] },
+        'platform-admin-1',
+        true,
+        mockLogActivityFn,
+      );
+
+      expect(result.lifecycleStatus).toBe(MiniAppLifecycleStatus.CHANGES_REQUESTED);
+      expect(mockNotificationsService.createNotification).toHaveBeenCalledWith(
+        'dev-1',
+        'Testing Failed',
+        expect.stringContaining('APK crashes on login'),
+        'CHANGES_REQUESTED',
+        'app-testing-review',
+      );
+      expect(mockLogActivityFn).toHaveBeenCalledWith(
+        'app-testing-review',
+        'platform-admin-1',
+        'STATUS_CHANGE',
+        'Testing Failed',
+        expect.stringContaining('APK crashes on login'),
+        'FAIL_TESTING',
+        null,
+        app,
+      );
+    });
+
+    it('platform reviewer must provide a reason when failing testing', async () => {
+      const app = {
+        id: 'app-testing-review-2',
+        appStatus: 'DRAFT',
+        versionStage: 'TESTING',
+        lifecycleStatus: MiniAppLifecycleStatus.TESTING,
+      } as any;
+
+      await expect(
+        helper.failTesting(app, { notes: '   ' }, 'platform-admin-1', true, mockLogActivityFn),
+      ).rejects.toThrow(/A reason is required/);
+      expect(mockMiniappRepo.save).not.toHaveBeenCalled();
+    });
+
+    it('requester self-failing testing returns the version directly to DRAFT', async () => {
+      const app = {
+        id: 'app-testing-self',
+        appId: 'com.test.self',
+        name: 'Testing Self',
+        appStatus: 'DRAFT',
+        versionStage: 'TESTING',
+        lifecycleStatus: MiniAppLifecycleStatus.TESTING,
+        integrationMethod: 'WEBVIEW',
+        validationStatus: 'PASSED',
+      } as any;
+
+      const result = await helper.failTesting(
+        app,
+        'Found layout bug',
+        'dev-1',
+        false,
+        mockLogActivityFn,
+      );
+
+      expect(result.lifecycleStatus).toBe('DRAFT');
+      expect(result.validationStatus).toBeUndefined();
+      expect(mockMiniappRepo.save).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'app-testing-self', lifecycleStatus: 'DRAFT' }),
+      );
+      expect(mockLogActivityFn).toHaveBeenCalledWith(
+        'app-testing-self',
+        'dev-1',
+        'STATUS_CHANGE',
+        'Testing Failed for Testing Self',
+        'Found layout bug',
+        'FAIL_TESTING',
+        expect.anything(),
+        app,
+      );
+    });
+
+    it('fail testing is refused outside TESTING', async () => {
+      const app = {
+        id: 'app-not-testing',
+        appStatus: 'DRAFT',
+        versionStage: 'PENDING_REVIEW',
+        lifecycleStatus: MiniAppLifecycleStatus.IN_REVIEW,
+      } as any;
+
+      await expect(
+        helper.failTesting(app, 'reason', 'dev-1', false, mockLogActivityFn),
+      ).rejects.toThrow(/Only a version in TESTING/);
+    });
+
+    it('revert to draft accepts a version in TESTING', async () => {
+      const app = Object.assign(new MiniApp(), {
+        id: 'app-testing-revert',
+        name: 'Testing Revert',
+        appStatus: 'DRAFT',
+        versionStage: 'TESTING',
+        ownerId: 'dev-1',
+      });
+
+      const reverted = await helper.revertToDraft(app, 'dev-1', mockLogActivityFn);
+      expect(reverted.lifecycleStatus).toBe(MiniAppLifecycleStatus.DRAFT);
+      expect(reverted.versionStage).toBe('DRAFT');
+    });
+  });
+
   describe('3. State Transition: IN_REVIEW -> APPROVED (Human Review Sign-Off)', () => {
-    it('approves an IN_REVIEW app and updates status to APPROVED', async () => {
+    it('approves a compiled IN_REVIEW app, starts its test build, and stays PENDING_REVIEW until the build succeeds', async () => {
       const app = {
         id: 'app-review-1',
         appId: 'com.transit.metro',
@@ -167,7 +288,11 @@ describe('Phase 3: Lifecycle & Governance State Machine Testing', () => {
 
       const result = await helper.approve(app, 'sa-admin-1', mockLogActivityFn);
 
-      expect(result.lifecycleStatus).toBe('TESTING');
+      expect(result.lifecycleStatus).toBe('PENDING_REVIEW');
+      expect(result.buildStatus).toBe('BUILDING');
+      expect(mockJenkinsService.triggerSuperAppBuild).toHaveBeenCalledWith(
+        expect.objectContaining({ appName: 'superapp' }),
+      );
       expect(mockNotificationsService.createNotification).toHaveBeenCalledWith(
         'partner-usr-2',
         'MiniApp Approved',
@@ -276,6 +401,26 @@ describe('Phase 3: Lifecycle & Governance State Machine Testing', () => {
       expect(mockNotificationsService.emitBuildCompleted).toHaveBeenCalledWith(
         expect.objectContaining({ status: 'FAILED', error: 'Gradle out of memory' }),
       );
+    });
+
+    it('keeps an approval-triggered build in PENDING_REVIEW when the build fails', async () => {
+      const app = {
+        id: 'app-pending-build-fail',
+        name: 'Pending Review App',
+        versionStage: 'PENDING_REVIEW',
+        lifecycleStatus: 'PENDING_REVIEW',
+        buildStatus: 'BUILDING',
+        buildStages: {
+          preflight: { status: 'RUNNING', details: 'Compiling...' },
+        },
+      } as any;
+      mockMiniappRepo.findOne.mockResolvedValue(app);
+
+      await (helper as any).markBuildFailed('app-pending-build-fail', '1.2.0', 'Gradle failed');
+
+      expect(app.lifecycleStatus).toBe('PENDING_REVIEW');
+      expect(app.buildStatus).toBe('FAILED');
+      expect(app.buildError).toBe('Gradle failed');
     });
   });
 

@@ -24,6 +24,7 @@ export const MINIAPP_ACTIONS = [
   'requestRollback',
   'cancelRollbackRequest',
   'passTesting',
+  'failTesting',
   'approve',
   'requestChanges',
   'rebuildTestBuild',
@@ -104,8 +105,8 @@ export interface AllowedActionsInput {
   isSuperAdmin?: boolean;
   /**
    * PLATFORM_ADMIN or SUPER_ADMIN. Platform reviewers handle approve, request
-   * changes, testing builds, suspend/resume and publishing; requester-only
-   * workflow actions (submit, revert, pass testing, request rollback) stay
+   * changes, testing (pass/fail/rebuild), suspend/resume and publishing;
+   * requester-only workflow actions (submit, revert, request rollback) stay
    * with the app's developers and organization admins.
    */
   isPlatformReviewer?: boolean;
@@ -128,6 +129,7 @@ const COMPILED_METHODS = new Set(['FLUTTER_PACKAGE', 'NATIVE_SDK']);
 const REVERTABLE_STAGES = new Set<string>([
   'PENDING_REVIEW',
   'CHANGES_REQUESTED',
+  'TESTING',
 ]);
 
 /** Stages a debug/sandbox viewer may open. */
@@ -187,6 +189,10 @@ export function computeAllowedActions(
   const hasTargets = (input.rollbackTargets ?? []).length > 0;
   const scanPassed = input.scanPassed === true;
   const requesterActions = input.isPlatformReviewer !== true;
+  const platformReviewer = input.isPlatformReviewer === true && isAdmin;
+  const canTest =
+    (requesterActions && can('miniapp:update') && isEditor) ||
+    (platformReviewer && can('miniapp:approve'));
 
   // Only requesters may edit drafts/versions. Platform Admin and Super Admin
   // are view-only on DRAFT apps and DRAFT versions/revisions.
@@ -254,11 +260,10 @@ export function computeAllowedActions(
       input.rollbackRequestedByMe !== false,
 
     passTesting:
-      requesterActions &&
-      can('miniapp:update') &&
-      isEditor &&
+      canTest &&
       stage === 'TESTING' &&
       (!compiled || up(input.buildStatus) !== 'FAILED'),
+    failTesting: canTest && stage === 'TESTING',
 
     approve:
       can('miniapp:approve') && isAdmin && stage === 'PENDING_REVIEW' && scanPassed,
@@ -317,7 +322,10 @@ export function computeAllowedActions(
     block('revertToDraft', 'Only the app requester can revert versions.');
     block('requestRollback', 'Platform reviewers decide rollback requests.');
     block('cancelRollbackRequest', 'Only the requester who opened the rollback request can cancel it.');
-    block('passTesting', 'Pass testing is a developer action.');
+    if (!can('miniapp:approve')) {
+      block('passTesting', 'Your role cannot pass testing.');
+      block('failTesting', 'Your role cannot fail testing.');
+    }
   } else if (!can('miniapp:update')) {
     block('edit', 'Your role cannot edit MiniApps.');
     block('submit', 'Your role cannot submit versions.');
@@ -326,6 +334,7 @@ export function computeAllowedActions(
     block('deleteApp', 'Your role cannot delete MiniApps.');
     block('requestRollback', 'Your role cannot request a rollback.');
     block('passTesting', 'Your role cannot pass testing.');
+    block('failTesting', 'Your role cannot fail testing.');
   } else if (edit === false) {
     block('edit', 'A version is in progress; editing is only allowed in DRAFT.');
   }
@@ -336,11 +345,14 @@ export function computeAllowedActions(
   if (actions.passTesting === false && stage === 'TESTING' && compiled) {
     block('passTesting', 'The test build failed: run it again before marking testing as passed.');
   }
+  if (actions.failTesting === false && stage !== 'TESTING') {
+    block('failTesting', 'Only a version in TESTING can fail testing.');
+  }
   if (actions.submit === false) {
     block('submit', 'Only a DRAFT version can be submitted.');
   }
   if (actions.revertToDraft === false) {
-    block('revertToDraft', 'Only a version in review or with changes requested can be reverted.');
+    block('revertToDraft', 'Only a version in review, with changes requested, or in testing can be reverted.');
   }
   if (actions.deleteRevision === false && isServed) {
     block(

@@ -24,6 +24,14 @@ describe('Super App build inclusion', () => {
         app('BUILDING', { buildStatus: 'BUILDING' }),
       ],
       ['a queued test build', app('BUILDING', { buildStatus: 'QUEUED' })],
+      [
+        'a compiled app approved for testing while its build runs',
+        app('PENDING_REVIEW', { buildStatus: 'BUILDING' }),
+      ],
+      [
+        'a compiled app approved for testing while its build is queued',
+        app('PENDING_REVIEW', { buildStatus: 'QUEUED' }),
+      ],
     ])('includes %s', (_label, candidate) => {
       expect(buildExclusionReason(candidate, 'debug')).toBeNull();
     });
@@ -50,7 +58,12 @@ describe('Super App build inclusion', () => {
         /scan failed/,
       ],
       ['a draft', app('DRAFT'), /not part/],
-      ['an app pending review', app('PENDING_REVIEW'), /not part/],
+      ['an app pending review without a build running', app('PENDING_REVIEW'), /not part/],
+      [
+        'an app pending review whose test build failed',
+        app('PENDING_REVIEW', { buildStatus: 'FAILED' }),
+        /not part/,
+      ],
       ['an app with changes requested', app('CHANGES_REQUESTED'), /not part/],
       ['an archived app', app('ARCHIVED'), /not part/],
     ])('leaves out %s', (_label, candidate, reason) => {
@@ -64,7 +77,7 @@ describe('Super App build inclusion', () => {
       expect(buildExclusionReason(app('ACTIVE'), 'release')).toBeNull();
     });
 
-    it.each(['TESTING', 'TEST_PASSED', 'APPROVED'])(
+    it.each(['TESTING', 'TEST_PASSED', 'APPROVED', 'PENDING_REVIEW'])(
       'never ships a %s app to production',
       (stage) => {
         expect(

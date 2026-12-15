@@ -49,7 +49,7 @@ export interface StructuredReviewDecisionPayload {
 
 export interface StructuredReviewDecisionModalProps {
   isOpen: boolean;
-  mode: 'request-changes' | 'reject';
+  mode: 'request-changes' | 'reject' | 'fail-testing';
   appName: string;
   appId: string;
   onClose: () => void;
@@ -238,6 +238,8 @@ export default function StructuredReviewDecisionModal({
   if (!isOpen) return null;
 
   const isReject = mode === 'reject';
+  const isFailTesting = mode === 'fail-testing';
+  const isDestructive = isReject || isFailTesting;
   const categoryDef = CATEGORY_DEFINITIONS.find((c) => c.id === selectedCategory) || CATEGORY_DEFINITIONS[0];
 
   const handleAddChecklistItem = (text?: string) => {
@@ -313,7 +315,7 @@ export default function StructuredReviewDecisionModal({
         {/* Top Accent Strip */}
         <div
           className={`h-1 w-full shrink-0 ${
-            isReject
+            isDestructive
               ? 'bg-gradient-to-r from-rose-500 via-rose-600 to-red-500'
               : 'bg-gradient-to-r from-amber-400 via-amber-500 to-orange-500'
           }`}
@@ -324,7 +326,7 @@ export default function StructuredReviewDecisionModal({
           <div className="flex items-center gap-3 min-w-0">
             <div
               className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border ${
-                isReject
+                isDestructive
                   ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/25'
                   : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/25'
               }`}
@@ -335,12 +337,12 @@ export default function StructuredReviewDecisionModal({
               <div className="flex items-center gap-2 flex-wrap">
                 <span
                   className={`text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border ${
-                    isReject
+                    isDestructive
                       ? 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800/80'
                       : 'bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800/80'
                   }`}
                 >
-                  {isReject ? 'Formal Rejection' : 'Action Required'}
+                  {isReject ? 'Formal Rejection' : isFailTesting ? 'Testing Failed' : 'Action Required'}
                 </span>
                 <span className="text-[11px] text-slate-500 dark:text-slate-400 font-mono truncate max-w-[260px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800/80">
                   {appId}
@@ -350,7 +352,11 @@ export default function StructuredReviewDecisionModal({
                 id="structured-decision-title"
                 className="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-50 mt-0.5 truncate"
               >
-                {isReject ? `Reject MiniApp: ${appName}` : `Request Changes: ${appName}`}
+                {isReject
+                  ? `Reject MiniApp: ${appName}`
+                  : isFailTesting
+                    ? `Fail Testing: ${appName}`
+                    : `Request Changes: ${appName}`}
               </h3>
             </div>
           </div>
@@ -639,7 +645,7 @@ export default function StructuredReviewDecisionModal({
               onClick={handleSubmit}
               disabled={isLoading}
               className={`text-xs px-5 py-2 rounded-xl font-bold flex items-center gap-2 text-white shadow-sm transition-all ${
-                isReject
+                isDestructive
                   ? 'bg-rose-600 hover:bg-rose-700 focus:ring-rose-500'
                   : 'bg-amber-500 hover:bg-amber-600 dark:bg-amber-600 dark:hover:bg-amber-500 focus:ring-amber-500'
               }`}
@@ -653,6 +659,11 @@ export default function StructuredReviewDecisionModal({
                 <>
                   <ShieldAlert className="w-3.5 h-3.5" />
                   <span>Confirm Rejection</span>
+                </>
+              ) : isFailTesting ? (
+                <>
+                  <AlertTriangle className="w-3.5 h-3.5" />
+                  <span>Send Failed Testing Result</span>
                 </>
               ) : (
                 <>

@@ -18,6 +18,7 @@ import type { RawScanReport } from './scan-report.normalizer';
 import { StorageService } from '../../storage/storage.service';
 import { ScannedArtifactPublisherService } from './scanned-artifact-publisher.service';
 import { PubspecInjectorService } from '../flutter/pubspec-injector.service';
+import { PubspecPrecheckService } from '../flutter/pubspec-precheck.service';
 import {
   detectMalwareFindings,
   executeMalwarePurge,
@@ -92,7 +93,74 @@ export class ValidationCallbackController {
     private readonly jenkinsService?: JenkinsService,
     @Optional()
     private readonly pubspecService?: PubspecInjectorService,
+    @Optional()
+    private readonly pubspecPrecheckService?: PubspecPrecheckService,
   ) {}
+
+  /**
+   * Jenkins scans the package alone; a Flutter package can still be
+   * dependency- or compile-incompatible with the SuperApp host and only fail
+   * much later during the test build. Run the host-merged dry-run before a
+   * PASSED verdict is accepted so an incompatible package fails its scan.
+   */
+  private async checkFlutterHostCompatibility(
+    app: MiniApp,
+    effectiveMethod: string,
+  ): Promise<{
+    checked: boolean;
+    compatible: boolean;
+    message: string;
+    conflicts?: string[];
+    offendingPackages?: string[];
+  }> {
+    const rev = app.pendingRevision && typeof app.pendingRevision === 'object'
+      ? (app.pendingRevision as any)
+      : null;
+    const method = String(
+      effectiveMethod || rev?.integrationMethod || app.integrationMethod || '',
+    ).toUpperCase();
+    if (method !== 'FLUTTER_PACKAGE') {
+      return { checked: false, compatible: true, message: '' };
+    }
+    const config = rev?.integrationConfig ?? app.integrationConfig ?? {};
+    const storagePath = config.packageStoragePath || config.minioKey;
+    if (
+      !storagePath ||
+      !this.storageService ||
+      !this.pubspecPrecheckService?.runHostDryRunForArchive
+    ) {
+      return { checked: false, compatible: true, message: '' };
+    }
+    try {
+      const archiveBuffer = await this.storageService.getObjectBuffer(
+        this.storageService.packageSubmissionsBucket,
+        storagePath,
+      );
+      // Jenkins waits at most 120s for this callback, so cap the dry-run
+      // below that limit.
+      const dryRun =
+        await this.pubspecPrecheckService.runHostDryRunForArchive(
+          archiveBuffer,
+          config.packageName,
+          { pubGetTimeoutMs: 45000, bundleTimeoutMs: 45000 },
+        );
+      if (!dryRun.executed) {
+        return { checked: false, compatible: true, message: dryRun.message };
+      }
+      return {
+        checked: true,
+        compatible: dryRun.compatible,
+        message: dryRun.message,
+        conflicts: dryRun.conflicts,
+        offendingPackages: dryRun.offendingPackages,
+      };
+    } catch (err: any) {
+      this.logger.warn(
+        `Host compatibility dry-run skipped for ${app.id}: ${err?.message || err}`,
+      );
+      return { checked: false, compatible: true, message: '' };
+    }
+  }
 
   @Post('stage')
   @HttpCode(HttpStatus.OK)
@@ -352,6 +420,50 @@ export class ValidationCallbackController {
         : 'FAILED';
     }
 
+    const effectiveMethod = String(
+      dto.method || dto.integrationMethod || app.integrationMethod || '',
+    ).toUpperCase();
+    if (finalStatus === 'PASSED' && effectiveMethod === 'FLUTTER_PACKAGE') {
+      const compatibility = await this.checkFlutterHostCompatibility(
+        app,
+        effectiveMethod,
+      );
+      if (compatibility.checked && !compatibility.compatible) {
+        finalChecks = {
+          ...(finalChecks || {}),
+          dependency_scan: {
+            ...(finalChecks?.dependency_scan || {}),
+            passed: false,
+            details: compatibility.message,
+          },
+        };
+        finalFindings = [
+          ...(finalFindings || []),
+          {
+            id: 'HOST_COMPATIBILITY_ERROR',
+            severity: 'HIGH',
+            category: 'DEPENDENCY',
+            engineId: 'dependency_scan',
+            title: 'SuperApp Host Compatibility Check Failed',
+            description: compatibility.message,
+            recommendation: [
+              compatibility.offendingPackages?.length
+                ? `Conflicting packages: ${compatibility.offendingPackages.join(', ')}.`
+                : '',
+              compatibility.conflicts?.length
+                ? `Reason: ${compatibility.conflicts.slice(0, 3).join(' | ')}.`
+                : '',
+              'Align these dependency constraints/compile errors with the SuperApp host, then re-upload and re-scan.',
+            ]
+              .filter(Boolean)
+              .join(' '),
+          },
+        ];
+        finalStatus = 'FAILED';
+        finalScore = Math.min(finalScore ?? 45, 45);
+      }
+    }
+
     const hasBlockingFindings = finalFindings.some(
       (f: any) =>
         (f.severity || '').toUpperCase() === 'CRITICAL' ||
@@ -437,9 +549,11 @@ export class ValidationCallbackController {
       }
       app.validationErrors = null;
 
+      // Record the PASSED scan before the stage becomes PENDING_REVIEW so a
+      // concurrent API read can never show "Pending review" + "Scanning".
+      await this.runs?.syncScan(app);
       await this.miniappRepository.save(app);
       await persistAppVersions(this.miniappRepository, app);
-      await this.runs?.syncScan(app);
 
       await this.notificationsService.createNotification(
         app.ownerId || '',
@@ -670,9 +784,11 @@ export class ValidationCallbackController {
       }
       app.validationStages = stages;
 
-      // Log findings as MiniAppIssues (handling N multiple issues from Jenkins)
+      // Log findings as MiniAppIssues (handling N multiple issues from Jenkins).
+      // Use finalFindings so backend-added findings (e.g. host compatibility)
+      // are persisted too.
       const issuesToCreate: MiniAppIssue[] = [];
-      const actionableFindings = (dto.findings || []).filter(
+      const actionableFindings = (finalFindings || []).filter(
         (f) =>
           f.severity === 'CRITICAL' ||
           f.severity === 'HIGH' ||
@@ -709,9 +825,9 @@ export class ValidationCallbackController {
         app.validationReport.sbom = dto.sbom;
       }
 
+      await this.runs?.syncScan(app);
       await this.miniappRepository.save(app);
       await persistAppVersions(this.miniappRepository, app);
-      await this.runs?.syncScan(app);
 
       // Real-time stage update to immediately stop frontend spinners
       this.notificationsService.emitStageUpdate({

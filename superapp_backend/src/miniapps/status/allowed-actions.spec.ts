@@ -337,7 +337,9 @@ describe('allowed actions contract (Phase 0)', () => {
       integrationMethod: 'FLUTTER_PACKAGE',
       ...superAdmin,
     });
-    expect(superTesting.actions.passTesting).toBe(false);
+    expect(superTesting.actions.passTesting).toBe(true);
+    expect(superTesting.actions.failTesting).toBe(true);
+    expect(superTesting.actions.revertToDraft).toBe(false);
     expect(superTesting.actions.rebuildTestBuild).toBe(true);
 
     const webviewTesting = computeAllowedActions({
@@ -360,6 +362,7 @@ describe('allowed actions contract (Phase 0)', () => {
       ...developer,
     });
     expect(webviewRequester.actions.passTesting).toBe(true);
+    expect(webviewRequester.actions.failTesting).toBe(true);
     expect(webviewRequester.actions.downloadTestApk).toBe(false);
 
     const flutterRequester = computeAllowedActions({
@@ -378,6 +381,7 @@ describe('allowed actions contract (Phase 0)', () => {
       ...developer,
     });
     expect(failedBuildRequester.actions.passTesting).toBe(false);
+    expect(failedBuildRequester.actions.failTesting).toBe(true);
 
     const failedLegacyBuildWebview = computeAllowedActions({
       appStatus: 'DRAFT',
@@ -433,7 +437,8 @@ describe('allowed actions contract (Phase 0)', () => {
       ...developer,
     });
     expect(testingRequester.actions.passTesting).toBe(true);
-    expect(testingRequester.actions.revertToDraft).toBe(false);
+    expect(testingRequester.actions.failTesting).toBe(true);
+    expect(testingRequester.actions.revertToDraft).toBe(true);
 
     const readyRequester = computeAllowedActions({
       appStatus: 'DRAFT',
@@ -451,6 +456,8 @@ describe('allowed actions contract (Phase 0)', () => {
       integrationMethod: 'FLUTTER_PACKAGE',
       ...reviewer,
     });
+    expect(testingReviewer.actions.passTesting).toBe(true);
+    expect(testingReviewer.actions.failTesting).toBe(true);
     expect(testingReviewer.actions.rebuildTestBuild).toBe(true);
     expect(testingReviewer.actions.downloadTestApk).toBe(true);
 

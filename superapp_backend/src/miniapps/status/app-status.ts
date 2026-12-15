@@ -229,6 +229,37 @@ export function appVersionStage(app: {
     : VersionStage.DRAFT;
 }
 
+/**
+ * True while the version being worked on is still in review (before its test
+ * build has succeeded). Used by build callbacks: an approval-triggered test
+ * build must not move the version to TESTING until the build passes.
+ */
+export function isPendingReviewVersion(app: {
+  pendingRevision?: any;
+  versionStage?: string | null;
+  appStatus?: string | null;
+  lifecycleStatus?: string | null;
+} | null | undefined): boolean {
+  if (!app) return false;
+  const rev = app.pendingRevision;
+  if (rev && typeof rev === 'object') {
+    const revStatus = up(rev.revisionStatus);
+    if (revStatus) return revStatus === VersionStage.PENDING_REVIEW;
+  }
+  const stage = up(app.versionStage);
+  if (stage) return stage === VersionStage.PENDING_REVIEW;
+  const lifecycle = up(app.lifecycleStatus);
+  const status = up(app.appStatus);
+  if (status === AppStatus.LIVE || status === AppStatus.SUSPENDED || status === AppStatus.ARCHIVED) {
+    return lifecycle === VersionStage.PENDING_REVIEW;
+  }
+  return (
+    lifecycle === VersionStage.PENDING_REVIEW ||
+    lifecycle === 'IN_REVIEW' ||
+    lifecycle === 'SUBMITTED'
+  );
+}
+
 /** Live on phones (not suspended or archived). */
 export function isLiveStatus(appStatus: unknown): boolean {
   return up(appStatus) === AppStatus.LIVE;

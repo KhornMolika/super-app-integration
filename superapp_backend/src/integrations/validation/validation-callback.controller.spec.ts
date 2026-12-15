@@ -3,7 +3,13 @@ import { ValidationCallbackController } from './validation-callback.controller';
 
 const APP_ID = '11111111-1111-4111-8111-111111111111';
 
-function setup(app: MiniApp) {
+function setup(
+  app: MiniApp,
+  extras: {
+    storageService?: any;
+    pubspecPrecheckService?: any;
+  } = {},
+) {
   const miniappRepository = {
     findOne: jest.fn().mockResolvedValue(app),
     save: jest.fn(async (saved: MiniApp) => saved),
@@ -30,8 +36,15 @@ function setup(app: MiniApp) {
     notificationsService as any,
     auditService as any,
     mailService as any,
+    extras.storageService,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    extras.pubspecPrecheckService,
   );
-  return { controller, notificationsService };
+  return { controller, notificationsService, issueRepository };
 }
 
 function submittedWebViewApp(): MiniApp {
@@ -73,6 +86,84 @@ describe('ValidationCallbackController: passed Jenkins scan', () => {
       success: true,
       newStatus: 'PENDING_REVIEW',
       validationStatus: 'PASSED',
+    });
+  });
+
+  it('fails a Flutter package scan when the SuperApp host compatibility dry-run fails', async () => {
+    const app = new MiniApp();
+    app.id = APP_ID;
+    app.appId = 'com.fsa.hr';
+    app.name = 'HR Package';
+    app.appStatus = 'DRAFT';
+    app.integrationMethod = 'FLUTTER_PACKAGE';
+    app.lifecycleStatus = 'DRAFT';
+    app.validationStatus = 'RUNNING';
+    app.integrationConfig = {
+      packageName: 'fsa_hr_miniapp',
+      packageStoragePath: 'quarantine/packages/fsa_hr_miniapp/2.0.0/archive.zip',
+    };
+    const storageService = {
+      packageSubmissionsBucket: 'superapp-storage',
+      getObjectBuffer: jest.fn().mockResolvedValue(Buffer.from('zip')),
+    };
+    const pubspecPrecheckService = {
+      runHostDryRunForArchive: jest.fn().mockResolvedValue({
+        executed: true,
+        compatible: false,
+        message: 'Compile compatibility check failed for MiniApp "fsa_hr_miniapp" against SuperApp host. Affected packages: flutter_html, csslib. Errors: Method not found.',
+        conflicts: ["Error: Method not found: 'matches'"],
+        offendingPackages: ['flutter_html', 'csslib'],
+      }),
+    };
+    const { controller, issueRepository } = setup(app, {
+      storageService,
+      pubspecPrecheckService,
+    });
+
+    const result = await controller.handleValidationCallback({
+      miniAppId: APP_ID,
+      method: 'FLUTTER_PACKAGE',
+      status: 'PASSED',
+      score: 100,
+      checks: {
+        ingest: { passed: true, details: 'package read' },
+        dependency_scan: { passed: true, details: 'Trivy: no known vulnerabilities.' },
+      },
+      findings: [],
+    });
+
+    expect(storageService.getObjectBuffer).toHaveBeenCalled();
+    expect(pubspecPrecheckService.runHostDryRunForArchive).toHaveBeenCalledWith(
+      expect.any(Buffer),
+      'fsa_hr_miniapp',
+      expect.objectContaining({ pubGetTimeoutMs: 45000, bundleTimeoutMs: 45000 }),
+    );
+    expect(app.validationStatus).toBe('FAILED');
+    expect(app.lifecycleStatus).toBe('DRAFT');
+    expect(app.validationReport?.checks.dependency_scan.passed).toBe(false);
+    expect(app.validationReport?.findings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'HOST_COMPATIBILITY_ERROR',
+          severity: 'HIGH',
+          category: 'DEPENDENCY',
+        }),
+      ]),
+    );
+    expect(issueRepository.save).toHaveBeenCalledWith(
+      expect.arrayContaining([
+        expect.objectContaining({
+          description: expect.stringContaining('[HOST_COMPATIBILITY_ERROR]'),
+        }),
+      ]),
+    );
+    const savedIssue = (issueRepository.save.mock.calls as any[]).flatMap(([v]) => v)[0];
+    expect(savedIssue.description).toContain('flutter_html');
+    expect(savedIssue.description).toContain('csslib');
+    expect(savedIssue.description).toContain("Method not found: 'matches'");
+    expect(result).toMatchObject({
+      success: true,
+      validationStatus: 'FAILED',
     });
   });
 });

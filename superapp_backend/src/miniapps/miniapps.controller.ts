@@ -27,7 +27,7 @@ import { MiniappsService } from './miniapps.service';
 import { CreateMiniAppDto } from './dto/create-miniapp.dto';
 import { UpdateMiniAppDto } from './dto/update-miniapp.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
-import { RbacGuard } from '../access-control/guards/rbac.guard';
+import { RbacGuard, effectivePermissions } from '../access-control/guards/rbac.guard';
 import { stripNativeSdkServerKeys } from './helpers/native-sdk-config.helper';
 import { UrlProbeHelper } from './helpers/url-probe.helper';
 import { MiniAppIdentifierPipe } from './helpers/miniapp-identifier.pipe';
@@ -54,6 +54,7 @@ import { MiniAppAccessService } from './access/miniapp-access.service';
 import {
   MiniAppAccess,
   capabilityTypes,
+  isPlatformAdmin,
   isSuperAdmin,
   subjectId,
 } from './access/miniapp-access.policy';
@@ -89,6 +90,15 @@ export class MiniappsController {
   /** Loads the app and throws 404/403 unless the caller holds `level` on it. */
   private require(id: string, req: any, level: MiniAppAccess) {
     return this.access.assert(id, req?.user, level);
+  }
+
+  /** RbacGuard requires every listed permission; testing routes accept either role's permission. */
+  private assertAnyPermission(req: any, required: string[]): void {
+    const perms = effectivePermissions(req?.user);
+    if (perms === null) return;
+    if (!required.some((permission) => perms.has(permission))) {
+      throw new ForbiddenException('Insufficient permissions');
+    }
   }
 
   /** True when the caller holds VIEW; false lets an invite token decide. */
@@ -603,10 +613,39 @@ export class MiniappsController {
 
   /** TESTING -> READY_TO_PUBLISH: the test build works; the app can then be activated/published. */
   @Post(':id/pass-testing')
-  @RequirePermissions('miniapp:update')
   async passTesting(@Param('id', MiniAppIdentifierPipe) id: string, @Req() req: any) {
-    await this.require(id, req, MiniAppAccess.EDIT);
+    this.assertAnyPermission(req, ['miniapp:update', 'miniapp:approve']);
+    await this.require(
+      id,
+      req,
+      isPlatformAdmin(req.user) ? MiniAppAccess.ADMIN : MiniAppAccess.EDIT,
+    );
     return this.miniappService.passTesting(id, req.user.sub);
+  }
+
+  /**
+   * TESTING -> DRAFT (requester self-fail) or CHANGES_REQUESTED with
+   * structured feedback (Platform Admin / Super Admin).
+   */
+  @Post(':id/fail-testing')
+  async failTesting(
+    @Param('id', MiniAppIdentifierPipe) id: string,
+    @Body() body: any,
+    @Req() req: any,
+  ) {
+    this.assertAnyPermission(req, ['miniapp:update', 'miniapp:approve']);
+    const isReviewer = isPlatformAdmin(req.user);
+    await this.require(
+      id,
+      req,
+      isReviewer ? MiniAppAccess.ADMIN : MiniAppAccess.EDIT,
+    );
+    return this.miniappService.failTesting(
+      id,
+      body ?? {},
+      req.user.sub,
+      isReviewer,
+    );
   }
 
   /** Takes a version back to DRAFT (from review, changes requested, testing or ready to publish). */

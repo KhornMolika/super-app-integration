@@ -17,6 +17,10 @@ import { MiniAppVersion, MiniAppVersionStatus } from '../../miniapps/entities/mi
 import { Identity } from '../../identities/entities/identity.entity';
 import { SuperAppCapability } from '../../super-app/entities/super-app-capability.entity';
 import { JenkinsService } from '../jenkins/jenkins.service';
+import {
+  extractJenkinsFailureReason,
+  isGenericJenkinsBuildError,
+} from '../jenkins/jenkins-failure.util';
 import { latestCodegenMrIid } from '../../miniapps/helpers/native-sdk-config.helper';
 import { NexusIntegrationService } from '../nexus/nexus-integration.service';
 import { NotificationsService, MailService } from '../../notifications';
@@ -34,7 +38,11 @@ import {
   BuildStageUpdateDto,
   BuildCallbackDto,
 } from './dto/release-assembly-verification.dto';
-import { applyLifecycle } from '../../miniapps/versions/miniapp-versions.service';
+import {
+  applyLifecycle,
+  persistAppVersions,
+} from '../../miniapps/versions/miniapp-versions.service';
+import { isPendingReviewVersion } from '../../miniapps/status/app-status';
 import { SuperAppWebService } from '../../superapp-web/superapp-web.service';
 import { SuperAppService } from '../../super-app/super-app.service';
 
@@ -750,8 +758,9 @@ export class ReleaseAssemblyVerificationService {
       };
       app.buildStages = { ...currentStages };
       const isProtected = isReleaseBuild || this.isProtectedActiveApp(app);
+      const pendingReview = isPendingReviewVersion(app);
       if (body.status === 'FAILED') {
-        if (!isProtected) app.lifecycleStatus = 'BUILD_FAILED';
+        if (!isProtected && !pendingReview) app.lifecycleStatus = 'BUILD_FAILED';
         app.buildStatus = 'FAILED';
         app.buildError =
           body.details ||
@@ -761,9 +770,13 @@ export class ReleaseAssemblyVerificationService {
         body.stageId === 'publish' &&
         (body.status === 'COMPLETED' || body.status === 'SUCCESS')
       ) {
-        if (!isProtected) app.lifecycleStatus = 'TESTING';
-        app.buildStatus = 'COMPLETED';
-        app.buildError = undefined;
+        // An approval-triggered build moves to TESTING only on the successful
+        // build callback, not when an intermediate stage reports completion.
+        if (!isProtected && !pendingReview) app.lifecycleStatus = 'TESTING';
+        if (!pendingReview) {
+          app.buildStatus = 'COMPLETED';
+          app.buildError = undefined;
+        }
       }
       if (!isProtected) {
         await this.miniappRepository.save(app);
@@ -1146,8 +1159,16 @@ export class ReleaseAssemblyVerificationService {
         app.buildStatus = 'COMPLETED';
         app.buildStages = allCompletedStages;
         app.buildError = null as any;
+        if (app.pendingRevision && typeof app.pendingRevision === 'object') {
+          // A live/suspended app's revision enters TESTING only after its build passed.
+          app.pendingRevision = {
+            ...app.pendingRevision,
+            revisionStatus: 'TESTING',
+          };
+        }
         await applyLifecycle(this.miniappRepository, app.id, 'TESTING');
         await this.miniappRepository.save(app);
+        await persistAppVersions(this.miniappRepository, app);
         await this.runs?.syncBuildFromApp(app, {
           buildType: body.buildType === 'release' ? 'release' : 'debug',
         });
@@ -1369,6 +1390,42 @@ export class ReleaseAssemblyVerificationService {
    * A non-COMPLETED/SUCCESS callback (e.g. FAILED) must not leave apps stuck in
    * BUILDING. We update apps to BUILD_FAILED and notify both admins and app owners.
    */
+  private async resolveBuildFailureMessage(
+    body: BuildCallbackDto,
+    isReleaseBuild: boolean,
+  ): Promise<string> {
+    const raw = String(
+      body.errorMessage || body.error || (body as any).details || '',
+    ).trim();
+    if (raw && !isGenericJenkinsBuildError(raw)) return raw;
+
+    const jobName = isReleaseBuild
+      ? this.configService.get<string>('JENKINS_RELEASE_BUILD_JOB') ||
+        process.env.JENKINS_RELEASE_BUILD_JOB ||
+        'superapp-release-build'
+      : this.configService.get<string>('JENKINS_TEST_BUILD_JOB') ||
+        process.env.JENKINS_TEST_BUILD_JOB ||
+        'superapp-test-build';
+    try {
+      const status = await this.jenkinsService?.getJobBuildStatus?.(jobName);
+      if (status?.available && status.consoleText) {
+        const extracted = extractJenkinsFailureReason(status.consoleText, raw);
+        if (extracted && !isGenericJenkinsBuildError(extracted)) {
+          return extracted;
+        }
+      }
+    } catch (err: any) {
+      this.logger.debug(
+        `Could not read Jenkins console for ${jobName}: ${err?.message || err}`,
+      );
+    }
+
+    return (
+      raw ||
+      'SuperApp Fastlane CI build pipeline failed. Inspect Jenkins console logs for details.'
+    );
+  }
+
   private async handleFailedBuild(body: BuildCallbackDto) {
     const buildingApps = await this.resolveBuildingApps(body);
     const isReleaseBuild =
@@ -1378,11 +1435,10 @@ export class ReleaseAssemblyVerificationService {
         body.repoName !== 'apk-test-builds' &&
         body.miniAppSet !== 'test');
 
-    const errorMessage =
-      body.errorMessage ||
-      body.error ||
-      (body as any).details ||
-      'SuperApp Fastlane CI build pipeline failed. Inspect Jenkins console logs for details.';
+    const errorMessage = await this.resolveBuildFailureMessage(
+      body,
+      isReleaseBuild,
+    );
 
     const effectiveVersion =
       body.releaseVersion ||
@@ -1419,7 +1475,7 @@ export class ReleaseAssemblyVerificationService {
       }
 
       const isProtected = isReleaseBuild || this.isProtectedActiveApp(app);
-      if (!isProtected) {
+      if (!isProtected && !isPendingReviewVersion(app)) {
         await applyLifecycle(this.miniappRepository, app.id, 'BUILD_FAILED');
       }
       await this.runs?.recordBuild(app.id, {
@@ -1563,7 +1619,12 @@ export class ReleaseAssemblyVerificationService {
       const protectedIds = new Set(
         apps.filter((a) => this.isProtectedActiveApp(a)).map((a) => a.id),
       );
-      const downgradableIds = rowIds.filter((id) => !protectedIds.has(id));
+      const pendingReviewIds = new Set(
+        apps.filter((a) => isPendingReviewVersion(a)).map((a) => a.id),
+      );
+      const downgradableIds = rowIds.filter(
+        (id) => !protectedIds.has(id) && !pendingReviewIds.has(id),
+      );
       if (downgradableIds.length > 0) {
         await applyLifecycle(this.miniappRepository, downgradableIds, 'BUILD_FAILED');
       }
@@ -1626,21 +1687,10 @@ export class ReleaseAssemblyVerificationService {
         if (jStatus.available && jStatus.state === 'finished') {
           clearInterval(interval);
           if (jStatus.result === 'FAILURE' || jStatus.result === 'ABORTED') {
-            const errorLine =
-              jStatus.consoleText
-                ?.split('\n')
-                .map((l) => l.trim())
-                .filter(
-                  (l) =>
-                    l.includes('FAILURE') ||
-                    l.includes('ERROR') ||
-                    l.includes('Exception') ||
-                    l.includes('failed') ||
-                    l.includes('unexpected char'),
-                )
-                .slice(-3)
-                .join(' | ') ||
-              `Jenkins pipeline build ended with ${jStatus.result || 'FAILURE'}.`;
+            const errorLine = extractJenkinsFailureReason(
+              jStatus.consoleText,
+              `Jenkins pipeline build ended with ${jStatus.result || 'FAILURE'}.`,
+            );
 
             this.logger.warn(
               `Jenkins release build #${jStatus.buildNumber ?? '?'} failure detected by watchdog for apps [${miniAppIds.join(', ')}]: ${errorLine}`,

@@ -38,7 +38,11 @@ export interface StatusSubject {
   versionStage?: string | null;
   lifecycleStatus?: string;
   availabilityStatus?: string;
+  validationStatus?: string;
+  validationStages?: any;
   buildStatus?: string;
+  buildStages?: any;
+  buildError?: string | null;
   currentReleaseVersion?: string;
   version?: string;
   versions?: Array<{ status?: string | null; version?: string | null; type?: string | null }>;
@@ -144,14 +148,6 @@ export function versionStageInfo(app: StatusSubject): { label: string; tone: Ton
     }
     return null;
   }
-  // A version in testing: reflect the latest build run if building/failed
-  if (stage === 'TESTING') {
-    const build = up(app.buildStatus);
-    if (build === 'BUILDING' || build === 'RUNNING' || build === 'QUEUED') {
-      return { label: 'Building', tone: 'progress', pulse: true };
-    }
-    if (build === 'FAILED') return { label: 'Build failed', tone: 'danger' };
-  }
   return STAGE[stage] ?? { label: stage.replace(/_/g, ' ').toLowerCase(), tone: 'neutral' };
 }
 
@@ -203,6 +199,194 @@ export function AppStatusBadge({
       )}
       {info.label}
     </Chip>
+  );
+}
+
+export interface RunActivity {
+  kind: 'scan' | 'build';
+  label: string;
+  tone: Tone;
+  pulse?: boolean;
+  title: string;
+}
+
+function stageProgress(stages: unknown): {
+  total: number;
+  completed: number;
+  runningName: string;
+} {
+  const list =
+    stages && typeof stages === 'object'
+      ? (Object.values(stages as Record<string, unknown>) as any[])
+      : [];
+  const completed = list.filter((s) =>
+    ['COMPLETED', 'SUCCESS', 'PASSED'].includes(up(s?.status)),
+  ).length;
+  const running = list.find((s) => up(s?.status) === 'RUNNING');
+  return {
+    total: list.length,
+    completed,
+    runningName: String(running?.name || running?.id || ''),
+  };
+}
+
+/**
+ * Stages a version only reaches after its security scan has passed. A stale
+ * RUNNING/PENDING scan payload must never paint "Scanning…" next to them.
+ */
+const POST_SCAN_STAGES = new Set([
+  'PENDING_REVIEW',
+  'CHANGES_REQUESTED',
+  'TESTING',
+  'READY_TO_PUBLISH',
+  'ACTIVE',
+]);
+
+/**
+ * Transient run state shown as an activity chip next to the stage. It is
+ * derived from the latest scan/build run, never from a lifecycle status:
+ * scanning/building must not advance the canonical version stage.
+ */
+export function runActivityOf(app: StatusSubject): RunActivity | null {
+  const validation = up(app.validationStatus);
+  const stage = versionStageOf(app);
+  const scan = stageProgress(app.validationStages);
+  const scanActive =
+    !(stage && POST_SCAN_STAGES.has(stage)) &&
+    (validation === 'RUNNING' ||
+      validation === 'QUEUED' ||
+      (validation !== 'PASSED' &&
+        validation !== 'FAILED' &&
+        Boolean(scan.runningName)));
+  if (scanActive) {
+    const progress = scan.total > 0 ? `${scan.completed} of ${scan.total} checks verified` : '';
+    const detail = [progress, scan.runningName].filter(Boolean).join(' — ');
+    return {
+      kind: 'scan',
+      label: 'Scanning…',
+      tone: 'progress',
+      pulse: true,
+      title: `Security scan in progress${detail ? `: ${detail}` : ''}`,
+    };
+  }
+
+  const build = up(app.buildStatus);
+  const legacyStatus = up(app.status);
+  const buildInfo = stageProgress(app.buildStages);
+  const buildFailed =
+    build === 'FAILED' ||
+    legacyStatus === 'BUILD_FAILED' ||
+    (Boolean(app.buildError) && build !== 'COMPLETED' && build !== 'SUCCESS');
+  const buildActive =
+    !buildFailed &&
+    (['BUILDING', 'QUEUED', 'RUNNING'].includes(build) ||
+      ['BUILDING', 'QUEUED', 'RUNNING'].includes(legacyStatus) ||
+      (!['COMPLETED', 'SUCCESS', 'FAILED'].includes(build) &&
+        Boolean(buildInfo.runningName)));
+
+  if (buildActive) {
+    return {
+      kind: 'build',
+      label: 'Building APK…',
+      tone: 'progress',
+      pulse: true,
+      title: `Test build running${buildInfo.runningName ? `: ${buildInfo.runningName}` : ''}`,
+    };
+  }
+  if (buildFailed) {
+    return {
+      kind: 'build',
+      label: 'Build failed',
+      tone: 'danger',
+      title: app.buildError
+        ? `Test build failed: ${app.buildError}`
+        : 'Test build failed. Retry the build to continue.',
+    };
+  }
+  return null;
+}
+
+function ActivitySpinner() {
+  return (
+    <svg
+      aria-hidden="true"
+      className="w-3 h-3 animate-spin text-sky-500 dark:text-sky-400"
+      viewBox="0 0 24 24"
+      fill="none"
+    >
+      <circle
+        cx="12"
+        cy="12"
+        r="10"
+        stroke="currentColor"
+        strokeWidth="4"
+        className="opacity-25"
+      />
+      <path
+        d="M4 12a8 8 0 018-8v8H4z"
+        fill="currentColor"
+        className="opacity-75"
+      />
+    </svg>
+  );
+}
+
+/** Small transient chip: Scanning… / Building APK… / Build failed. */
+export function RunActivityBadge({
+  app,
+  size,
+  showPrefix = false,
+  onClick,
+}: {
+  app: StatusSubject;
+  size?: 'sm' | 'md';
+  showPrefix?: boolean;
+  onClick?: (activity: RunActivity) => void;
+}) {
+  const info = runActivityOf(app);
+  if (!info) return null;
+
+  const content = (
+    <>
+      {info.pulse ? (
+        <ActivitySpinner />
+      ) : (
+        <span aria-hidden="true" className={`w-1.5 h-1.5 rounded-full ${DOT[info.tone]}`} />
+      )}
+      <span className="sr-only">{info.kind === 'scan' ? 'Scan: ' : 'Build: '}</span>
+      {showPrefix && (
+        <span className="font-normal text-slate-400 dark:text-slate-500 mr-1">
+          {info.kind === 'scan' ? 'Scan:' : 'Build:'}
+        </span>
+      )}
+      {info.label}
+    </>
+  );
+
+  const className = `inline-flex items-center gap-1.5 rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap ${
+    size === 'md' ? 'px-3 py-1 text-xs' : 'px-2.5 py-0.5 text-xs'
+  }`;
+
+  if (onClick && info.kind === 'build') {
+    return (
+      <button
+        type="button"
+        title={info.title}
+        onClick={(event) => {
+          event.stopPropagation();
+          onClick(info);
+        }}
+        className={`${className} cursor-pointer hover:border-sky-300 hover:bg-sky-50 dark:hover:border-sky-700 dark:hover:bg-sky-950/30 transition-colors`}
+      >
+        {content}
+      </button>
+    );
+  }
+
+  return (
+    <span title={info.title} className={className}>
+      {content}
+    </span>
   );
 }
 

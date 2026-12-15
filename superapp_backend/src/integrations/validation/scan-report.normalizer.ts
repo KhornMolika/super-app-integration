@@ -1,4 +1,5 @@
 import type { ValidationCallbackDto, ValidationFindingDto } from './validation-callback.controller';
+import { parsePubGetIncompatibility } from '../flutter/pubspec-precheck.service';
 
 type Severity = ValidationFindingDto['severity'];
 
@@ -377,6 +378,44 @@ export function normalizeScanReport(raw: RawScanReport): ValidationCallbackDto {
     if (stage !== 'ingest' && stage !== 'capability_gate' && !ingestOk) {
       result = { passed: false, details: 'Not run: the package source could not be read.', findings: [] };
     } else if (toolError) {
+      const dependencyText = `${toolError}\n${raw.dependencyNote || ''}`;
+      const isHostCompatibilityFailure =
+        stage === 'dependency_scan' &&
+        (raw.dependenciesResolved === false ||
+          /host-merged|pub get failed|version solving failed|Because .+ depends on|requires SDK version/i.test(
+            dependencyText,
+          ));
+      if (isHostCompatibilityFailure) {
+        const parsed = parsePubGetIncompatibility(dependencyText);
+        const reasons = parsed.conflicts.length
+          ? parsed.conflicts
+          : [raw.dependencyNote || toolError].filter(Boolean).map((s) => short(s, 500));
+        const packages = parsed.packages;
+        const packageNote = packages.length
+          ? ` Conflicting packages: ${packages.join(', ')}.`
+          : '';
+        const description = short(
+          `MiniApp is incompatible with the SuperApp host.${packageNote} Reason: ${reasons.join(' | ')}`,
+          1200,
+        );
+        result = {
+          passed: false,
+          details: short(`SuperApp host compatibility failed.${packageNote}`),
+          findings: [
+            {
+              id: 'HOST_COMPATIBILITY_ERROR',
+              severity: 'HIGH',
+              category: 'DEPENDENCY',
+              engineId: 'dependency_scan',
+              title: 'SuperApp Host Compatibility Check Failed',
+              description,
+              recommendation:
+                (packageNote ? `${packageNote.trim()} ` : '') +
+                'Align these dependency constraints / Dart compile errors with the SuperApp host, then re-upload and re-scan.',
+            },
+          ],
+        };
+      } else {
       // Fail closed: a check that could not run never counts as passed
       result = {
         passed: false,
@@ -393,6 +432,7 @@ export function normalizeScanReport(raw: RawScanReport): ValidationCallbackDto {
           },
         ],
       };
+      }
     } else {
       result = STAGE_RUNNERS[stage](raw);
     }

@@ -616,11 +616,27 @@ export default function ValidationReportTab({
   const issues = useMemo(() => miniApp.issues || [], [miniApp.issues]);
   const findings = useMemo(() => report?.findings || [], [report?.findings]);
   const sbom = report?.sbom || effectiveData.validationReport?.sbom || miniApp.validationReport?.sbom || null;
-  const valStatus = (
+  const rawValStatus = (
     effectiveData.validationStatus && effectiveData.validationStatus !== 'PENDING'
       ? effectiveData.validationStatus
       : miniApp.validationStatus || 'PENDING'
   ).toUpperCase();
+  // Pending review (and later stages) are only reachable after a PASSED scan.
+  // Ignore an inconsistent stale RUNNING payload instead of showing "Scanning".
+  const stageForScan = String(
+    miniApp.versionStage || miniApp.pendingRevision?.revisionStatus || '',
+  ).toUpperCase();
+  const stageImpliesScanPassed = [
+    'PENDING_REVIEW',
+    'CHANGES_REQUESTED',
+    'TESTING',
+    'READY_TO_PUBLISH',
+  ].includes(stageForScan);
+  const valStatus =
+    stageImpliesScanPassed &&
+    !['PASSED', 'FAILED'].includes(rawValStatus)
+      ? 'PASSED'
+      : rawValStatus;
   const score =
     effectiveData.validationScore ??
     report?.score ??

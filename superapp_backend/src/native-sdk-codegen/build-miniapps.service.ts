@@ -4,6 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { MiniApp } from '../miniapps/entities/miniapp.entity';
+import { isProductionRuntime } from '../common/utils/environment.util';
 import {
   MiniAppDependency,
   miniAppDependencyOf,
@@ -63,6 +64,16 @@ export class BuildMiniAppsService {
     await this.runs?.attach(candidates);
     const apps = candidates.filter((app) => inBuildStages(app, buildType));
     const gateway = this.config.get<string>('SUPER_APP_PUB_URL');
+    const configEnvironment = this.config.get<string>('ENVIRONMENT');
+    const allowInsecureGateway =
+      !isProductionRuntime(process.env, configEnvironment) &&
+      String(
+        this.config.get<string>('ALLOW_INSECURE_PUB_GATEWAY') ||
+          process.env.ALLOW_INSECURE_PUB_GATEWAY ||
+          '',
+      )
+        .trim()
+        .toLowerCase() === 'true';
     const packages: BuildMiniAppPackage[] = [];
     const skipped: { appId: string; reason: string }[] = [];
     const registry: RegistryEntry[] = [];
@@ -83,7 +94,9 @@ export class BuildMiniAppsService {
         skipped.push({ appId: app.appId, reason: excluded });
         continue;
       }
-      const r = miniAppDependencyOf(effectiveApp, gateway);
+      const r = miniAppDependencyOf(effectiveApp, gateway, {
+        allowInsecureGateway,
+      });
       if ('skip' in r) {
         skipped.push({ appId: app.appId, reason: r.skip });
         continue;
