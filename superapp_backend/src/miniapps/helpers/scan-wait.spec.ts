@@ -179,10 +179,16 @@ describe('Jenkins watchdog while Jenkins is not starting builds', () => {
     expect(app.validationStatus).toBe('FAILED');
     expect(notifications.createNotification).toHaveBeenCalledWith(
       'owner-1',
-      'Security Validation Failed',
-      expect.stringContaining('timed out after 15 minutes'),
+      'Security scan did not complete',
+      expect.stringContaining('no result reached the platform'),
       'SCAN_FAILED',
       'a1',
+      expect.objectContaining({
+        failureDiagnosis: expect.objectContaining({
+          code: 'SCAN_INFRASTRUCTURE_TIMEOUT',
+          technicalDetails: expect.stringContaining('timed out after 15 minutes'),
+        }),
+      }),
     );
   });
 

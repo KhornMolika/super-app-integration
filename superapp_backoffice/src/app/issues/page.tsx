@@ -16,6 +16,24 @@ interface MiniAppIssueItem {
   description?: string;
   severity?: string;
   status?: string;
+  metadata?: {
+    failureDiagnosis?: {
+      title?: string;
+      summary?: string;
+      causes?: string[];
+      fixes?: Array<{ audience?: string; text?: string }>;
+      technicalDetails?: string;
+    };
+    diagnosis?: {
+      title?: string;
+      summary?: string;
+      causes?: string[];
+      fixes?: Array<{ audience?: string; text?: string }>;
+      technicalDetails?: string;
+    };
+    detailsUrl?: string;
+    version?: string;
+  };
   miniApp?: {
     id: string;
     name?: string;
@@ -122,11 +140,22 @@ function IssuesContent() {
         const appId = issue.miniApp?.appId?.toLowerCase() || '';
         const desc = issue.description?.toLowerCase() || '';
         const classification = issue.classification?.toLowerCase() || '';
+        const diagnosis = issue.metadata?.failureDiagnosis || issue.metadata?.diagnosis;
+        const diagnosisText = [
+          diagnosis?.title,
+          diagnosis?.summary,
+          ...(diagnosis?.causes || []),
+          ...(diagnosis?.fixes || []).map((fix) => fix?.text),
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
         if (
           !appName.includes(q) &&
           !appId.includes(q) &&
           !desc.includes(q) &&
-          !classification.includes(q)
+          !classification.includes(q) &&
+          !diagnosisText.includes(q)
         ) {
           return false;
         }
@@ -189,18 +218,65 @@ function IssuesContent() {
       },
       {
         key: 'description',
-        header: 'Description',
-        width: 'w-[36%]',
+        header: 'Problem',
+        width: 'w-[27%]',
         sortable: true,
-        sortValue: (issue) => issue.description || '',
-        cell: (issue) => (
-          <div
-            className="text-sm text-slate-600 dark:text-slate-300 truncate max-w-md"
-            title={issue.description}
-          >
-            {issue.description || '—'}
-          </div>
-        ),
+        sortValue: (issue) =>
+          issue.metadata?.failureDiagnosis?.title ||
+          issue.metadata?.diagnosis?.title ||
+          issue.description ||
+          '',
+        cell: (issue) => {
+          const diagnosis =
+            issue.metadata?.failureDiagnosis || issue.metadata?.diagnosis;
+          return (
+            <div className="max-w-md">
+              <div className="text-sm font-semibold text-slate-800 dark:text-slate-200 truncate">
+                {diagnosis?.title || issue.description || '—'}
+              </div>
+              <div
+                className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2 mt-0.5"
+                title={diagnosis?.summary || issue.description}
+              >
+                {diagnosis?.summary || issue.description || ''}
+              </div>
+            </div>
+          );
+        },
+      },
+      {
+        key: 'recommendedFix',
+        header: 'Recommended fix',
+        width: 'w-[27%]',
+        sortable: false,
+        cell: (issue) => {
+          const diagnosis =
+            issue.metadata?.failureDiagnosis || issue.metadata?.diagnosis;
+          const fixes = (diagnosis?.fixes || []).filter((fix) => fix?.text);
+          if (!fixes.length) {
+            return <span className="text-xs text-slate-400">—</span>;
+          }
+          return (
+            <div className="space-y-1.5 max-w-md">
+              {fixes.slice(0, 2).map((fix, idx) => (
+                <div key={idx} className="flex items-start gap-1.5 text-xs text-slate-600 dark:text-slate-300">
+                  <span
+                    className={`mt-0.5 shrink-0 rounded px-1 py-0.5 text-[9px] font-bold uppercase ${
+                      fix.audience === 'PLATFORM'
+                        ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
+                        : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                    }`}
+                  >
+                    {fix.audience === 'PLATFORM' ? 'Platform' : 'Dev'}
+                  </span>
+                  <span className="line-clamp-2" title={fix.text}>
+                    {fix.text}
+                  </span>
+                </div>
+              ))}
+            </div>
+          );
+        },
       },
       {
         key: 'severity',

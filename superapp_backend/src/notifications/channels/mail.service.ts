@@ -320,6 +320,30 @@ export class MailService {
     });
   }
 
+  async sendFailureDiagnosisEmail(
+    toEmail: string,
+    appName: string,
+    version: string,
+    diagnosis: import('../helpers/failure-diagnosis.helper').FailureDiagnosis,
+    detailsUrl: string,
+  ): Promise<MailDispatchResult> {
+    const template = {
+      ...MailTemplateHelper.renderFailureDiagnosisEmail(
+        appName,
+        version,
+        diagnosis,
+        detailsUrl,
+      ),
+      from: `SuperApp Platform Operations <${this.fromEmail}>`,
+    };
+    return this.dispatchLifecycleNotification(toEmail, template, {
+      dummyLog: `[DUMMY] Would have sent failure diagnosis email to ${toEmail} for ${appName}: ${diagnosis.title}`,
+      skippedLog: `[SKIPPED] Skipped failure diagnosis email to mock/test address: ${toEmail}`,
+      successLog: `Failure diagnosis email sent to ${toEmail} for app ${appName}`,
+      errorLog: `Failed to send failure diagnosis email to ${toEmail}`,
+    });
+  }
+
   async sendTestBuildFailedEmail(
     toEmail: string,
     appName: string,

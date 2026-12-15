@@ -27,6 +27,16 @@ import {
   MiniAppAvailabilityStatus,
 } from '../entities/miniapp.entity';
 import { MiniAppLegal } from '../entities/miniapp-legal.entity';
+import { MiniAppIssue } from '../entities/miniapp-issue.entity';
+import {
+  buildFailureDiagnosis,
+  failureNotificationMetadata,
+  formatFailureMessage,
+} from '../../notifications/helpers/failure-diagnosis.helper';
+import {
+  OPERATIONAL_ISSUE_TYPES,
+  upsertOperationalIssue,
+} from './operational-issue.helper';
 import { NotificationsService, MailService } from '../../notifications';
 import { PipelinePacerService } from '../../notifications/pipeline-pacer.service';
 import { JenkinsService } from '../../integrations/jenkins/jenkins.service';
@@ -181,6 +191,9 @@ export class MiniappLifecycleHelper {
     private runs?: MiniAppRunsService,
     @Optional()
     private versions?: MiniAppVersionsService,
+    @Optional()
+    @InjectRepository(MiniAppIssue)
+    private issueRepository?: Repository<MiniAppIssue>,
   ) {}
 
   /**
@@ -1114,6 +1127,22 @@ export class MiniappLifecycleHelper {
     if (app) await this.runs?.loadScanInProgress(app);
     if (!app || app.validationStatus !== 'RUNNING') return;
 
+    const backofficeBase = resolveBackofficeBaseUrl(
+      process.env.BACKOFFICE_BASE_URL || process.env.WEBAPP_URL,
+    );
+    const detailsUrl = `${backofficeBase}/miniapps/${app.id}`;
+    const diagnosis = buildFailureDiagnosis({
+      stage: 'SCAN',
+      appName: app.name || app.appId || 'MiniApp',
+      version:
+        (app.pendingRevision as any)?.version ||
+        app.integrationConfig?.superAppTestVersion ||
+        undefined,
+      errorMessage,
+      detailsUrl,
+    });
+    const friendlyDetails = `${diagnosis.title}: ${diagnosis.summary}`;
+
     const stages: Record<string, any> = { ...(app.validationStages || {}) };
     let hadRunning = false;
     for (const k of Object.keys(stages)) {
@@ -1121,7 +1150,8 @@ export class MiniappLifecycleHelper {
         stages[k] = {
           ...stages[k],
           status: 'FAILED',
-          details: errorMessage,
+          details: friendlyDetails,
+          diagnosisCode: diagnosis.code,
           updatedAt: new Date().toISOString(),
         };
         hadRunning = true;
@@ -1132,7 +1162,8 @@ export class MiniappLifecycleHelper {
       stages[firstKey] = {
         ...stages[firstKey],
         status: 'FAILED',
-        details: errorMessage,
+        details: friendlyDetails,
+        diagnosisCode: diagnosis.code,
         updatedAt: new Date().toISOString(),
       };
     }
@@ -1147,10 +1178,11 @@ export class MiniappLifecycleHelper {
       findings: [
         {
           id: 'JENKINS_PIPELINE_FAILURE',
-          title: 'Jenkins Pipeline Execution Failed',
-          description: errorMessage,
-          recommendation:
-            'Check the Jenkins build console logs and re-run the security scan.',
+          title: diagnosis.title,
+          description: diagnosis.summary,
+          recommendation: diagnosis.fixes.map((fix) => fix.text).join(' '),
+          technicalDetails: diagnosis.technicalDetails,
+          diagnosisCode: diagnosis.code,
         },
       ],
     };
@@ -1158,6 +1190,24 @@ export class MiniappLifecycleHelper {
     await this.miniappRepository.save(app);
     await persistAppVersions(this.miniappRepository, app);
     await this.runs?.syncScan(app);
+
+    try {
+      await upsertOperationalIssue(this.issueRepository, {
+        miniAppId: app.id,
+        type: OPERATIONAL_ISSUE_TYPES.scan,
+        diagnosis,
+        sourceKey: 'scan',
+        version:
+          (app.pendingRevision as any)?.version ||
+          app.integrationConfig?.superAppTestVersion ||
+          undefined,
+        detailsUrl,
+      });
+    } catch (issueErr: any) {
+      this.logger.warn(
+        `Could not persist scan failure issue for ${app.id}: ${issueErr?.message || issueErr}`,
+      );
+    }
 
     this.notificationsService?.emitStageUpdate?.({
       miniAppId: app.id,
@@ -1168,11 +1218,37 @@ export class MiniappLifecycleHelper {
     if (app.ownerId) {
       await this.notificationsService.createNotification(
         app.ownerId,
-        'Security Validation Failed',
-        `Automated security scan for "${app.name || 'MiniApp'}" failed: ${errorMessage}`,
+        diagnosis.title,
+        formatFailureMessage(diagnosis),
         'SCAN_FAILED',
         app.id,
+        failureNotificationMetadata(diagnosis, {
+          appName: app.name || app.appId,
+          score: 0,
+          issueType: OPERATIONAL_ISSUE_TYPES.scan,
+          detailsUrl,
+        }),
       );
+    }
+
+    const targetEmail =
+      app.supportEmail || app.owner?.email || (app as any).ownerEmail;
+    if (targetEmail) {
+      try {
+        await this.mailService.sendFailureDiagnosisEmail(
+          targetEmail,
+          app.name || app.appId || 'MiniApp',
+          (app.pendingRevision as any)?.version ||
+            app.integrationConfig?.superAppTestVersion ||
+            '',
+          diagnosis,
+          detailsUrl,
+        );
+      } catch (mailErr: any) {
+        this.logger.warn(
+          `Could not send scan failure email for ${app.id}: ${mailErr?.message || mailErr}`,
+        );
+      }
     }
   }
 

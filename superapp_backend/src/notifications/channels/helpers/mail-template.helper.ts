@@ -1,4 +1,5 @@
 import { EmailLayoutOptions, SecurityValidationFinding } from './mail.types';
+import type { FailureDiagnosis } from '../../helpers/failure-diagnosis.helper';
 
 export class MailTemplateHelper {
   /**
@@ -690,6 +691,88 @@ export class MailTemplateHelper {
         borderAccentColor: '#16a34a',
         contentHtml,
         signatureTeam: 'SuperApp Release Operations',
+      }),
+    };
+  }
+
+  public static renderFailureDiagnosisEmail(
+    appName: string,
+    version: string,
+    diagnosis: FailureDiagnosis,
+    detailsUrl: string,
+  ): { subject: string; html: string } {
+    const escAppName = this.escapeHtml(appName);
+    const displayVersion = version
+      ? version.startsWith('v')
+        ? version
+        : `v${version}`
+      : '';
+    const escVersion = this.escapeHtml(displayVersion);
+    const escTitle = this.escapeHtml(diagnosis.title);
+    const escSummary = this.escapeHtml(diagnosis.summary);
+    const escUrl = this.escapeHtml(detailsUrl);
+    const causes = diagnosis.causes
+      .map(
+        (cause) =>
+          `<li style="margin-bottom: 6px; font-size: 13px; color: #334155; line-height: 1.5;">${this.escapeHtml(cause)}</li>`,
+      )
+      .join('');
+    const fixes = diagnosis.fixes
+      .map(
+        (fix) => `
+          <li style="margin-bottom: 10px; font-size: 13px; color: #0f172a; line-height: 1.5;">
+            <span style="display: inline-block; margin-right: 6px; padding: 2px 7px; border-radius: 4px; font-size: 10px; font-weight: 700; background: ${fix.audience === 'PLATFORM' ? '#e0e7ff' : '#dcfce7'}; color: ${fix.audience === 'PLATFORM' ? '#3730a3' : '#166534'};">
+              ${fix.audience === 'PLATFORM' ? 'PLATFORM' : 'DEVELOPER'}
+            </span>
+            ${this.escapeHtml(fix.text)}
+          </li>`,
+      )
+      .join('');
+    const technical = diagnosis.technicalDetails
+      ? `
+        <div style="margin-top: 20px; padding: 14px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;">
+          <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: #64748b; margin-bottom: 8px;">Technical details</div>
+          <pre style="margin: 0; font-family: monospace; font-size: 11px; line-height: 1.5; color: #475569; white-space: pre-wrap; word-break: break-word;">${this.escapeHtml(diagnosis.technicalDetails)}</pre>
+        </div>`
+      : '';
+    const actionLabel = diagnosis.action?.label || 'Open Backoffice';
+
+    const contentHtml = `
+      <p style="font-size: 14px; line-height: 1.6; margin-top: 0;">Hello,</p>
+      <p style="font-size: 14px; color: #0f172a; line-height: 1.6;">
+        <strong>${escTitle}</strong> for MiniApp <strong>"${escAppName}"</strong>${escVersion ? ` <code>${escVersion}</code>` : ''}.
+      </p>
+      <div style="background: #fff1f2; border: 1px solid #fecdd3; border-radius: 8px; padding: 18px; margin: 20px 0;">
+        <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: #9f1239; margin-bottom: 8px;">What happened</div>
+        <p style="margin: 0; font-size: 13px; color: #334155; line-height: 1.6;">${escSummary}</p>
+      </div>
+      <div style="margin: 18px 0;">
+        <div style="font-size: 12px; font-weight: 700; color: #0f172a; margin-bottom: 8px;">Why</div>
+        <ul style="margin: 0 0 0 18px; padding: 0;">${causes}</ul>
+      </div>
+      <div style="background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; padding: 16px; margin: 18px 0;">
+        <div style="font-size: 12px; font-weight: 700; color: #166534; margin-bottom: 8px;">Recommended fix</div>
+        <ul style="margin: 0 0 0 18px; padding: 0; list-style: none;">${fixes}</ul>
+      </div>
+      <div style="text-align: left; margin: 24px 0 8px 0;">
+        <a href="${escUrl}" style="display: inline-block; background: #0f172a; color: #ffffff; text-decoration: none; padding: 11px 20px; border-radius: 8px; font-weight: 600; font-size: 13px;">
+          ${this.escapeHtml(actionLabel)}
+        </a>
+      </div>
+      ${technical}
+    `;
+
+    return {
+      subject: `Action needed: ${diagnosis.title} - MiniApp "${appName}"${
+        displayVersion ? ` (${displayVersion})` : ''
+      }`,
+      html: this.renderEmailLayout({
+        category: 'Failure Diagnosis',
+        categoryColor: '#fb7185',
+        title: diagnosis.title,
+        borderAccentColor: '#e11d48',
+        contentHtml,
+        signatureTeam: 'SuperApp Platform Operations',
       }),
     };
   }

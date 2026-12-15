@@ -28,6 +28,10 @@ import { Repository } from 'typeorm';
 import { isPgUuid } from '../../common/utils/uuid.util';
 import { MiniApp } from '../../miniapps/entities/miniapp.entity';
 import { MiniAppIssue } from '../../miniapps/entities/miniapp-issue.entity';
+import {
+  OPERATIONAL_ISSUE_TYPES,
+  resolveOperationalIssues,
+} from '../../miniapps/helpers/operational-issue.helper';
 import { NotificationsService, MailService } from '../../notifications';
 import { AuditService } from '../../audit/audit.service';
 import { resolveBackofficeBaseUrl } from '../../common/utils/network.utils';
@@ -554,6 +558,18 @@ export class ValidationCallbackController {
       await this.runs?.syncScan(app);
       await this.miniappRepository.save(app);
       await persistAppVersions(this.miniappRepository, app);
+      try {
+        await resolveOperationalIssues(
+          this.issueRepository,
+          app.id,
+          [OPERATIONAL_ISSUE_TYPES.scan],
+          'scan-passed',
+        );
+      } catch (issueErr: any) {
+        this.logger.warn(
+          `Could not resolve scan failure issues for ${app.id}: ${issueErr?.message || issueErr}`,
+        );
+      }
 
       await this.notificationsService.createNotification(
         app.ownerId || '',

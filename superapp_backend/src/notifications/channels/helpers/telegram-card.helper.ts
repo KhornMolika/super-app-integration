@@ -1,6 +1,63 @@
 import { TelegramInlineButton, TelegramCardMetadata } from './telegram.types';
+import type { FailureDiagnosis } from '../../helpers/failure-diagnosis.helper';
 
 export class TelegramCardHelper {
+  private static escapeHtml(value?: string): string {
+    return String(value || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+  }
+
+  private static buildFailureDiagnosisCard(
+    diagnosis: FailureDiagnosis,
+    miniAppName: string | undefined,
+    metadata: TelegramCardMetadata | undefined,
+    detailsUrl: string,
+  ): { text: string; buttons?: TelegramInlineButton[][] } {
+    const app =
+      miniAppName ||
+      String(metadata?.appName || metadata?.miniAppName || 'MiniApp');
+    const version = String(
+      metadata?.version || metadata?.releaseVersion || '',
+    );
+    const causes = (diagnosis.causes || [])
+      .slice(0, 3)
+      .map((cause) => `• ${this.escapeHtml(cause)}`)
+      .join('\n');
+    const fixes = (diagnosis.fixes || [])
+      .slice(0, 4)
+      .map((fix) => {
+        const who = fix.audience === 'PLATFORM' ? 'Platform' : 'Developer';
+        return `• <b>${who}:</b> ${this.escapeHtml(fix.text)}`;
+      })
+      .join('\n');
+    const title = this.escapeHtml(diagnosis.title);
+    const summary = this.escapeHtml(diagnosis.summary);
+
+    const text = `
+🔴 <b>${title.toUpperCase()}</b>
+
+📱 <b>App:</b> ${this.escapeHtml(app)}${version ? `\n🏷️ <b>Version:</b> <code>${this.escapeHtml(version)}</code>` : ''}
+
+<b>What happened</b>
+${summary}
+
+<b>Why</b>
+${causes || '• The platform stopped before completing this step.'}
+
+<b>Recommended fix</b>
+${fixes || '• Open the details in Backoffice and retry after checking the logs.'}
+    `.trim();
+
+    const actionUrl = diagnosis.action?.url || detailsUrl;
+    return {
+      text,
+      buttons: actionUrl
+        ? [[{ text: diagnosis.action?.label || 'View details', url: actionUrl }]]
+        : undefined,
+    };
+  }
   /**
    * Builds distinct, clean, modern, and minimalist Telegram status cards with action buttons
    */
@@ -20,6 +77,17 @@ export class TelegramCardHelper {
       : `${baseUrl}/miniapps`;
 
     const buttons: TelegramInlineButton[][] = [];
+    const diagnosis = metadata?.failureDiagnosis as
+      | FailureDiagnosis
+      | undefined;
+    if (diagnosis?.title && diagnosis?.summary) {
+      return this.buildFailureDiagnosisCard(
+        diagnosis,
+        miniAppName,
+        metadata,
+        detailsUrl,
+      );
+    }
 
     switch (type) {
       case 'MINIAPP_REGISTERED':

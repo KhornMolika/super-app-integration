@@ -16,6 +16,18 @@ import {
 import { MiniAppVersion, MiniAppVersionStatus } from '../../miniapps/entities/miniapp-version.entity';
 import { Identity } from '../../identities/entities/identity.entity';
 import { SuperAppCapability } from '../../super-app/entities/super-app-capability.entity';
+import { MiniAppIssue } from '../../miniapps/entities/miniapp-issue.entity';
+import {
+  buildFailureDiagnosis,
+  failureNotificationMetadata,
+  formatFailureMessage,
+  type FailureDiagnosis,
+} from '../../notifications/helpers/failure-diagnosis.helper';
+import {
+  OPERATIONAL_ISSUE_TYPES,
+  resolveOperationalIssues,
+  upsertOperationalIssue,
+} from '../../miniapps/helpers/operational-issue.helper';
 import { JenkinsService } from '../jenkins/jenkins.service';
 import {
   extractJenkinsFailureReason,
@@ -87,6 +99,9 @@ export class ReleaseAssemblyVerificationService {
     private readonly nativeSdkCodegen?: NativeSdkCodegenService,
     @Optional()
     private readonly superAppService?: SuperAppService,
+    @Optional()
+    @InjectRepository(MiniAppIssue)
+    private readonly issueRepository?: Repository<MiniAppIssue>,
   ) {}
 
   private releaseManifestPath(): string {
@@ -1143,6 +1158,18 @@ export class ReleaseAssemblyVerificationService {
           await this.runs?.syncBuildFromApp(app, {
             buildType: 'release',
           });
+          try {
+            await resolveOperationalIssues(
+              this.issueRepository,
+              app.id,
+              [OPERATIONAL_ISSUE_TYPES.build],
+              'build-completed',
+            );
+          } catch (issueErr: any) {
+            this.logger.warn(
+              `Could not resolve build failure issues for ${app.id}: ${issueErr?.message || issueErr}`,
+            );
+          }
 
           this.notificationsService.emitBuildCompleted({
             miniAppId: app.id,
@@ -1172,6 +1199,18 @@ export class ReleaseAssemblyVerificationService {
         await this.runs?.syncBuildFromApp(app, {
           buildType: body.buildType === 'release' ? 'release' : 'debug',
         });
+        try {
+          await resolveOperationalIssues(
+            this.issueRepository,
+            app.id,
+            [OPERATIONAL_ISSUE_TYPES.build],
+            'build-completed',
+          );
+        } catch (issueErr: any) {
+          this.logger.warn(
+            `Could not resolve build failure issues for ${app.id}: ${issueErr?.message || issueErr}`,
+          );
+        }
 
         this.notificationsService.emitBuildCompleted({
           miniAppId: app.id,
@@ -1451,6 +1490,7 @@ export class ReleaseAssemblyVerificationService {
         this.configService.get<string>('WEBAPP_URL'),
     );
 
+    let cohortDiagnosis: FailureDiagnosis | undefined;
     for (const app of buildingApps) {
       const currentStages = { ...(app.buildStages || {}) };
       let hadRunningStage = false;
@@ -1509,16 +1549,41 @@ export class ReleaseAssemblyVerificationService {
         }
       }
 
+      const detailsUrl = `${backofficeBase}/miniapps/${app.id}`;
+      const diagnosis = buildFailureDiagnosis({
+        stage: 'BUILD',
+        appName: app.name || app.appId || body.appName || 'MiniApp',
+        version: effectiveVersion,
+        buildType,
+        errorMessage,
+        detailsUrl,
+      });
+      cohortDiagnosis ||= diagnosis;
+
+      try {
+        await upsertOperationalIssue(this.issueRepository, {
+          miniAppId: app.id,
+          type: OPERATIONAL_ISSUE_TYPES.build,
+          diagnosis,
+          sourceKey: `build:${buildType}`,
+          version: effectiveVersion,
+          buildType,
+          detailsUrl,
+        });
+      } catch (issueErr: any) {
+        this.logger.warn(
+          `Could not persist build failure issue for ${app.id}: ${issueErr?.message || issueErr}`,
+        );
+      }
+
       if (targetOwnerId) {
         await this.notificationsService.createNotification(
           targetOwnerId,
-          `🚨 SuperApp Build Failed: ${app.name || app.appId}`,
-          isReleaseBuild
-            ? `SuperApp release build (${effectiveVersion}) failed on Jenkins for MiniApp "${app.name}": ${errorMessage}. Please review the failure diagnostics and retry the release.`
-            : `SuperApp test build (${effectiveVersion}) failed on Jenkins for MiniApp "${app.name}": ${errorMessage}. Please review the failure diagnostics and retry the build.`,
+          `SuperApp Build Failed: ${diagnosis.title} (${app.name || app.appId})`,
+          formatFailureMessage(diagnosis),
           'BUILD_FAILED',
           app.id,
-          {
+          failureNotificationMetadata(diagnosis, {
             appName: app.name || body.appName || 'superapp',
             miniAppId: app.id,
             releaseVersion: effectiveVersion,
@@ -1527,24 +1592,40 @@ export class ReleaseAssemblyVerificationService {
             ...(isReleaseBuild ? { miniAppSet: 'release' } : {}),
             error: errorMessage,
             failedAt: new Date().toISOString(),
+            issueType: OPERATIONAL_ISSUE_TYPES.build,
+            detailsUrl,
             teamTelegramChatId:
               app.alertTelegramChatId || (app as any).teamTelegramChatId,
-          },
+          }),
           true, // skipTelegram = true: single platform Telegram broadcast is dispatched below
         );
       }
 
-      if (targetEmail && !isReleaseBuild) {
-        const detailsUrl = `${backofficeBase}/miniapps/${app.id}`;
-        await this.mailService.sendTestBuildFailedEmail(
-          targetEmail,
-          app.name || app.appId || 'MiniApp',
-          effectiveVersion,
-          errorMessage,
-          detailsUrl,
-        );
+      if (targetEmail) {
+        try {
+          await this.mailService.sendFailureDiagnosisEmail(
+            targetEmail,
+            app.name || app.appId || 'MiniApp',
+            effectiveVersion,
+            diagnosis,
+            detailsUrl,
+          );
+        } catch (mailErr: any) {
+          this.logger.warn(
+            `Failed to send build failure diagnosis email for ${app.id}: ${mailErr?.message || mailErr}`,
+          );
+        }
       }
     }
+
+    cohortDiagnosis ||= buildFailureDiagnosis({
+      stage: 'BUILD',
+      appName,
+      version: effectiveVersion,
+      buildType,
+      errorMessage,
+      detailsUrl: `${backofficeBase}/miniapps`,
+    });
 
     // Always emit WebSocket build completed failure event for active UI subscribers
     this.notificationsService.emitBuildCompleted({
@@ -1558,18 +1639,19 @@ export class ReleaseAssemblyVerificationService {
 
     // ALWAYS broadcast failure notification to all Super Admins, Back Office Notification Bell, and Telegram Ops Groups
     await this.notificationsService.notifyAdmins(
-      `🚨 SuperApp Build Failed (${effectiveVersion})`,
-      `SuperApp Fastlane CI build pipeline (${appName} ${effectiveVersion}, ${buildType}) failed: ${errorMessage}`,
+      `SuperApp Build Failed: ${cohortDiagnosis.title} (${effectiveVersion})`,
+      formatFailureMessage(cohortDiagnosis),
       'BUILD_FAILED',
       buildingApps[0]?.id,
-      {
+      failureNotificationMetadata(cohortDiagnosis, {
         appName,
         releaseVersion: effectiveVersion,
         version: effectiveVersion,
         buildType,
         error: errorMessage,
         failedAt: new Date().toISOString(),
-      },
+        detailsUrl: cohortDiagnosis.action?.url,
+      }),
     );
 
     this.logger.warn(

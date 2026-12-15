@@ -17,6 +17,10 @@ import {
 import { rollbackResumePending } from '../../miniapps/status/status-events';
 import { MiniAppIssue } from '../../miniapps/entities/miniapp-issue.entity';
 import {
+  OPERATIONAL_ISSUE_TYPES,
+  resolveOperationalIssues,
+} from '../../miniapps/helpers/operational-issue.helper';
+import {
   NotificationsService,
   MailService,
   PipelinePacerService,
@@ -219,6 +223,18 @@ export class ScanFinalizerService {
       await this.runs?.syncScan(app);
       await this.miniappRepository.save(app);
       await persistAppVersions(this.miniappRepository, app);
+      try {
+        await resolveOperationalIssues(
+          this.issueRepository,
+          app.id,
+          [OPERATIONAL_ISSUE_TYPES.scan],
+          'scan-passed',
+        );
+      } catch (issueErr: any) {
+        this.logger.warn(
+          `Could not resolve scan failure issues for ${app.id}: ${issueErr?.message || issueErr}`,
+        );
+      }
 
       // Rollback-and-resume: a suspended app whose rollback target just passed
       // its rescan becomes live again on the ACTIVE (rolled-back) version.
