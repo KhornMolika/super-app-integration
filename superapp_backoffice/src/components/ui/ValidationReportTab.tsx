@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { createPortal } from 'react-dom';
 import { forMiniApp, useLiveEvent, useLiveRefresh } from '@/lib/realtime';
+import { miniAppPath } from '@/lib/miniapp-routes';
 import { useAuth } from '@/lib/auth';
 import { Button } from '@/components/ui/inputs';
 import { CleanDropdown } from '@/components/ui/CleanDropdown';
@@ -1368,7 +1369,7 @@ export default function ValidationReportTab({
               {/* Left: Back & MiniApp Identity */}
               <div className="flex items-center gap-3 min-w-0">
                 <Link
-                  href={`/miniapps/${miniApp.id}`}
+                  href={miniAppPath(miniApp)}
                   className="p-1.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-colors shadow-2xs shrink-0 flex items-center gap-1.5 text-xs font-semibold"
                   title="Return to MiniApp Console"
                 >
@@ -1710,7 +1711,7 @@ export default function ValidationReportTab({
                   </span>
                 )}
                 <Link
-                  href={`/miniapps/${miniApp.id}/security?version=${encodeURIComponent(selectedVersion || '')}`}
+                  href={miniAppPath(miniApp, `/security?version=${encodeURIComponent(selectedVersion || '')}`)}
                   className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 rounded-lg shadow-sm transition-colors cursor-pointer"
                   title="Open dedicated security report page"
                 >

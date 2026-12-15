@@ -206,7 +206,8 @@ export class ScanFinalizerService {
     if (overallStatus === 'PASSED') {
       await this.pipelinePacerService.paceValidationPass(app.name || app.appId);
       app.validationStatus = 'PASSED';
-      const initialStatuses = ['DRAFT', 'PENDING_REVIEW'];
+      // DRAFT while the scan runs; passing the scan moves the version to Pending review.
+      const initialStatuses = ['DRAFT', 'SUBMITTED', 'PENDING_REVIEW'];
       if (
         (!hasPendingRevision || app.appStatus !== 'LIVE') &&
         initialStatuses.includes(app.lifecycleStatus)
@@ -310,7 +311,7 @@ export class ScanFinalizerService {
           });
         }
       }
-      const resetToDraftStatuses = ['DRAFT', 'PENDING_REVIEW'];
+      const resetToDraftStatuses = ['DRAFT', 'SUBMITTED', 'PENDING_REVIEW'];
       if (
         !hasPendingRevision &&
         resetToDraftStatuses.includes(app.lifecycleStatus)

@@ -50,7 +50,7 @@ sequenceDiagram
    - Automated Jenkins validation (`miniapp-validation`) runs secret/SAST/SCA/capability checks.
    - If `CHANGES_REQUESTED`, read the feedback, then **revert to `DRAFT`** (`PENDING_REVIEW`/`CHANGES_REQUESTED` allow no editing or resubmit). Fix in `DRAFT` and submit again — the single `→ PENDING_REVIEW` transition.
 4. **Preview & Testing:**
-   - Once in `TESTING` / `READY_TO_PUBLISH`, inspect the live embedded `/preview` (`superapp-sandbox`) or download the Stage 1 test APK (`/api/download-apk`) before production release.
+   - Once in `TESTING` / `READY_TO_PUBLISH`, inspect the live embedded `/preview` (`superapp-sandbox`). Compiled apps also get a Stage 1 test APK (`/api/download-apk`); WebView / Deep Link have no test APK build. Pass Testing moves the version to `READY_TO_PUBLISH`.
 5. **Revision lifecycle on a live app:**
    - Editing a live/suspended app stages a `DRAFT` revision (no scan until Submit). The developer can delete the revision only while its row is `DRAFT` and no release build is in flight.
    - If review ends in `CHANGES_REQUESTED`, the version is view-only: **Revert to Draft** keeps the content and feedback events, clears `submittedAt`, cancels the scan; the developer edits in `DRAFT` and submits again.
@@ -62,7 +62,7 @@ sequenceDiagram
 
 1. **Governance Review (`/miniapps/[id]/review`):**
    - Inspect automated security scan reports (`/miniapps/[id]/security`), domain verification proofs, and requested capabilities.
-   - **Approve** (`PENDING_REVIEW → TESTING` for compiled apps or `READY_TO_PUBLISH` for non-compiled apps), or **Request Changes** (with structured feedback checklist).
+   - **Approve** (`PENDING_REVIEW` -> `TESTING` for every integration method; compiled apps build a test APK, WebView/Deep Link use sandbox QA).
 2. **Capability Proposal Approval (`/capabilities`):**
    - Review new capability proposals; approving triggers `CapabilityCodeGeneratorService` to open a GitLab Merge Request (`capa/add-...`) on `super-app` and notify the SuperApp mobile team.
 3. **SuperApp Release Assembly (`/releases`):**

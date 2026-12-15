@@ -6,6 +6,8 @@ import Link from 'next/link';
 import { miniappsApi } from '@/api';
 import ValidationReportTab from '@/components/ui/ValidationReportTab';
 import { LoadingScreen } from '@/components/ui/LoadingScreen';
+import { miniAppPathKey } from '@/lib/miniapp-routes';
+import { useCanonicalMiniAppPath } from '@/hooks/useCanonicalMiniAppPath';
 import { ArrowLeft, ShieldAlert } from 'lucide-react';
 
 function MiniAppSecurityPageContent() {
@@ -38,6 +40,8 @@ function MiniAppSecurityPageContent() {
   useEffect(() => {
     fetchApp();
   }, [fetchApp]);
+  useCanonicalMiniAppPath(id, miniApp);
+  const routeKey = miniAppPathKey(miniApp) || id;
 
   if (loading) {
     return (
@@ -61,7 +65,7 @@ function MiniAppSecurityPageContent() {
           {error || 'Unable to retrieve MiniApp security audit records.'}
         </p>
         <Link
-          href={`/miniapps/${id}`}
+          href={`/miniapps/${routeKey}`}
           className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white dark:bg-slate-800 text-sm font-semibold text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 transition-colors shadow-sm"
         >
           <ArrowLeft className="w-4 h-4" />

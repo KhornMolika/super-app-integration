@@ -8,7 +8,6 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import * as crypto from 'crypto';
 import {
   MiniApp,
   MiniAppLifecycleStatus,
@@ -488,35 +487,8 @@ export class MiniappMutationHelper {
       '1.0.0';
     data.version = packageVer;
     data.currentReleaseVersion = packageVer;
-
-    if (!data.versionHistory || data.versionHistory.length === 0) {
-      data.versionHistory = [
-        {
-          version: packageVer,
-          gitRef:
-            data.integrationConfig?.gitTag ||
-            data.integrationConfig?.ref ||
-            data.integrationConfig?.gitBranch ||
-            packageVer,
-          packageName:
-            data.integrationConfig?.packageName || data.appId || data.name,
-          type: 'PRODUCTION',
-          status: 'PENDING_REVIEW',
-          changelog:
-            data.changelog || `Initial submission of version ${packageVer}`,
-          releasedAt: new Date().toISOString(),
-          releasedBy: actorId || data.ownerName || 'MiniApp Developer',
-          checksum:
-            data.integrationConfig?.archiveChecksum ||
-            'sha256:' +
-              crypto
-                .createHash('sha256')
-                .update((data.appId || 'miniapp') + packageVer)
-                .digest('hex')
-                .substring(0, 16),
-        },
-      ];
-    }
+    // Version history is read from mini_app_versions rows. A new draft starts
+    // as DRAFT there; it must never be pre-labelled PENDING_REVIEW before submit.
 
     const app = this.miniappRepository.create(data as Partial<MiniApp>);
     // Not columns (they live on the version rows): create() leaves them out
@@ -1317,53 +1289,8 @@ export class MiniappMutationHelper {
       merged.currentReleaseVersion = effectiveVer;
     }
 
-    const currentHistory = Array.isArray((merged as any).versionHistory)
-      ? [...(merged as any).versionHistory]
-      : [];
-    const verToAdd = effectiveVer || merged.currentReleaseVersion || '1.0.0';
-    const existingVerIdx = currentHistory.findIndex(
-      (h: any) => h.version === verToAdd,
-    );
-    const newRecord = {
-      version: verToAdd,
-      gitRef:
-        merged.integrationConfig?.gitTag ||
-        merged.integrationConfig?.ref ||
-        merged.integrationConfig?.gitBranch ||
-        verToAdd,
-      packageName:
-        merged.integrationConfig?.packageName || merged.appId || merged.name,
-      type: (merged.lifecycleStatus === 'ACTIVE' ? 'PRODUCTION' : 'TEST') as
-        'PRODUCTION' | 'TEST' | 'DRAFT',
-      status: (merged.lifecycleStatus === 'ACTIVE'
-        ? 'ACTIVE'
-        : 'PENDING_REVIEW') as any,
-      changelog: data.changelog || `Version update to ${verToAdd}`,
-      releasedAt: new Date().toISOString(),
-      releasedBy:
-        actorId ||
-        merged.owner?.name ||
-        (merged as any).ownerName ||
-        'MiniApp Developer',
-      checksum:
-        merged.integrationConfig?.archiveChecksum ||
-        'sha256:' +
-          crypto
-            .createHash('sha256')
-            .update(merged.id + verToAdd + Date.now())
-            .digest('hex')
-            .substring(0, 16),
-    };
-
-    if (existingVerIdx >= 0) {
-      currentHistory[existingVerIdx] = {
-        ...currentHistory[existingVerIdx],
-        ...newRecord,
-      };
-    } else {
-      currentHistory.unshift(newRecord);
-    }
-    (merged as any).versionHistory = currentHistory;
+    // Version rows are the source of truth. Saving a draft never writes a
+    // PENDING_REVIEW record or starts a scan; submit for review does both.
 
     await this.miniappRepository.save(merged);
     await persistAppVersions(this.miniappRepository, merged);

@@ -420,18 +420,20 @@ export class ValidationCallbackController {
         validationReport: app.validationReport,
         validationStages: app.validationStages,
         validationStatus: finalStatus === 'PASSED' ? 'PASSED' : 'FAILED',
-        revisionStatus: finalStatus === 'PASSED' ? 'IN_REVIEW' : 'DRAFT',
+        revisionStatus: finalStatus === 'PASSED' ? 'PENDING_REVIEW' : 'DRAFT',
       };
     }
 
     if (finalStatus === 'PASSED') {
       app.validationStatus = 'PASSED';
-      const initialStatuses = ['DRAFT', 'SUBMITTED'];
+      // The version stays DRAFT while the scan runs; a passed scan is the
+      // transition that moves it into review (Pending review).
+      const initialStatuses = ['DRAFT', 'SUBMITTED', 'PENDING_REVIEW'];
       if (
         (!hasPendingRevision || app.appStatus !== 'LIVE') &&
         initialStatuses.includes(app.lifecycleStatus)
       ) {
-        app.lifecycleStatus = 'IN_REVIEW';
+        app.lifecycleStatus = 'PENDING_REVIEW';
       }
       app.validationErrors = null;
 
@@ -447,7 +449,7 @@ export class ValidationCallbackController {
         hasPendingRevision
           ? `${app.name || 'MiniApp'} revision passed automated ${dto.method} validation (Score: ${dto.score}/100). Live version remains active.`
           : initialStatuses.includes(app.lifecycleStatus)
-            ? `${app.name || 'MiniApp'} passed automated ${dto.method} security validation (Score: ${dto.score}/100) and is now In Review.`
+            ? `${app.name || 'MiniApp'} passed automated ${dto.method} security validation (Score: ${dto.score}/100) and is now Pending review.`
             : `${app.name || 'MiniApp'} security re-scan passed (${dto.score}/100). Status remains ${app.lifecycleStatus}.`,
         'REVIEW_STARTED',
         app.id,
@@ -626,7 +628,15 @@ export class ValidationCallbackController {
         // DO NOT reset app.lifecycleStatus to DRAFT on platform infrastructure failures!
       } else {
         (app.validationReport ||= {}).failureType = 'SECURITY_VIOLATION';
-        const resetToDraftStatuses = ['DRAFT', 'SUBMITTED', 'IN_REVIEW'];
+        // Keep legacy (SUBMITTED / IN_REVIEW) and current (PENDING_REVIEW)
+        // pre-approval stages in this list: submitForReview writes
+        // PENDING_REVIEW, so omitting it left failed scans stuck in review.
+        const resetToDraftStatuses = [
+          'DRAFT',
+          'SUBMITTED',
+          'IN_REVIEW',
+          'PENDING_REVIEW',
+        ];
         if (
           !hasPendingRevision &&
           resetToDraftStatuses.includes(app.lifecycleStatus)

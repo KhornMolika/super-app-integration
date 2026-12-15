@@ -9,6 +9,7 @@ describe('MiniappLifecycleHelper - Revision & Approval Lifecycle', () => {
   let mockJenkinsService: any;
   let mockSuperAppService: any;
   let mockLocalSecurityScannerService: any;
+  let mockRuns: any;
   let mockLogActivityFn: jest.Mock;
 
   beforeEach(() => {
@@ -36,6 +37,11 @@ describe('MiniappLifecycleHelper - Revision & Approval Lifecycle', () => {
       findLatestCapability: jest.fn().mockResolvedValue({ capabilities: [] }),
     };
     mockLocalSecurityScannerService = {};
+    mockRuns = {
+      syncScan: jest.fn().mockResolvedValue(undefined),
+      syncBuildFromApp: jest.fn().mockResolvedValue(undefined),
+      buildInProgressSince: jest.fn().mockResolvedValue(null),
+    };
     const mockPipelinePacerService = {
       paceBuildTrigger: jest.fn().mockResolvedValue(undefined),
     };
@@ -61,17 +67,24 @@ describe('MiniappLifecycleHelper - Revision & Approval Lifecycle', () => {
       mockPipelinePacerService as any,
       mockGitService as any,
       mockPubspecService as any,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      mockRuns,
     );
   });
 
   describe('1. Initial Submission & Approval', () => {
-    it('should submit DRAFT app for review and set status to SUBMITTED', async () => {
+    it('keeps a DRAFT app in DRAFT while the submitted security scan runs', async () => {
       const app: MiniApp = {
         id: 'app-1',
         appId: 'com.test.app',
         name: 'Test App',
         appStatus: 'DRAFT',
         versionStage: 'DRAFT',
+        lifecycleStatus: 'DRAFT',
         status: 'DRAFT',
         integrationMethod: 'WEBVIEW',
         securityChecks: [],
@@ -83,12 +96,17 @@ describe('MiniappLifecycleHelper - Revision & Approval Lifecycle', () => {
         mockLogActivityFn,
       );
 
-      expect(result.lifecycleStatus).toBe('PENDING_REVIEW');
+      expect(result.lifecycleStatus).toBe('DRAFT');
       expect(result.validationStatus).toBe('RUNNING');
       expect(mockMiniappRepo.save).toHaveBeenCalled();
+      // Submit is the transition that starts the scan; saving a draft does not.
+      expect(mockRuns.syncScan).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'app-1', validationStatus: 'RUNNING' }),
+        'user-1',
+      );
     });
 
-    it('should approve a PENDING_REVIEW non-compiled app and set status to READY_TO_PUBLISH without leaving pending revision', async () => {
+    it('should approve a PENDING_REVIEW non-compiled app and move it to TESTING without leaving pending revision', async () => {
       const app: MiniApp = {
         id: 'app-1',
         appId: 'com.test.app',
@@ -103,7 +121,7 @@ describe('MiniappLifecycleHelper - Revision & Approval Lifecycle', () => {
 
       const result = await helper.approve(app, 'admin-1', mockLogActivityFn);
 
-      expect(result.lifecycleStatus).toBe('READY_TO_PUBLISH');
+      expect(result.lifecycleStatus).toBe('TESTING');
       expect(result.pendingRevision).toBeFalsy();
       expect(mockNotificationsService.createNotification).toHaveBeenCalledWith(
         'user-1',
@@ -117,7 +135,7 @@ describe('MiniappLifecycleHelper - Revision & Approval Lifecycle', () => {
   });
 
   describe('2. Active App Revision: Approval & Publish', () => {
-    it('approving a live revision moves it to READY_TO_PUBLISH and never publishes it', async () => {
+    it('approving a live revision moves it to TESTING and never publishes it', async () => {
       const app: MiniApp = {
         id: 'app-active-1',
         appId: 'com.test.ss',
@@ -155,8 +173,8 @@ describe('MiniappLifecycleHelper - Revision & Approval Lifecycle', () => {
       expect(result.name).toBe('SS Banking (Original)');
       expect(result.currentReleaseVersion).toBe('1.0.0');
       expect((result as any).versionHistory?.length).toBe(1);
-      // The revision moves to READY_TO_PUBLISH for a Super Admin to publish
-      expect(result.pendingRevision?.revisionStatus).toBe('READY_TO_PUBLISH');
+      // The revision enters TESTING; publishing still waits for a Super Admin
+      expect(result.pendingRevision?.revisionStatus).toBe('TESTING');
       expect(mockNotificationsService.createNotification).toHaveBeenCalledWith(
         'user-1',
         'MiniApp Approved',
@@ -284,8 +302,8 @@ describe('MiniappLifecycleHelper - Revision & Approval Lifecycle', () => {
     });
   });
 
-  describe('5. Dynamic Apps Testing Pipeline (startTesting)', () => {
-    it('should bypass Jenkins compilation for WEBVIEW mini-app and transition directly to TESTING', async () => {
+  describe('5. Method-aware Testing Pipeline (startTesting)', () => {
+    it('should reject a test build for a WEBVIEW mini-app', async () => {
       const app: MiniApp = {
         id: 'app-webview-1',
         appId: 'com.test.webview',
@@ -297,34 +315,13 @@ describe('MiniappLifecycleHelper - Revision & Approval Lifecycle', () => {
         ownerId: 'user-1',
       } as any;
 
-      const result = await helper.startTesting(app, 'admin-1', mockLogActivityFn);
-
-      expect(result.lifecycleStatus).toBe('TESTING');
-      expect(result.availabilityStatus).toBe('TESTING');
-      expect(result.buildStatus).toBe('COMPLETED');
-      expect(result.activeTestVersion).toBe('v1.1.1');
+      await expect(
+        helper.startTesting(app, 'admin-1', mockLogActivityFn),
+      ).rejects.toThrow(/only available for compiled MiniApps/i);
       expect(mockJenkinsService.triggerSuperAppBuild).not.toHaveBeenCalled();
-      expect(mockNotificationsService.createNotification).toHaveBeenCalledWith(
-        'user-1',
-        'MiniApp Ready for Testing',
-        expect.stringContaining('Native compilation bypassed'),
-        'BUILD_PASSED',
-        'app-webview-1',
-        expect.objectContaining({ releaseVersion: 'v1.1.1' }),
-      );
-      expect(mockLogActivityFn).toHaveBeenCalledWith(
-        'app-webview-1',
-        'admin-1',
-        'STATUS_CHANGE',
-        'MiniApp Ready for Testing (Dynamic Bypass)',
-        expect.stringContaining('bypassed Jenkins compilation'),
-        'START_TESTING',
-        null,
-        expect.anything(),
-      );
     });
 
-    it('should bypass Jenkins compilation for DEEP_LINK staged revision and set revisionStatus to TESTING', async () => {
+    it('should reject a test build for a DEEP_LINK staged revision', async () => {
       const app: MiniApp = {
         id: 'app-deeplink-1',
         appId: 'com.test.deeplink',
@@ -342,41 +339,10 @@ describe('MiniappLifecycleHelper - Revision & Approval Lifecycle', () => {
         },
       } as any;
 
-      const result = await helper.startTesting(app, 'admin-1', mockLogActivityFn);
-
-      expect(result.lifecycleStatus).toBe('ACTIVE');
-      expect(result.pendingRevision?.revisionStatus).toBe('TESTING');
-      expect(result.pendingRevision?.testVersion).toBe('v1.1.1');
+      await expect(
+        helper.startTesting(app, 'admin-1', mockLogActivityFn),
+      ).rejects.toThrow(/only available for compiled MiniApps/i);
       expect(mockJenkinsService.triggerSuperAppBuild).not.toHaveBeenCalled();
-      expect(mockNotificationsService.createNotification).toHaveBeenCalledWith(
-        'user-1',
-        'Staged Revision Ready for Testing',
-        expect.stringContaining('Native compilation bypassed'),
-        'BUILD_PASSED',
-        'app-deeplink-1',
-        expect.objectContaining({ releaseVersion: 'v1.1.1' }),
-      );
-    });
-
-    it('uses the newest built Super App version instead of registering a new one (no APK would exist)', async () => {
-      const superApp = (helper as any).superAppService;
-      superApp.getLatestPublishedVersion = jest.fn().mockResolvedValue('v1.5.0');
-      superApp.getAndRegisterNextVersion.mockClear();
-      const app: MiniApp = {
-        id: 'app-webview-2',
-        appId: 'com.test.webview2',
-        name: 'Web MiniApp 2',
-        lifecycleStatus: 'IN_REVIEW',
-        status: 'IN_REVIEW',
-        integrationMethod: 'WEBVIEW',
-        validationStatus: 'PASSED',
-        ownerId: 'user-1',
-      } as any;
-
-      const result = await helper.startTesting(app, 'admin-1', mockLogActivityFn);
-
-      expect(result.activeTestVersion).toBe('v1.5.0');
-      expect(superApp.getAndRegisterNextVersion).not.toHaveBeenCalled();
     });
   });
 });

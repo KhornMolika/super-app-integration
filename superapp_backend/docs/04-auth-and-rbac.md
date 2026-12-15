@@ -62,7 +62,7 @@ Route-level permissions are enforced by `RbacGuard` (`superapp_backend/src/acces
 | Role | Effective Access |
 |---|---|
 | `SUPER_ADMIN` (`SUPERADMIN`) | Unrestricted platform-wide access (`effectivePermissions()` returns `null`, bypassing permission checks). Includes `miniapp:publish` and `miniapp:rollback` (production switch) and archive/restore/purge. |
-| `PLATFORM_ADMIN` | `miniapp:read`, `miniapp:approve` (approve + request changes), `miniapp:suspend` (suspend, resume, request-archive), `miniapp_permission:approve`, `issue:resolve`, `permission_proposal:read/review/approve`, `super_app:read/manage`, `user:read/manage`, `role:read`, `permission:read/manage`, `organization:read/manage`, `audit_log:read`, `settings:manage`. Resolves to per-app `ADMIN`. **Cannot publish/activate/rollback**; has no `miniapp:update`, so it is view-only on drafts. |
+| `PLATFORM_ADMIN` | `miniapp:read`, `miniapp:approve` (approve + request changes), `miniapp:suspend` (suspend, resume, archive), `miniapp_permission:approve`, `issue:resolve`, `permission_proposal:read/review/approve`, `super_app:read/manage`, `user:read/manage`, `role:read`, `permission:read/manage`, `organization:read/manage`, `audit_log:read`, `settings:manage`. Resolves to per-app `ADMIN`. **Cannot publish/activate/rollback**; has no `miniapp:update`, so it is view-only on drafts. |
 | `ORG_ADMIN` | Organization-scoped MiniApp & user management: `miniapp:create/read/update/submit/delete`, `miniapp_permission:approve`, `issue:resolve`, `permission_proposal:read`, `super_app:read`, `user:read/manage`, `role:read`, `permission:read`, `organization:read/manage`, `audit_log:read`. No `miniapp:suspend`. |
 | `MA_DEVELOPER` | `miniapp:create/read/update/submit`, `permission_proposal:read/create`, `permission:read`, `super_app:read`, `organization:read`. |
 | `STAFF` | Read only: `miniapp:read`, `super_app:read`, `organization:read`. |
@@ -70,7 +70,7 @@ Route-level permissions are enforced by `RbacGuard` (`superapp_backend/src/acces
 **Removed:** `APP_REVIEWER` (and `REVIEWER` alias) is folded into `PLATFORM_ADMIN`; `miniapp:reject` is deleted (`miniapp:approve` covers approve and request-changes; there is no `miniapp:review`). Four-eyes approval is removed (approve audits `selfApproved: true`; independence is enforced at the `miniapp:publish` / `miniapp:rollback` switch, SUPER_ADMIN only). Migration: `1797100000000-MergeReviewerIntoPlatformAdmin.ts`.
 
 ### 4.2 Per-app access resolution
-`resolveMiniAppAccess()` maps `PLATFORM_ADMIN` to `ADMIN` on every app (like `SUPER_ADMIN`). Draft apps remain view-only for `PLATFORM_ADMIN` because it lacks `miniapp:update`.
+`resolveMiniAppAccess()` maps `PLATFORM_ADMIN` to `ADMIN` on every app (like `SUPER_ADMIN`). Draft apps and draft versions are view-only for `PLATFORM_ADMIN` (lacks `miniapp:update`) and `SUPER_ADMIN` (draft edit/delete actions require requester role). Only the app owner / `ORG_ADMIN` requester edits or deletes drafts.
 
 ---
 
@@ -85,7 +85,7 @@ MiniAppAccess levels: NONE (0) < VIEW (1) < EDIT (2) < MAINTAIN (3) < OWN (4) < 
 | Caller | Scope & Access Level |
 |---|---|
 | `SUPER_ADMIN` | Every MiniApp, every action (`ADMIN`). |
-| `PLATFORM_ADMIN` | Every MiniApp at `ADMIN` (review, suspend, resume, request-archive, decide-archive); still needs the route permission (`miniapp:update` missing → drafts view-only). |
+| `PLATFORM_ADMIN` | Every MiniApp at `ADMIN` (review, suspend, resume, archive); draft apps/versions remain view-only because `miniapp:update` is missing for `PLATFORM_ADMIN` and requester gating blocks draft edits for `SUPER_ADMIN`.. |
 | Org Admin (`ADMIN`) | Every MiniApp belonging to their own `Organization`. |
 | MiniApp Owner | `OWN` on their own MiniApp within their `Organization`. |
 | Collaborator (`CollaboratorRole`) | `VIEWER` → `VIEW` (read/download test builds), `DEVELOPER` → `EDIT` (edit metadata/versions, submit, upload artifacts, rescan, revert to draft), `MAINTAINER` → `MAINTAIN` (capabilities, delete revision, rollback request, manage collaborators). |

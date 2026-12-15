@@ -347,16 +347,16 @@
 | `POST` | `/mini-apps/detect-permissions` | `detectPermissions()` |
 | `POST` | `/mini-apps/:id/verify-domain` | `verifyDomain()` |
 | `GET` | `/mini-apps/:id/allowed-actions` | `getAllowedActions()` — the only source of UI actions; returns `{ phase, actions, reasons, edit, targets: { rollback } }` |
-| `POST` | `/mini-apps/:id/submit` | `submitForReview()` — `miniapp:update` + `EDIT`; DRAFT only (409 `MINIAPP_VERSION_NOT_EDITABLE`) |
-| `POST` | `/mini-apps/:id/revert-to-draft` | `revertToDraft()` — `miniapp:update` + `EDIT`; keeps content/feedback, clears `submittedAt`, cancels scan, audits `REVERTED_TO_DRAFT` |
+| `POST` | `/mini-apps/:id/submit` | `submitForReview()` — `miniapp:update` + `EDIT`; DRAFT only (409 `MINIAPP_VERSION_NOT_EDITABLE`); creates the version-linked scan and starts Jenkins/local scanner |
+| `POST` | `/mini-apps/:id/revert-to-draft` | `revertToDraft()` — `miniapp:update` + `EDIT` (requester only, PENDING_REVIEW / CHANGES_REQUESTED); keeps content/feedback, clears `submittedAt`, cancels scan, audits `REVERTED_TO_DRAFT` |
 | `POST` | `/mini-apps/:id/rescan` | `rescan()` |
 | `POST` | `/mini-apps/:id/publish-package` | `publishPackage()` |
 | `POST` | `/mini-apps/:id/cancel-validation` | `cancelValidation()` |
 | `POST` | `/mini-apps/:id/approve` | `approve()` — `miniapp:approve` + `ADMIN`; `PENDING_REVIEW` + scan `PASSED`; never publishes; audits `selfApproved: true` |
 | `POST` | `/mini-apps/:id/codegen` | `rerunCodegen()` |
 | `POST` | `/mini-apps/:id/request-changes` | `requestChanges()` — `miniapp:approve` + `ADMIN`; sets `CHANGES_REQUESTED` (view feedback + revert only) |
-| `POST` | `/mini-apps/:id/start-testing` | `startTesting()` — `miniapp:approve` + `ADMIN` (rebuild test build) |
-| `POST` | `/mini-apps/:id/pass-testing` | `passTesting()` — `miniapp:update` + `EDIT`; stage `TESTING`, build not `FAILED` |
+| `POST` | `/mini-apps/:id/start-testing` | `startTesting()` — `miniapp:approve` + `ADMIN` (rebuild test build); compiled apps only in TESTING; rejects WebView / Deep Link |
+| `POST` | `/mini-apps/:id/pass-testing` | `passTesting()` — `miniapp:update` + `EDIT`; stage `TESTING`, build not `FAILED`; compiled only build-failure gate; WebView/Deep Link allowed without build |
 | `POST` | `/mini-apps/:id/activate` | `activate()` — **`miniapp:publish` (Super Admin)** + `ADMIN`; unreleased `READY_TO_PUBLISH` → `LIVE` |
 | `POST` | `/mini-apps/:id/publish-revision` | `publishRevision()` — **`miniapp:publish` (Super Admin)** + `ADMIN`; revision `READY_TO_PUBLISH` + scan `PASSED`; suspended app stays `SUSPENDED` |
 | `POST` | `/mini-apps/:id/revision/delete` | `deleteRevision()` — `miniapp:update` + `MAINTAIN`; app `LIVE`/`SUSPENDED`, revision row `DRAFT`, no build in flight (`DELETE_REVISION_BLOCKED_RELEASE_IN_FLIGHT`); body `{ reason? }`; audits `DELETE_REVISION` |
@@ -366,9 +366,9 @@
 | `POST` | `/mini-apps/:id/decide-rollback` | `decideRollback()` — `miniapp:rollback` + `ADMIN`; body `{ decision: 'approve' | 'decline', note? }` |
 | `POST` | `/mini-apps/:id/suspend` | `suspend()` — `miniapp:suspend` + `ADMIN`; `appStatus = LIVE` only |
 | `POST` | `/mini-apps/:id/resume` | `resume()` — `miniapp:suspend` + `ADMIN`; serving scan `passedAt > suspendedAt`; compiled also `shippedReleaseVersion` |
-| `POST` | `/mini-apps/:id/request-archive` | `requestArchive()` |
-| `POST` | `/mini-apps/:id/archive` | `archive()` — Super Admin only |
-| `POST` | `/mini-apps/:id/decline-archive` | `declineArchive()` — Super Admin only |
+| `POST` | `/mini-apps/:id/request-archive` | `requestArchive()` - legacy; the UI uses `archive` for Platform Admin / Super Admin |
+| `POST` | `/mini-apps/:id/archive` | `archive()` — Platform Admin or Super Admin; LIVE or SUSPENDED |
+| `POST` | `/mini-apps/:id/decline-archive` | `declineArchive()` — Super Admin only (legacy open request) |
 | `POST` | `/mini-apps/:id/restore` | `restore()` — Super Admin only |
 | `GET` | `/mini-apps/:id/activities` | `getActivities()` |
 | `GET` | `/mini-apps/:id/collaborators` | `getCollaborators()` |

@@ -6,6 +6,7 @@ import { MiniApp } from '@/api/miniapps.api';
 import { AppLogoAvatar } from '@/components/ui/AppLogoAvatar';
 import { ArrowRightIcon } from '@/components/ui/Icons';
 import { Pagination } from '@/components/ui/Pagination';
+import { miniAppPath } from '@/lib/miniapp-routes';
 
 export interface UserMiniAppsTabProps {
   miniApps: MiniApp[];
@@ -242,7 +243,7 @@ export function UserMiniAppsTab({
                       : 'Draft'}
                   </span>
                   <Link
-                    href={`/miniapps/${app.id}`}
+                    href={miniAppPath(app)}
                     className="text-xs font-semibold text-brand-600 dark:text-brand-400 hover:text-brand-700 dark:hover:text-brand-300 inline-flex items-center gap-1 group-hover:translate-x-0.5 transition-transform"
                   >
                     <span>View App</span>

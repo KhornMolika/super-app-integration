@@ -8,7 +8,6 @@ import { toast } from '@/components/ui/Toast';
 import { BuildProgressModalState } from '@/components/ui/BuildProgressModal';
 import { ARCHIVE_QUICK_REASONS } from '@/components/ui/ReasonPromptModal';
 import { LifecycleActionType, LifecycleReasonModalState, MiniAppDetailFormData } from '../types';
-import type { MiniAppTabType } from '../MiniAppDetailTabs';
 
 interface UseMiniAppLifecycleProps {
   id: string;
@@ -17,8 +16,9 @@ interface UseMiniAppLifecycleProps {
   fetchApp: (isRetry?: boolean, isSilent?: boolean) => Promise<void>;
   setIsSubmitting: React.Dispatch<React.SetStateAction<boolean>>;
   setBuildModalState: React.Dispatch<React.SetStateAction<BuildProgressModalState>>;
-  setActiveTab?: (tab: MiniAppTabType) => void;
   role?: string;
+  /** Opens the scan-progress modal after Submit for review starts the scan. */
+  onSubmitStarted?: () => void;
 }
 
 export function useMiniAppLifecycle({
@@ -28,8 +28,8 @@ export function useMiniAppLifecycle({
   fetchApp,
   setIsSubmitting,
   setBuildModalState,
-  setActiveTab,
   role,
+  onSubmitStarted,
 }: UseMiniAppLifecycleProps) {
   const router = useRouter();
   const confirm = useConfirm();
@@ -48,7 +48,7 @@ export function useMiniAppLifecycle({
     const appLabel = formData.name || formData.appId || 'this mini app';
 
     if (action === 'suspend' && explicitReason === undefined) {
-      const isSuperAdmin = role === 'SUPER_ADMIN';
+      const isPlatformAdmin = role === 'SUPER_ADMIN' || role === 'PLATFORM_ADMIN';
       setLifecycleReasonModal({
         isOpen: true,
         action: 'suspend',
@@ -63,7 +63,7 @@ export function useMiniAppLifecycle({
           'Mini app is broken for users',
           'Requested by the partner',
         ],
-        checkboxLabel: isSuperAdmin ? undefined : 'Also ask a Super Admin to archive it',
+        checkboxLabel: isPlatformAdmin ? undefined : 'Also ask a Super Admin to archive it',
         checkboxHint: 'A Super Admin decides. Archived mini apps stop for good but stay on record.',
         audienceNote: 'The reason is shown to the developer and in the activity log',
       });
@@ -301,11 +301,12 @@ export function useMiniAppLifecycle({
           : action === 'restore'
           ? 'MiniApp restored as a draft.'
           : res?.message || 'MiniApp status successfully updated!';
-      toast.success(msg, 'Lifecycle Updated');
-      await fetchApp();
-      if ((action === 'approve' || action === 'submit') && setActiveTab) {
-        setActiveTab('versions');
+      if (action === 'submit') {
+        onSubmitStarted?.();
+      } else {
+        toast.success(msg, 'Lifecycle Updated');
       }
+      await fetchApp();
     } catch (err: any) {
       const unsupported = Array.isArray(err?.unsupportedCapabilities) && err.unsupportedCapabilities.length > 0
         ? ` (${err.unsupportedCapabilities.join(', ')})`

@@ -48,6 +48,188 @@ import { STEP_SECTIONS, STEP_TITLES, TOTAL_STEPS } from '../constants';
 
 export const DRAFT_STORAGE_KEY = 'fsa_register_miniapp_draft';
 
+function inferNativeTargetPlatform(config: Record<string, any>): 'both' | 'ios' | 'android' | undefined {
+  const hasIos = Boolean(
+    config.iosArtifactFilename ||
+      config.iosModuleName ||
+      config.iosTypeName ||
+      config.iosMinioKey ||
+      config.iosStoragePath ||
+      config.iosNexusZipUrl,
+  );
+  const hasAndroid = Boolean(
+    config.androidPackageName ||
+      config.androidObjectName ||
+      config.androidArtifactFilename ||
+      config.androidMavenArtifactId ||
+      config.androidMavenGroupId ||
+      config.androidMinioKey ||
+      config.androidStoragePath ||
+      config.androidNexusMavenUrl,
+  );
+  if (hasIos && hasAndroid) return 'both';
+  if (hasIos) return 'ios';
+  if (hasAndroid) return 'android';
+  return undefined;
+}
+
+/**
+ * Turns GET /mini-apps/:id (draft app, or live app with a staged revision)
+ * into the wizard form shape. The API stores one flat `integrationConfig`
+ * per app/version; the wizard keeps one config object per method and its
+ * WebView allowedDomains field as a comma-separated text value.
+ */
+function hydrateRegisterFormData(app: any): Partial<CreateMiniAppDto> {
+  const base = getInitialRegisterFormData();
+  const revision =
+    app?.pendingRevision && typeof app.pendingRevision === 'object'
+      ? app.pendingRevision
+      : null;
+  const src: any = revision ? { ...app, ...revision } : app || {};
+  const rawConfig: Record<string, any> =
+    src.integrationConfig && typeof src.integrationConfig === 'object'
+      ? src.integrationConfig
+      : app?.integrationConfig && typeof app.integrationConfig === 'object'
+        ? app.integrationConfig
+        : {};
+  const method = String(
+    src.integrationMethod || app?.integrationMethod || IntegrationMethod.WEBVIEW,
+  ).toUpperCase() as IntegrationMethod;
+  const legal = src.legal || app?.legal || {};
+  const permissionSource =
+    src.permissions ?? src.capabilities ?? app?.permissions ?? app?.capabilities;
+  const permissions = Array.isArray(permissionSource)
+    ? permissionSource
+        .map((p: any) =>
+          typeof p === 'string'
+            ? { type: p, purpose: '' }
+            : {
+                ...p,
+                type: p?.type || p?.key || p?.name || '',
+                purpose: p?.purpose || '',
+              },
+        )
+        .filter((p: any) => Boolean(p.type))
+    : [];
+
+  const verificationToken =
+    rawConfig.verificationToken || src.verificationToken || base.verificationToken;
+
+  const webViewConfig =
+    method === IntegrationMethod.WEBVIEW
+      ? {
+          ...(base.integrationConfigWebView || {}),
+          ...rawConfig,
+          productionUrl: rawConfig.productionUrl || '',
+          stagingUrl: rawConfig.stagingUrl || '',
+          allowedDomains: Array.isArray(rawConfig.allowedDomains)
+            ? rawConfig.allowedDomains.join(', ')
+            : rawConfig.allowedDomains || '',
+          verificationToken,
+        }
+      : base.integrationConfigWebView;
+
+  const flutterConfig =
+    method === IntegrationMethod.FLUTTER_PACKAGE
+      ? {
+          ...(base.integrationConfigFlutter || {}),
+          ...rawConfig,
+          sourceType: rawConfig.sourceType || SourceType.ARTIFACT,
+        }
+      : base.integrationConfigFlutter;
+
+  const nativeSdkConfig =
+    method === IntegrationMethod.NATIVE_SDK
+      ? {
+          ...(base.integrationConfigNativeSdk || {}),
+          ...rawConfig,
+          targetPlatform:
+            rawConfig.targetPlatform || inferNativeTargetPlatform(rawConfig),
+        }
+      : base.integrationConfigNativeSdk;
+
+  const deepLinkConfig =
+    method === IntegrationMethod.DEEP_LINK
+      ? {
+          ...(base.integrationConfigDeepLink || {}),
+          ...rawConfig,
+        }
+      : base.integrationConfigDeepLink;
+
+  return {
+    ...base,
+    ...(app?.id ? { id: app.id } : {}),
+    name: src.name ?? app?.name ?? '',
+    slug: src.slug ?? app?.slug ?? src.appId ?? app?.appId ?? '',
+    appId: src.appId ?? app?.appId ?? '',
+    tagline: src.tagline ?? src.shortDescription ?? app?.tagline ?? app?.shortDescription ?? '',
+    description: src.description ?? src.fullDescription ?? app?.description ?? app?.fullDescription ?? '',
+    shortDescription:
+      src.shortDescription ?? src.tagline ?? app?.shortDescription ?? app?.tagline ?? '',
+    fullDescription:
+      src.fullDescription ?? src.description ?? app?.fullDescription ?? app?.description ?? '',
+    logo: src.logo ?? src.iconUrl ?? app?.logo ?? app?.iconUrl ?? '',
+    organization:
+      typeof src.organization === 'string'
+        ? src.organization
+        : src.organization?.name || app?.organization?.name || app?.organization || '',
+    organizationCode:
+      src.organizationCode ||
+      app?.organizationCode ||
+      src.organization?.code ||
+      app?.organization?.code ||
+      '',
+    organizationId:
+      src.organizationId ||
+      app?.organizationId ||
+      src.organization?.id ||
+      app?.organization?.id ||
+      '',
+    targetAudience: src.targetAudience || app?.targetAudience || 'PUBLIC',
+    integrationMethod: method,
+    integrationConfigWebView: webViewConfig as any,
+    integrationConfigFlutter: flutterConfig as any,
+    integrationConfigNativeSdk: nativeSdkConfig as any,
+    integrationConfigDeepLink: deepLinkConfig as any,
+    verificationToken,
+    isDomainVerified: Boolean(
+      src.isDomainVerified ??
+        rawConfig.isDomainVerified ??
+        app?.isDomainVerified ??
+        rawConfig.domainVerified ??
+        app?.domainVerifiedAt,
+    ),
+    domainVerifiedAt: src.domainVerifiedAt ?? app?.domainVerifiedAt ?? undefined,
+    permissions,
+    capabilities: permissions as any,
+    securityChecks: Array.isArray(src.securityChecks)
+      ? src.securityChecks
+      : Array.isArray(app?.securityChecks)
+        ? app.securityChecks
+        : [],
+    homeWidget: src.homeWidget ?? app?.homeWidget ?? null,
+    termsUrl: src.termsUrl ?? legal.termsUrl ?? app?.termsUrl ?? '',
+    termsDescription:
+      src.termsDescription ?? legal.termsDescription ?? app?.termsDescription ?? '',
+    privacyPolicyUrl:
+      src.privacyPolicyUrl ?? legal.privacyPolicyUrl ?? app?.privacyPolicyUrl ?? '',
+    privacyPolicyDescription:
+      src.privacyPolicyDescription ??
+      legal.privacyPolicyDescription ??
+      app?.privacyPolicyDescription ??
+      '',
+    ownerName: src.ownerName ?? app?.ownerName ?? app?.owner?.name ?? '',
+    ownerEmail: src.ownerEmail ?? app?.ownerEmail ?? app?.owner?.email ?? '',
+    supportEmail: src.supportEmail ?? app?.supportEmail ?? '',
+    supportUrl: src.supportUrl ?? app?.supportUrl ?? '',
+    teamName: src.teamName ?? app?.teamName ?? '',
+    teamTelegramChatId:
+      src.teamTelegramChatId ?? app?.teamTelegramChatId ?? '',
+    alertTelegramChatId:
+      src.alertTelegramChatId ?? app?.alertTelegramChatId ?? '',
+  } as Partial<CreateMiniAppDto>;
+}
+
 export function useMiniAppRegister() {
   const router = useRouter();
   const { can, user } = useAuth();
@@ -143,36 +325,7 @@ export function useMiniAppRegister() {
       .getById(draftId)
       .then((app: any) => {
         if (cancelled || !app) return;
-        const hydrated: Partial<CreateMiniAppDto> = {
-          ...getInitialRegisterFormData(),
-          name: app.name || '',
-          slug: app.slug || app.appId || '',
-          appId: app.appId || app.slug || '',
-          tagline: app.tagline || '',
-          description: app.description || '',
-          logo: app.logo || '',
-          organization: app.organization?.name || app.organization || '',
-          organizationId: app.organizationId || app.organization?.id || '',
-          organizationCode: app.organizationCode || app.organization?.code || '',
-          targetAudience: app.targetAudience || 'PUBLIC',
-          integrationMethod: app.integrationMethod || IntegrationMethod.WEBVIEW,
-          integrationConfigWebView: app.integrationConfigWebView || app.integrationConfig?.webView,
-          integrationConfigFlutter: app.integrationConfigFlutter || app.integrationConfig?.flutter,
-          integrationConfigNativeSdk: app.integrationConfigNativeSdk || app.integrationConfig?.nativeSdk,
-          integrationConfigDeepLink: app.integrationConfigDeepLink || app.integrationConfig?.deepLink,
-          permissions: Array.isArray(app.permissions) ? app.permissions : [],
-          termsUrl: app.termsUrl || '',
-          termsDescription: app.termsDescription || '',
-          privacyPolicyUrl: app.privacyPolicyUrl || '',
-          privacyPolicyDescription: app.privacyPolicyDescription || '',
-          ownerName: app.ownerName || app.owner?.name || '',
-          ownerEmail: app.ownerEmail || app.owner?.email || '',
-          supportEmail: app.supportEmail || '',
-          supportUrl: app.supportUrl || '',
-          teamName: app.teamName || '',
-          teamTelegramChatId: app.teamTelegramChatId || '',
-          alertTelegramChatId: app.alertTelegramChatId || '',
-        };
+        const hydrated = hydrateRegisterFormData(app);
         setFormData(hydrated);
         setModalState((prev) => ({ ...prev, createdId: app.id || draftId }));
 
@@ -1220,7 +1373,10 @@ export function useMiniAppRegister() {
         const statusUpper = (appData.status || '').toUpperCase();
         const valStatusUpper = (appData.validationStatus || '').toUpperCase();
 
-        if (statusUpper === 'PROCESSING' || valStatusUpper === 'RUNNING') {
+        if (
+          statusUpper === 'PROCESSING' ||
+          ['RUNNING', 'QUEUED', 'PENDING'].includes(valStatusUpper)
+        ) {
           return;
         }
 
@@ -1240,6 +1396,8 @@ export function useMiniAppRegister() {
               'Security audit identified blocking issues. Please review and resolve the flagged violations.',
             errors: displayErrors,
             createdId: appId,
+            integrationMethod: appData.integrationMethod || formData.integrationMethod,
+            securityChecks: appData.securityChecks || formData.securityChecks,
           });
           setIsSubmitting(false);
         } else {
@@ -1251,12 +1409,12 @@ export function useMiniAppRegister() {
           } catch (_) {}
           setHasRestoredDraft(false);
           setDraftSavedAt(null);
-          setModalState({ isOpen: true, status: 'success' });
+          setModalState((prev) => ({ ...prev, isOpen: true, status: 'success' }));
           setTimeout(() => router.push(`/miniapps/${appId}`), 1200);
         }
       }
     } catch (_) {}
-  }, [watchingId, router]);
+  }, [watchingId, router, formData.integrationMethod, formData.securityChecks]);
   useLiveRefresh(forMiniApp([watchingId], ['miniapp', 'scan', 'issue']), checkRegistration, {
     enabled: Boolean(watchingId),
     debounceMs: 250,
@@ -1342,12 +1500,29 @@ export function useMiniAppRegister() {
     }
 
     try {
-      const resData = modalState.createdId
-        ? await miniappsApi.update(modalState.createdId, payload)
-        : await miniappsApi.create(payload);
+      let appId: string | undefined;
+      let resData: any;
+      if (modalState.createdId) {
+        // Existing draft (or live app requesting a new version): save the
+        // latest form data first, then explicitly submit it for review so the
+        // scan and its progress modal start.
+        resData = await miniappsApi.update(modalState.createdId, payload);
+        appId = resData?.id || modalState.createdId;
+        await miniappsApi.triggerAction(appId as string, 'submit');
+      } else {
+        resData = await miniappsApi.create(payload);
+        appId = resData?.id;
+      }
 
-      if (resData) {
-        const appId = modalState.createdId || resData.id;
+      if (appId) {
+        setModalState((prev) => ({
+          ...prev,
+          isOpen: true,
+          status: 'loading',
+          createdId: appId,
+          integrationMethod: formData.integrationMethod,
+          securityChecks: formData.securityChecks,
+        }));
         await sendSdkFiles(appId, payload);
         // Followed live until the scan settles (see checkRegistration)
         setWatchingId(appId);

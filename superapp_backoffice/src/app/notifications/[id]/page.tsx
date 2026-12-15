@@ -14,6 +14,7 @@ import {
   formatNotificationRelativeTime,
 } from '@/lib/notification-target.helper';
 import { copyText } from '@/lib/clipboard';
+import { miniAppPath } from '@/lib/miniapp-routes';
 
 export default function NotificationDetailPage() {
   const router = useRouter();
@@ -452,7 +453,7 @@ export default function NotificationDetailPage() {
                   href={
                     notification.miniApp.id === 'superapp'
                       ? '/miniapps'
-                      : `/miniapps/${notification.miniApp.id}`
+                      : miniAppPath(notification.miniApp)
                   }
                   className="text-xs font-semibold text-brand-600 dark:text-brand-400 hover:underline inline-flex items-center gap-1 cursor-pointer"
                 >

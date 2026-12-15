@@ -41,6 +41,8 @@ export interface StatusSubject {
   buildStatus?: string;
   currentReleaseVersion?: string;
   version?: string;
+  versions?: Array<{ status?: string | null; version?: string | null; type?: string | null }>;
+  versionHistory?: Array<{ status?: string | null; version?: string | null; type?: string | null }>;
 }
 
 const up = (v: unknown) => String(v || '').toUpperCase();
@@ -53,6 +55,37 @@ export function lifecycleOf(app: StatusSubject): string {
 // ---- Status: can users get the app?
 
 export type AppStatus = 'DRAFT' | 'LIVE' | 'SUSPENDED' | 'ARCHIVED';
+
+const RELEASED_VERSION_STATUSES = new Set(['ACTIVE', 'PREVIOUS', 'DEPRECATED', 'SUPERSEDED']);
+
+/**
+ * The released version currently served, from the actual version rows. An
+ * unreleased app's `currentReleaseVersion` may point at its working row, so it
+ * is only used as a legacy fallback when no rows are present.
+ */
+export function releaseVersionOf(app: StatusSubject): string | null {
+  const rows = Array.isArray(app.versionHistory)
+    ? app.versionHistory
+    : Array.isArray(app.versions)
+      ? app.versions
+      : [];
+  const active = rows.find((row) => up(row?.status) === 'ACTIVE');
+  if (active?.version) return String(active.version);
+  const released = rows.find((row) =>
+    RELEASED_VERSION_STATUSES.has(up(row?.status)),
+  );
+  if (released?.version) return String(released.version);
+
+  const appStatus = appStatusOf(app);
+  if (
+    rows.length === 0 &&
+    (appStatus === 'LIVE' || appStatus === 'SUSPENDED') &&
+    app.currentReleaseVersion
+  ) {
+    return String(app.currentReleaseVersion);
+  }
+  return null;
+}
 
 export function appStatusOf(app: StatusSubject): AppStatus {
   const s = up(app.appStatus);

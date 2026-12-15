@@ -26,6 +26,8 @@ interface PreviewModalProps {
   apkUrl?: string;
   isFlutter?: boolean;
   integrationMethod?: string;
+  /** Server-computed allowedActions.downloadTestApk; falls back to compiled-method check. */
+  canDownloadApk?: boolean;
   packageName?: string;
   status?: string;
   buildCompletedAt?: string | Date;
@@ -48,6 +50,7 @@ export default function PreviewModal({
   apkUrl = '/api/download-apk?type=test&version=v0.0.1',
   isFlutter = false,
   integrationMethod,
+  canDownloadApk,
   packageName,
   status,
   buildCompletedAt,
@@ -70,6 +73,8 @@ export default function PreviewModal({
   const [containerSize, setContainerSize] = useState({ width: 1024, height: 768 });
 
   const methodUpper = (integrationMethod || (isFlutter ? 'FLUTTER_PACKAGE' : 'WEBVIEW')).toUpperCase();
+  const isCompiledMethod = methodUpper === 'FLUTTER_PACKAGE' || methodUpper === 'NATIVE_SDK';
+  const showDownloadApk = canDownloadApk ?? (isCompiledMethod && status === 'TESTING');
 
   // Check if this is an external direct Web URL (only for WebView method)
   const isDirectWebUrl = Boolean(
@@ -415,8 +420,8 @@ export default function PreviewModal({
             </button>
           </div>
 
-          {/* Direct APK Download Button (only available after approval and build in TESTING/ACTIVE) */}
-          {(status === 'TESTING' || status === 'ACTIVE') && (
+          {/* Test APK download exists only for compiled MiniApps (Flutter Package / Native SDK). */}
+          {showDownloadApk && (
             <button
               type="button"
               onClick={() => setShowApkModal(true)}

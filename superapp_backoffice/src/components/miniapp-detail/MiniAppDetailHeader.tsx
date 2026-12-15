@@ -1,293 +1,699 @@
 'use client';
 
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { AppStatusBadge, VersionStageBadge } from './MiniAppStatusBadges';
-import { IntegrationMethod } from '@/types/miniapp.types';
-import { BuildingIcon } from '@/components/ui/Icons';
+import {
+  Archive,
+  Building2,
+  Check,
+  CheckCircle2,
+  Code2,
+  Copy,
+  Download,
+  Edit3,
+  FileDiff,
+  Hammer,
+  Layers,
+  MessageSquare,
+  MessageSquareWarning,
+  MoreHorizontal,
+  Pause,
+  Play,
+  Plus,
+  RefreshCw,
+  Rocket,
+  RotateCcw,
+  Send,
+  Smartphone,
+  Trash2,
+  Wrench,
+  X,
+} from 'lucide-react';
+import { Button } from '@/components/ui/inputs';
 import { AppLogoAvatar } from '@/components/ui/AppLogoAvatar';
-import { getOrganizationCode, getOrganizationFullName } from '@/api';
+import { getOrganizationCode } from '@/api';
+import { copyText } from '@/lib/clipboard';
 import type { MiniAppAllowedActions } from './miniappActions';
 import type { LifecycleActionType } from './types';
-import { copyText } from '@/lib/clipboard';
+import {
+  AppStatusBadge,
+  VersionStageBadge,
+  appStatusOf,
+  releaseVersionOf,
+  versionStageOf,
+} from './MiniAppStatusBadges';
 
 export interface MiniAppDetailHeaderProps {
   formData: any;
-  role?: string;
-  can: (action: string) => boolean;
-  latestTestVersion?: string;
-  onOpenSandbox?: () => void;
   /** What this user can do now (see getAllowedActions). */
   actions: MiniAppAllowedActions;
   onLifecycleAction: (action: LifecycleActionType) => void;
   onDelete: () => void;
   onDeletePermanently?: () => void;
+  onOpenSandbox?: () => void;
+  onOpenReviewDiff?: () => void;
+  onOpenBuildModal?: () => void;
   isSubmitting: boolean;
+}
+
+interface HeaderAction {
+  key: string;
+  label: string;
+  icon: React.ReactNode;
+  onClick?: () => void;
+  href?: string;
+  tone?: 'default' | 'info' | 'warning' | 'danger';
+  disabled?: boolean;
+  title?: string;
+}
+
+const METHOD_LABELS: Record<string, string> = {
+  WEBVIEW: 'WebView',
+  FLUTTER_PACKAGE: 'Flutter package',
+  NATIVE_SDK: 'Native SDK',
+  DEEP_LINK: 'Deep link',
+};
+
+function pick(...values: unknown[]): string {
+  for (const value of values) {
+    if (value !== undefined && value !== null && String(value).trim() !== '') {
+      return String(value).trim();
+    }
+  }
+  return '';
+}
+
+function versionText(value?: string | null): string {
+  const text = pick(value);
+  if (!text) return '';
+  return /^v/i.test(text) ? text : `v${text}`;
 }
 
 export default function MiniAppDetailHeader({
   formData,
-  role,
-  can,
-  latestTestVersion,
-  onOpenSandbox,
   actions,
   onLifecycleAction,
   onDelete,
   onDeletePermanently,
+  onOpenSandbox,
+  onOpenReviewDiff,
+  onOpenBuildModal,
   isSubmitting,
 }: MiniAppDetailHeaderProps) {
-  const [showActionsMenu, setShowActionsMenu] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [copiedAppId, setCopiedAppId] = useState(false);
-  const actionsMenuRef = useRef<HTMLDivElement>(null);
-
-  const copyAppId = () => {
-    if (formData.appId) {
-      copyText(formData.appId);
-      setCopiedAppId(true);
-      setTimeout(() => setCopiedAppId(false), 2000);
-    }
-  };
+  const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (actionsMenuRef.current && !actionsMenuRef.current.contains(event.target as Node)) {
-        setShowActionsMenu(false);
+    if (!menuOpen) return;
+    const handleClickOutside = (event: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
+        setMenuOpen(false);
       }
-    }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMenuOpen(false);
+    };
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [menuOpen]);
 
-  const testVersion =
-    formData.activeTestVersion ||
-    formData.integrationConfig?.superAppTestVersion ||
-    latestTestVersion ||
-    'v0.2.0';
+  const id = pick(formData.slug, formData.id);
+  const stage = pick(formData.versionStage, formData.status).toUpperCase();
+  const pendingRevision = formData.pendingRevision;
+  const served = actions.isLive || actions.phase === 'suspended';
+  const isPendingUpdate = served;
+  const isChangesRequested = actions.phase === 'changes-requested';
+
+  const isBuilding =
+    formData.status === 'BUILDING' ||
+    formData.buildStatus === 'BUILDING' ||
+    formData.buildStatus === 'QUEUED' ||
+    formData.buildStatus === 'RUNNING' ||
+    Boolean(
+      formData.buildStages &&
+        Object.values(formData.buildStages).some((item: any) => item?.status === 'RUNNING'),
+    );
+  const buildFailed =
+    formData.status === 'BUILD_FAILED' ||
+    formData.buildStatus === 'FAILED' ||
+    Boolean(formData.buildError && stage !== 'TESTING');
+
+  const lifecycle = (action: LifecycleActionType) => () => onLifecycleAction(action);
+
+  // Editing happens on the draft version only. A live/suspended app with no
+  // draft revision offers "Request new version" (which stages a DRAFT revision),
+  // never a second pair of Edit info / Edit configuration buttons.
+  const requestNewVersion = actions.editScopes?.config === 'new-version';
+  const registerDraftId = pick(formData.id, formData.slug, formData.appId, id);
+  const editAction: HeaderAction | null =
+    actions.edit && registerDraftId
+      ? {
+          key: requestNewVersion ? 'request-new-version' : 'edit',
+          label: requestNewVersion ? 'Request new version' : 'Edit',
+          icon: requestNewVersion ? (
+            <Plus className="h-4 w-4" />
+          ) : (
+            <Edit3 className="h-4 w-4" />
+          ),
+          href: `/miniapps/register?draftId=${encodeURIComponent(registerDraftId)}`,
+          title: requestNewVersion
+            ? 'Open the registration form with the current settings to stage a new draft version.'
+            : 'Continue editing this draft in the registration form.',
+        }
+      : null;
+
+  const submitAction: HeaderAction | null = actions.submit
+    ? {
+        key: 'submit',
+        label: 'Submit for review',
+        icon: <Send className="h-4 w-4" />,
+        onClick: lifecycle('submit'),
+      }
+    : null;
+
+  const approveAction: HeaderAction | null = actions.approve
+    ? {
+        key: 'approve',
+        label: isPendingUpdate ? 'Approve revision' : 'Approve',
+        icon: <CheckCircle2 className="h-4 w-4" />,
+        onClick: lifecycle('approve'),
+      }
+    : null;
+
+  const requestChangesAction: HeaderAction | null = actions.requestChanges
+    ? {
+        key: 'request-changes',
+        label: 'Request changes',
+        icon: <MessageSquareWarning className="h-4 w-4" />,
+        onClick: lifecycle('request-changes'),
+      }
+    : null;
+
+  const viewFeedbackAction: HeaderAction | null =
+    isChangesRequested && id
+      ? {
+          key: 'view-feedback',
+          label: 'View feedback',
+          icon: <MessageSquare className="h-4 w-4" />,
+          href: `/miniapps/${id}/remediation`,
+          title: 'Open the reviewer feedback and checklist.',
+          tone: 'warning',
+        }
+      : null;
+
+  const publishAction: HeaderAction | null = actions.publishRevision
+    ? {
+        key: 'publish',
+        label: 'Publish revision',
+        icon: <Rocket className="h-4 w-4" />,
+        onClick: lifecycle('publish-revision'),
+      }
+    : null;
+
+  const activateAction: HeaderAction | null = actions.activate
+    ? {
+        key: 'activate',
+        label: 'Activate',
+        icon: <Rocket className="h-4 w-4" />,
+        onClick: lifecycle('activate'),
+      }
+    : null;
+
+  const passTestingAction: HeaderAction | null = actions.passTesting
+    ? {
+        key: 'pass-testing',
+        label: 'Pass testing',
+        icon: <CheckCircle2 className="h-4 w-4" />,
+        onClick: lifecycle('pass-testing'),
+      }
+    : null;
+
+  const resumeAction: HeaderAction | null = actions.resume
+    ? {
+        key: 'resume',
+        label: 'Resume',
+        icon: <Play className="h-4 w-4" />,
+        onClick: lifecycle('resume'),
+      }
+    : null;
+
+  const restoreAction: HeaderAction | null = actions.restore
+    ? {
+        key: 'restore',
+        label: 'Restore',
+        icon: <RotateCcw className="h-4 w-4" />,
+        onClick: lifecycle('restore'),
+        title: 'Restore the app as a draft.',
+      }
+    : null;
+
+  const revertAction: HeaderAction | null = actions.revertToDraft
+    ? {
+        key: 'revert',
+        label: 'Revert to draft',
+        icon: <RotateCcw className="h-4 w-4" />,
+        onClick: lifecycle('revert-to-draft'),
+      }
+    : null;
+
+  const rebuildAction: HeaderAction | null = actions.rebuildTestBuild
+    ? {
+        key: 'rebuild',
+        label: 'Rebuild test build',
+        icon: <Hammer className="h-4 w-4" />,
+        onClick: lifecycle('start-testing'),
+      }
+    : null;
+
+  const sandboxAction: HeaderAction | null =
+    actions.sandbox && onOpenSandbox
+      ? {
+          key: 'sandbox',
+          label: 'Sandbox preview',
+          icon: <Smartphone className="h-4 w-4" />,
+          onClick: onOpenSandbox,
+          tone: 'info',
+        }
+      : null;
+
+  const downloadTestApkAction: HeaderAction | null =
+    actions.downloadTestApk && onOpenSandbox
+      ? {
+          key: 'download-test-apk',
+          label: 'Download test APK',
+          icon: <Download className="h-4 w-4" />,
+          onClick: onOpenSandbox,
+        }
+      : null;
+
+  const revisionStage = pick(pendingRevision?.revisionStatus, stage).toUpperCase();
+  const reviewAction: HeaderAction | null =
+    onOpenReviewDiff &&
+    Boolean(pendingRevision) &&
+    ['PENDING_REVIEW', 'TESTING', 'READY_TO_PUBLISH'].includes(revisionStage)
+      ? {
+          key: 'review',
+          label: 'Review diff',
+          icon: <FileDiff className="h-4 w-4" />,
+          onClick: onOpenReviewDiff,
+        }
+      : null;
+
+  const buildStatusAction: HeaderAction | null =
+    onOpenBuildModal && (isBuilding || buildFailed || actions.rebuildTestBuild)
+      ? {
+          key: 'build-status',
+          label: buildFailed
+            ? 'View build error'
+            : isBuilding
+              ? 'View build progress'
+              : 'View build status',
+          icon: <Wrench className="h-4 w-4" />,
+          onClick: onOpenBuildModal,
+        }
+      : null;
+
+  const deleteRevisionAction: HeaderAction | null = actions.discardRevision
+    ? {
+        key: 'delete-revision',
+        label: 'Delete revision',
+        icon: <Trash2 className="h-4 w-4" />,
+        tone: 'danger',
+        onClick: lifecycle('delete-revision'),
+      }
+    : null;
+
+  const suspendAction: HeaderAction | null = actions.suspend
+    ? {
+        key: 'suspend',
+        label: 'Suspend',
+        icon: <Pause className="h-4 w-4" />,
+        tone: 'warning',
+        onClick: lifecycle('suspend'),
+      }
+    : null;
+
+  const requestArchiveAction: HeaderAction | null = actions.requestArchive
+    ? {
+        key: 'request-archive',
+        label: 'Request archive',
+        icon: <Archive className="h-4 w-4" />,
+        tone: 'warning',
+        onClick: lifecycle('request-archive'),
+      }
+    : null;
+
+  const archiveAction: HeaderAction | null = actions.archive
+    ? {
+        key: 'archive',
+        label: 'Archive',
+        icon: <Archive className="h-4 w-4" />,
+        tone: 'danger',
+        onClick: lifecycle('archive'),
+      }
+    : null;
+
+  const declineArchiveAction: HeaderAction | null = actions.decideArchive
+    ? {
+        key: 'decline-archive',
+        label: 'Decline archive request',
+        icon: <X className="h-4 w-4" />,
+        onClick: lifecycle('decline-archive'),
+      }
+    : null;
+
+  const deleteAppAction: HeaderAction | null = actions.delete
+    ? {
+        key: 'delete-app',
+        label: 'Delete app',
+        icon: <Trash2 className="h-4 w-4" />,
+        tone: 'danger',
+        onClick: onDelete,
+      }
+    : null;
+
+  const deletePermanentlyAction: HeaderAction | null =
+    actions.deletePermanently && onDeletePermanently
+      ? {
+          key: 'delete-permanently',
+          label: 'Delete permanently',
+          icon: <Trash2 className="h-4 w-4" />,
+          tone: 'danger',
+          onClick: onDeletePermanently,
+        }
+      : null;
+
+  const primary: HeaderAction | null =
+    publishAction ||
+    activateAction ||
+    passTestingAction ||
+    approveAction ||
+    submitAction ||
+    resumeAction ||
+    restoreAction ||
+    requestChangesAction ||
+    editAction ||
+    revertAction ||
+    viewFeedbackAction;
+
+  const secondaryCandidates: Array<HeaderAction | null> = [
+    requestChangesAction && primary?.key !== requestChangesAction.key ? requestChangesAction : null,
+    viewFeedbackAction && primary?.key !== viewFeedbackAction.key ? viewFeedbackAction : null,
+    editAction && primary?.key !== editAction.key ? editAction : null,
+    revertAction && primary?.key !== revertAction.key ? revertAction : null,
+    rebuildAction,
+    sandboxAction,
+    downloadTestApkAction,
+  ];
+  const secondary = secondaryCandidates
+    .filter((action): action is HeaderAction => Boolean(action))
+    .slice(0, 2);
+
+  // Delete is the one destructive action owners/org admins need immediately
+  // for a DRAFT app or a DRAFT revision, so keep it visible instead of hidden
+  // inside the overflow menu.
+  const dangerAction = deleteRevisionAction || deleteAppAction;
+
+  const shownKeys = new Set<string>(
+    [primary?.key, ...secondary.map((action) => action.key), dangerAction?.key].filter(
+      Boolean,
+    ) as string[],
+  );
+
+  const overflowCandidates: Array<HeaderAction | null> = [
+    reviewAction,
+    buildStatusAction,
+    viewFeedbackAction,
+    editAction,
+    sandboxAction,
+    downloadTestApkAction,
+    rebuildAction,
+    revertAction,
+    requestChangesAction,
+    submitAction,
+    approveAction,
+    passTestingAction,
+    publishAction,
+    activateAction,
+    resumeAction,
+    restoreAction,
+    deleteRevisionAction,
+    suspendAction,
+    requestArchiveAction,
+    archiveAction,
+    declineArchiveAction,
+    deleteAppAction,
+    deletePermanentlyAction,
+  ];
+  const overflow = overflowCandidates.filter(
+    (action): action is HeaderAction => Boolean(action) && !shownKeys.has(action!.key),
+  );
+
+  const copyAppId = () => {
+    if (!formData.appId) return;
+    copyText(String(formData.appId));
+    setCopiedAppId(true);
+    window.setTimeout(() => setCopiedAppId(false), 1600);
+  };
+
+  const appStatus = appStatusOf(formData);
+  const workingStage = versionStageOf(formData);
+  const showStageChip = Boolean(
+    workingStage &&
+      workingStage !== appStatus &&
+      !(appStatus === 'DRAFT' && workingStage === 'DRAFT'),
+  );
+
+  const releaseLabel = versionText(releaseVersionOf(formData) || undefined);
+
+  const organizationLabel = useMemo(() => {
+    const raw = formData.organization;
+    const name = typeof raw === 'string' ? raw.trim() : pick(raw?.name);
+    const code =
+      typeof raw === 'object' && raw?.code
+        ? String(raw.code)
+        : name
+          ? getOrganizationCode(name)
+          : pick(formData.organizationCode);
+    if (name && code && code !== name) return `${code} · ${name}`;
+    return name || code;
+  }, [formData.organization, formData.organizationCode]);
+
+  const methodLabel =
+    METHOD_LABELS[pick(formData.integrationMethod, 'WEBVIEW').toUpperCase()] || 'WebView';
+
+  const renderActionButton = (action: HeaderAction, isPrimary: boolean) => {
+    const variant = isPrimary ? 'primary' : 'outline';
+    const toneClass = isPrimary
+      ? ''
+      : action.tone === 'info'
+        ? '!text-sky-700 dark:!text-sky-300 !border-sky-200 dark:!border-sky-800 hover:!bg-sky-50 dark:hover:!bg-sky-950/40'
+        : action.tone === 'warning'
+          ? '!text-amber-700 dark:!text-amber-300 !border-amber-200 dark:!border-amber-800 hover:!bg-amber-50 dark:hover:!bg-amber-950/40'
+          : action.tone === 'danger'
+            ? '!text-rose-700 dark:!text-rose-300 !border-rose-200 dark:!border-rose-800 hover:!bg-rose-50 dark:hover:!bg-rose-950/40'
+            : '';
+    const disabled = isSubmitting || Boolean(action.disabled);
+    const icon =
+      isPrimary && isSubmitting && !action.href ? (
+        <RefreshCw className="h-4 w-4 animate-spin" aria-hidden="true" />
+      ) : (
+        action.icon
+      );
+    const content = (
+      <>
+        <span aria-hidden="true" className="inline-flex shrink-0">
+          {icon}
+        </span>
+        <span>{action.label}</span>
+      </>
+    );
+
+    if (action.href) {
+      return (
+        <Button
+          key={action.key}
+          as={Link}
+          href={action.href}
+          variant={variant}
+          size="sm"
+          title={action.title}
+          className={`gap-1.5 whitespace-nowrap ${toneClass}`}
+        >
+          {content}
+        </Button>
+      );
+    }
+
+    return (
+      <Button
+        key={action.key}
+        type="button"
+        variant={variant}
+        size="sm"
+        onClick={action.onClick}
+        disabled={disabled}
+        title={action.title}
+        className={`gap-1.5 whitespace-nowrap ${toneClass}`}
+      >
+        {content}
+      </Button>
+    );
+  };
+
+  const menuItemClass = (tone: HeaderAction['tone']) => {
+    const shared =
+      'flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50';
+    if (tone === 'danger') {
+      return `${shared} text-rose-700 hover:bg-rose-50 dark:text-rose-300 dark:hover:bg-rose-950/40`;
+    }
+    if (tone === 'info') {
+      return `${shared} text-sky-700 hover:bg-sky-50 dark:text-sky-300 dark:hover:bg-sky-950/40`;
+    }
+    if (tone === 'warning') {
+      return `${shared} text-amber-700 hover:bg-amber-50 dark:text-amber-300 dark:hover:bg-amber-950/40`;
+    }
+    return `${shared} text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800/70`;
+  };
 
   return (
-    <div className="mb-6 flex flex-col md:flex-row md:items-center md:justify-between gap-4 bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200/80 dark:border-slate-800 shadow-sm transition-all">
-      <div className="flex items-start sm:items-center gap-4 min-w-0">
-        <AppLogoAvatar logo={formData.logo} name={formData.name} size="lg" />
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-slate-100 tracking-tight break-words mr-1">
-              {formData.name || 'Manage MiniApp'}
-            </h2>
-            {/* Clear distinction between App Catalog Status and Version Lifecycle Stage */}
-            <AppStatusBadge app={formData} size="md" showPrefix={true} />
-            <VersionStageBadge app={formData} size="md" showPrefix={true} />
-          </div>
-          <div className="flex flex-wrap items-center gap-2.5 mt-2 text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-            {formData.appId && (
-              <button
-                type="button"
-                onClick={copyAppId}
-                title="Click to copy App ID"
-                className="group inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800/80 hover:bg-slate-200 dark:hover:bg-slate-700/80 text-slate-700 dark:text-slate-300 font-mono text-xs transition-colors cursor-pointer"
-              >
-                <span>{formData.appId}</span>
-                {copiedAppId ? (
-                  <svg className="w-3.5 h-3.5 text-emerald-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7" />
-                  </svg>
-                ) : (
-                  <svg className="w-3.5 h-3.5 text-slate-400 group-hover:text-slate-600 dark:group-hover:text-slate-200 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
-                  </svg>
-                )}
-                {copiedAppId && <span className="text-xs text-emerald-600 dark:text-emerald-400 font-bold">Copied!</span>}
-              </button>
-            )}
-            {formData.organization && (
-              <>
-                <span className="text-slate-300 dark:text-slate-700">•</span>
-                <span 
-                  className="inline-flex items-center gap-1.5 font-medium text-slate-600 dark:text-slate-300"
-                  title={getOrganizationFullName(formData.organization)}
-                >
-                  <BuildingIcon className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500" />
-                  <span>{getOrganizationCode(formData.organization)}</span>
-                </span>
-              </>
-            )}
-            <span className="text-slate-300 dark:text-slate-700">•</span>
-            <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-medium text-xs">
-              {formData.integrationMethod === IntegrationMethod.FLUTTER_PACKAGE || formData.integrationMethod === 'FLUTTER_PACKAGE'
-                ? 'Flutter Package'
-                : formData.integrationMethod === IntegrationMethod.NATIVE_SDK || formData.integrationMethod === 'NATIVE_SDK'
-                ? 'Native SDK'
-                : formData.integrationMethod === IntegrationMethod.DEEP_LINK || formData.integrationMethod === 'DEEP_LINK'
-                ? 'Deep Link'
-                : 'WebView'}
-            </span>
-          </div>
-        </div>
-      </div>
-      {/* Header Actions */}
-      <div className="flex flex-wrap items-center gap-2 shrink-0">
-        {actions.sandbox && onOpenSandbox && (
-          <button
-            type="button"
-            onClick={onOpenSandbox}
-            disabled={isSubmitting}
-            className="h-9 px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 transition-all shadow-2xs disabled:opacity-50"
-          >
-            <svg className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z" />
-            </svg>
-            <span>Sandbox Preview</span>
-          </button>
-        )}
-
-        {/* Two edit paths: listing info (live on save) and environment (new version) */}
-        {actions.edit && formData.id && (
-          <>
-            <Link
-              href={`/miniapps/${formData.id}/edit`}
-              className="h-9 px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 transition-all shadow-2xs"
-              title="Name, description, logo, contacts and legal links. Live on save, no review."
-            >
-              <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
-              </svg>
-              <span>Edit info</span>
-            </Link>
-            <Link
-              href={`/miniapps/${formData.id}/environment`}
-              className="h-9 px-3.5 rounded-xl bg-brand-500 hover:bg-brand-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-all shadow-xs"
-              title={
-                actions.isLive
-                  ? 'URLs, package, capabilities and audience. Starts a new version with scan and review.'
-                  : 'Integration, capabilities and audience. Saved changes go through the security scan.'
-              }
-            >
-              <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 2l9 5-9 5-9-5 9-5zM3 12l9 5 9-5M3 17l9 5 9-5" />
-              </svg>
-              <span>
-                {actions.isLive
-                  ? formData.pendingRevision
-                    ? 'Edit pending version'
-                    : 'Update environment'
-                  : 'Edit configuration'}
-              </span>
-            </Link>
-          </>
-        )}
-
-        {/* More Actions Dropdown (...) — Administration actions only */}
-        {(actions.suspend || actions.requestArchive || actions.archive || actions.delete || actions.deletePermanently) && (
-        <div className="relative" ref={actionsMenuRef}>
-          <button
-            type="button"
-            onClick={() => setShowActionsMenu(!showActionsMenu)}
-            className="w-9 h-9 rounded-xl flex items-center justify-center border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 hover:text-slate-900 dark:hover:text-white transition-all shadow-2xs focus:ring-2 focus:ring-brand-500/20"
-            aria-label="More actions"
-            title="Administration Actions"
-          >
-            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="2"
-                d="M5 12h.01M12 12h.01M19 12h.01M6 12a1 1 0 11-2 0 1 1 0 012 0zm7 0a1 1 0 11-2 0 1 1 0 012 0zm7 0a1 1 0 11-2 0 1 1 0 012 0z"
-              />
-            </svg>
-          </button>
-
-          {showActionsMenu && (
-            <div className="absolute right-0 mt-2 w-64 bg-white dark:bg-slate-900 rounded-2xl shadow-xl border border-slate-100 dark:border-slate-800 py-1.5 z-50 animate-in fade-in zoom-in-95 duration-150">
-              <div className="py-1">
-                <div className="px-3.5 py-1 text-xs font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                  Administration
-                </div>
-                {actions.suspend && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowActionsMenu(false);
-                        onLifecycleAction('suspend');
-                      }}
-                      disabled={isSubmitting}
-                      className="w-full text-left px-3.5 py-2 text-sm text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/40 flex items-center space-x-2.5 font-medium transition-colors disabled:opacity-50"
-                    >
-                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10 9v6m4-6v6m7-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-                      </svg>
-                      <span>Suspend MiniApp</span>
-                    </button>
-                  )}
-                  {actions.requestArchive && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowActionsMenu(false);
-                        onLifecycleAction('request-archive');
-                      }}
-                      disabled={isSubmitting}
-                      className="w-full text-left px-3.5 py-2 text-sm text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/40 flex items-center space-x-2.5 font-medium transition-colors disabled:opacity-50"
-                    >
-                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8m-9 4h4" />
-                      </svg>
-                      <span>Ask Super Admin to Archive</span>
-                    </button>
-                  )}
-                  {actions.archive && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowActionsMenu(false);
-                        onLifecycleAction('archive');
-                      }}
-                      disabled={isSubmitting}
-                      className="w-full text-left px-3.5 py-2 text-sm text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center space-x-2.5 font-medium transition-colors disabled:opacity-50"
-                    >
-                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8m-9 4h4" />
-                      </svg>
-                      <span>Archive MiniApp</span>
-                    </button>
-                  )}
-                  {actions.delete && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowActionsMenu(false);
-                        onDelete();
-                      }}
-                      disabled={isSubmitting}
-                      className="w-full text-left px-3.5 py-2 text-sm text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center space-x-2.5 font-medium transition-colors disabled:opacity-50"
-                    >
-                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                      </svg>
-                      <span>Delete MiniApp</span>
-                    </button>
-                  )}
-                  {actions.deletePermanently && onDeletePermanently && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowActionsMenu(false);
-                        onDeletePermanently();
-                      }}
-                      disabled={isSubmitting}
-                      className="w-full text-left px-3.5 py-2 text-sm text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center space-x-2.5 font-semibold transition-colors disabled:opacity-50"
-                    >
-                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                      </svg>
-                      <span>Delete Permanently</span>
-                    </button>
-                  )}
-                </div>
+    <header className="mb-6 rounded-2xl border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900">
+      <div className="flex flex-col gap-5 p-5 lg:flex-row lg:items-start lg:justify-between">
+        <div className="flex min-w-0 items-start gap-4">
+          <AppLogoAvatar logo={formData.logo} name={formData.name} size="xl" />
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="break-words text-xl font-semibold tracking-tight text-slate-900 dark:text-white sm:text-2xl">
+                {formData.name || 'MiniApp'}
+              </h1>
+              <AppStatusBadge app={formData} size="md" />
+              {showStageChip ? <VersionStageBadge app={formData} size="md" /> : null}
             </div>
-          )}
+
+            <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-500 dark:text-slate-400">
+              {formData.appId ? (
+                <button
+                  type="button"
+                  onClick={copyAppId}
+                  title="Copy App ID"
+                  aria-label={
+                    copiedAppId ? 'App ID copied' : `Copy App ID ${formData.appId}`
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-md py-0.5 text-slate-600 transition-colors hover:text-slate-900 focus-visible:ring-2 focus-visible:ring-brand-500/40 dark:text-slate-300 dark:hover:text-white"
+                >
+                  <span className="font-mono">{formData.appId}</span>
+                  {copiedAppId ? (
+                    <Check
+                      className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <Copy
+                      className="h-3.5 w-3.5 text-slate-400 dark:text-slate-500"
+                      aria-hidden="true"
+                    />
+                  )}
+                </button>
+              ) : null}
+              {organizationLabel ? (
+                <span className="inline-flex items-center gap-1.5">
+                  <Building2 className="h-3.5 w-3.5 text-slate-400 dark:text-slate-500" aria-hidden="true" />
+                  {organizationLabel}
+                </span>
+              ) : null}
+              <span className="inline-flex items-center gap-1.5">
+                <Code2 className="h-3.5 w-3.5 text-slate-400 dark:text-slate-500" aria-hidden="true" />
+                {methodLabel}
+              </span>
+              {releaseLabel ? (
+                <span className="inline-flex items-center gap-1.5">
+                  <Layers className="h-3.5 w-3.5 text-slate-400 dark:text-slate-500" aria-hidden="true" />
+                  <span className="font-mono">{releaseLabel}</span>
+                </span>
+              ) : null}
+            </div>
+          </div>
         </div>
+
+        <div className="flex shrink-0 flex-col items-start gap-1.5 lg:items-end">
+        {(primary || secondary.length > 0 || dangerAction || overflow.length > 0) && (
+          <div className="flex shrink-0 flex-wrap items-center gap-2 lg:justify-end">
+            {primary ? renderActionButton(primary, true) : null}
+            {secondary.map((action) => renderActionButton(action, false))}
+            {dangerAction ? renderActionButton(dangerAction, false) : null}
+
+            {overflow.length > 0 && (
+              <div className="relative" ref={menuRef}>
+                <button
+                  type="button"
+                  onClick={() => setMenuOpen((open) => !open)}
+                  aria-label="More actions"
+                  aria-haspopup="menu"
+                  aria-expanded={menuOpen}
+                  title="More actions"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-300 bg-transparent text-slate-600 transition-colors hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-brand-500/40 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-800"
+                >
+                  <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+                </button>
+
+                {menuOpen && (
+                  <div
+                    role="menu"
+                    className="absolute right-0 z-50 mt-2 w-64 overflow-hidden rounded-xl border border-slate-200 bg-white py-1.5 shadow-xl dark:border-slate-700 dark:bg-slate-900"
+                  >
+                    {overflow.map((action) =>
+                      action.href ? (
+                        <Link
+                          key={action.key}
+                          href={action.href}
+                          role="menuitem"
+                          onClick={() => setMenuOpen(false)}
+                          title={action.title}
+                          className={menuItemClass(action.tone)}
+                        >
+                          <span aria-hidden="true" className="inline-flex shrink-0">
+                            {action.icon}
+                          </span>
+                          <span>{action.label}</span>
+                        </Link>
+                      ) : (
+                        <button
+                          key={action.key}
+                          type="button"
+                          role="menuitem"
+                          disabled={isSubmitting || Boolean(action.disabled)}
+                          title={action.title}
+                          onClick={() => {
+                            setMenuOpen(false);
+                            action.onClick?.();
+                          }}
+                          className={menuItemClass(action.tone)}
+                        >
+                          <span aria-hidden="true" className="inline-flex shrink-0">
+                            {action.icon}
+                          </span>
+                          <span>{action.label}</span>
+                        </button>
+                      ),
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         )}
+        {actions.phase === 'review' && !actions.approve && actions.reasons.approve ? (
+          <p className="max-w-xs text-right text-xs text-slate-500 dark:text-slate-400">
+            <span className="font-medium">Approve unavailable:</span> {actions.reasons.approve}
+          </p>
+        ) : null}
+        </div>
       </div>
-    </div>
+    </header>
   );
 }

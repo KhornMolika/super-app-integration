@@ -34,12 +34,12 @@
 - `/settings` — Hub with `/settings/profile`, `/settings/tokens`, `/settings/cicd`, `/settings/retention`, `/settings/telegram`, `/settings/guide`
 
 ### MiniApp detail actions (rendered from `GET /miniapps/:id/allowed-actions`)
-- **DRAFT**: Edit, Submit for Review, Delete app; live/suspended app's `DRAFT` revision: Edit, Submit, Delete revision.
-- **PENDING_REVIEW**: Approve, Request Changes, Revert to Draft.
-- **CHANGES_REQUESTED**: View feedback, Revert to Draft (no Edit, no Submit).
-- **TESTING**: Pass Testing (editor), Rebuild Test Build (reviewer), Revert to Draft.
-- **READY_TO_PUBLISH**: Activate / Publish Revision (Super Admin), Revert to Draft.
-- **LIVE / SUSPENDED**: Edit (stages a new `DRAFT` revision), Delete revision, Suspend/Resume, Request rollback / Cancel rollback request / Decide rollback (Super Admin), Request archive; Super Admin: Archive, Rollback.
+- **DRAFT**: owner / org admin requester only: Edit, Submit for Review, Delete app when eligible, and Delete revision when a live/suspended app has a Draft revision. Platform Admin / Super Admin: View only.
+- **PENDING_REVIEW**: View, Approve (scan `PASSED`), Request Changes; requester only: Revert to Draft. Every method moves to Testing. No Download Test APK.
+- **CHANGES_REQUESTED**: View feedback, Revert to Draft (requester only; no Edit, no Submit).
+- **TESTING** (all methods): View, Sandbox Preview, Pass Testing (requester/editor); compiled only: Download Test APK and, for Platform Admin / Super Admin, Rebuild Test Build. No Revert to Draft.
+- **READY_TO_PUBLISH**: View, Sandbox Preview; Super Admin: Activate / Publish Revision. No Revert to Draft, no Download Test APK, no Rebuild Test Build.
+- **LIVE / SUSPENDED**: Edit (stages a new `DRAFT` revision), Delete revision, Suspend/Resume, Request rollback / Cancel rollback request / Decide rollback (Super Admin), Archive (Platform Admin or Super Admin), Rollback (Super Admin).
 - **ARCHIVED**: Restore, Delete permanently (Super Admin, App ID typed).
 - Version History rollback picker lists only `PREVIOUS` versions with a `PASSED` scan (`targets.rollback`); no client-side rule re-derivation.
 

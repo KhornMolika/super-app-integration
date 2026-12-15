@@ -187,7 +187,7 @@ describe('MiniappLifecycleHelper and homeWidget', () => {
 
       const result = await helper.approve(app, 'super-admin', log);
 
-      expect(result.lifecycleStatus).toBe('READY_TO_PUBLISH');
+      expect(result.lifecycleStatus).toBe('TESTING');
       expect(result.homeWidget).toEqual({ widgetClass: 'HrHomeWidget' });
       expect(result.integrationConfig).toEqual({
         urlScheme: 'amsattendance://login',

@@ -8,6 +8,7 @@ import { DataTable, DataTableColumn } from '@/components/ui/DataTable';
 import { PaginationProps } from '@/components/ui/Pagination';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { useLiveRefresh } from '@/lib/realtime';
+import { miniAppPath } from '@/lib/miniapp-routes';
 
 interface MiniAppIssueItem {
   id: string;
@@ -161,7 +162,7 @@ function IssuesContent() {
         cell: (issue) => (
           <div>
             <Link
-              href={`/miniapps/${issue.miniApp?.id}`}
+              href={miniAppPath(issue.miniApp)}
               className="font-semibold text-brand-600 dark:text-brand-400 hover:underline text-sm block truncate"
             >
               {issue.miniApp?.name || 'Unknown App'}
@@ -242,7 +243,7 @@ function IssuesContent() {
         sortable: false,
         cell: (issue) => (
           <Link
-            href={`/miniapps/${issue.miniApp?.id}`}
+            href={miniAppPath(issue.miniApp)}
             className="inline-flex items-center gap-1 text-xs font-semibold text-brand-600 dark:text-brand-400 hover:underline px-2.5 py-1 rounded-lg hover:bg-brand-50 dark:hover:bg-brand-950/30 transition-colors"
           >
             View App

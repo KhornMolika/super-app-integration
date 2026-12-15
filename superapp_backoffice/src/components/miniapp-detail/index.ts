@@ -1,11 +1,8 @@
 export * from './types';
 export { default as MiniAppDetailHeader } from './MiniAppDetailHeader';
 export * from './MiniAppDetailHeader';
-export { default as MiniAppLifecycleBanners } from './MiniAppLifecycleBanners';
-export * from './MiniAppLifecycleBanners';
 export { default as MiniAppDetailTabs } from './MiniAppDetailTabs';
 export * from './MiniAppDetailTabs';
-export * from './MiniAppDetailBottomBar';
 export * from './MiniAppNotFound';
 export * from './MiniAppSectionContent';
 export * from './RevisionSubmissionModal';

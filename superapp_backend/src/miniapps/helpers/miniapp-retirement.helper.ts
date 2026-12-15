@@ -79,9 +79,22 @@ export class MiniappRetirementHelper {
     return actor.roles.includes('SUPER_ADMIN');
   }
 
+  private static isPlatformAdmin(actor: RetirementActor) {
+    const roles = (actor.roles || []).map((role) => String(role).toUpperCase());
+    return roles.includes('SUPER_ADMIN') || roles.includes('PLATFORM_ADMIN');
+  }
+
   private static requireSuperAdmin(actor: RetirementActor, action: string) {
     if (!MiniappRetirementHelper.isSuperAdmin(actor)) {
       throw new ForbiddenException(`Only a Super Admin can ${action} a mini app.`);
+    }
+  }
+
+  private static requirePlatformAdmin(actor: RetirementActor, action: string) {
+    if (!MiniappRetirementHelper.isPlatformAdmin(actor)) {
+      throw new ForbiddenException(
+        `Only a Platform Admin or Super Admin can ${action} a mini app.`,
+      );
     }
   }
 
@@ -478,7 +491,7 @@ export class MiniappRetirementHelper {
     reasonInput: string | undefined,
     log: LogActivityFn,
   ) {
-    MiniappRetirementHelper.requireSuperAdmin(actor, 'archive');
+    MiniappRetirementHelper.requirePlatformAdmin(actor, 'archive');
     const appStatus = String(app.appStatus || '').toUpperCase();
     if (appStatus === AppStatus.ARCHIVED || app.lifecycleStatus === MiniAppLifecycleStatus.ARCHIVED) {
       throw new BadRequestException('This mini app is already archived.');

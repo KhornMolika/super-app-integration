@@ -23,7 +23,7 @@ This document is self-contained: an implementation session should not need the d
 - `miniapp:reject` is **deleted**. `miniapp:approve` covers **approve and request-changes**. Do not add `miniapp:review`.
 - New: `miniapp:publish` → `publish-revision`, `activate` (SUPER_ADMIN only).
 - New: `miniapp:rollback` → `rollback`, `decide-rollback` (SUPER_ADMIN only).
-- `miniapp:suspend` → suspend, resume, request-archive. Archive / restore / purge additionally require the `SUPER_ADMIN` **role** (checked in the helper, not by permission).
+- `miniapp:suspend` → suspend, resume, archive. Archive is available to Platform Admin and Super Admin (checked in the helper); restore / purge require the `SUPER_ADMIN` **role**.
 - `pass-testing` → `miniapp:update` + per-app `EDIT`.
 - Delete app → `miniapp:update` + per-app `OWN` (owner or org admin).
 - Delete revision → `miniapp:update` + per-app `MAINTAIN`.
@@ -76,7 +76,7 @@ App:
 `LIVE/SUSPENDED → ARCHIVED` · `ARCHIVED → DRAFT` (restore).
 
 Version:
-`DRAFT → PENDING_REVIEW` (submit) · `PENDING_REVIEW → TESTING` (approve, compiled) or `READY_TO_PUBLISH` (approve, non-compiled) ·
+`DRAFT` -> `PENDING_REVIEW` (submit) -> `PENDING_REVIEW` -> `TESTING` (approve, all integration methods) ->
 `PENDING_REVIEW → CHANGES_REQUESTED` (request changes) ·
 `PENDING_REVIEW/CHANGES_REQUESTED/TESTING/READY_TO_PUBLISH → DRAFT` (revert; the only path back) ·
 `DRAFT → PENDING_REVIEW` (submit; the only path into review) · `TESTING → READY_TO_PUBLISH` (pass testing, developer) ·
@@ -110,9 +110,9 @@ R = requester (ORG_ADMIN org-wide, or MA_DEVELOPER who owns / holds EDIT or MAIN
 | `DRAFT` | view, **edit**, **submit**, delete (app rules apply) | view | view |
 | `PENDING_REVIEW` | view, **revert to draft** | approve, request changes | both |
 | `CHANGES_REQUESTED` | **view feedback**, **revert to draft** | view | view |
-| `TESTING` (compiled) | view, sandbox, test APK, pass testing, **revert to draft** | rebuild test build | both |
-| `READY_TO_PUBLISH` — unreleased app | view, sandbox, **revert to draft** | view | activate (→ `ACTIVE`) |
-| `READY_TO_PUBLISH` — live/suspended revision | view, sandbox, **revert to draft** | view | publish (stays suspended if suspended), delete revision only from `DRAFT` |
+| `TESTING` | view, sandbox, pass testing; compiled adds test APK | sandbox; compiled adds test APK + rebuild test build | both |
+| `READY_TO_PUBLISH` — unreleased app | view, sandbox | view | activate (→ `ACTIVE`) |
+| `READY_TO_PUBLISH` — live/suspended revision | view, sandbox | view | publish (stays suspended if suspended), delete revision only from `DRAFT` |
 | `ACTIVE` | view | view | view |
 | `PREVIOUS` | view, request rollback | view | rollback |
 | `DEPRECATED` | view | view | force only |
@@ -127,22 +127,22 @@ in that status. `DRAFT → PENDING_REVIEW` is the single gated transition into r
 | view | `miniapp:read` | VIEW | — |
 | edit | `miniapp:update` | EDIT | **version row is `DRAFT`**; 409 in any other stage, app not `ARCHIVED` |
 | submit | `miniapp:update` | EDIT | **version row is `DRAFT`**; the only transition into `PENDING_REVIEW` |
-| revert to draft | `miniapp:update` | EDIT | version in `PENDING_REVIEW`/`CHANGES_REQUESTED`/`TESTING`/`READY_TO_PUBLISH`; keep the row and revision content |
+| revert to draft | `miniapp:update` | EDIT (requester only) | version in `PENDING_REVIEW`/`CHANGES_REQUESTED`; keep the row and revision content |
 | delete revision | `miniapp:update` | MAINTAIN | app `LIVE`/`SUSPENDED`, revision `DRAFT`, no assembly in flight |
 | delete app | `miniapp:update` | OWN | DRAFT + never past DRAFT + no running scan/build |
 | request rollback | `miniapp:update` | MAINTAIN | `PREVIOUS` + `PASSED` scan |
 | cancel rollback request | `miniapp:update` | MAINTAIN | own open request |
 | pass testing | `miniapp:update` | EDIT | revision stage `TESTING`, build not `FAILED` |
 | approve / request changes | `miniapp:approve` | ADMIN | version `PENDING_REVIEW`; approve also needs scan `PASSED` |
-| rebuild test build | `miniapp:approve` | ADMIN | stage `TESTING`, or revision `TESTING`/`READY_TO_PUBLISH` |
+| rebuild test build | `miniapp:approve` | ADMIN, compiled apps only | stage `TESTING` |
 | suspend | `miniapp:suspend` | ADMIN | `appStatus = LIVE` |
 | resume | `miniapp:suspend` | ADMIN | `appStatus = SUSPENDED` + resume gate (§5) |
-| request archive | `miniapp:suspend` | ADMIN | not `ARCHIVED`, no open request |
 | publish revision | `miniapp:publish` | ADMIN | revision `READY_TO_PUBLISH`, scan `PASSED` |
 | activate | `miniapp:publish` | ADMIN | unreleased app `READY_TO_PUBLISH` |
 | rollback | `miniapp:rollback` | ADMIN | target `PREVIOUS` + `PASSED`; allowed while suspended |
 | decide / decline rollback request | `miniapp:rollback` | ADMIN | open request |
-| archive / restore / purge | `miniapp:suspend` + role SA | ADMIN | archive: not `DRAFT`; restore: `ARCHIVED` |
+| archive | `miniapp:suspend` | ADMIN (Platform Admin / Super Admin) | LIVE or SUSPENDED |
+| restore / purge | `miniapp:suspend` + role SA | ADMIN | `ARCHIVED` |
 
 ### Error codes (explicit, for tests and mobile copy)
 
@@ -358,7 +358,7 @@ No new mobile feature beyond the unavailable error state. No deletion of `PREVIO
 
 ## 15. Known wording corrections to the earlier spec
 
-- `PLATFORM_ADMIN` does **not** edit or delete drafts: it lacks `miniapp:update`. Treat it as view-only on drafts (plus review/suspend/resume/request-archive). If PA must delete spam drafts, grant `miniapp:delete` and keep the guard.
+- Draft apps and draft versions/revisions are view-only for `PLATFORM_ADMIN` and `SUPER_ADMIN`; only the app owner / organization admin requester edits or deletes them. Platform reviewers still review pending versions and manage live/suspended apps.
 - Delete revision requires the **revision row** to be `DRAFT`; it is not enough for the app to be `LIVE`.
 - "Discard" is renamed "Delete revision".
 - `CHANGES_REQUESTED` does **not** allow editing or resubmitting: view feedback + revert to `DRAFT` only. Feedback lives

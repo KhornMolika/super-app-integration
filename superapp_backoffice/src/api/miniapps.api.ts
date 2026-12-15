@@ -1,8 +1,10 @@
 import { apiClient, PaginatedResponse, unwrapItem } from './client';
 import type { HomeWidget } from '@/types/miniapp.types';
+import type { ServerAllowedActions } from '@/components/miniapp-detail/miniappActions';
 
 export interface MiniApp {
   id: string;
+  slug?: string;
   appId: string;
   name: string;
   tagline?: string;
@@ -18,6 +20,8 @@ export interface MiniApp {
   appStatus?: string;
   /** Stage of the version being worked on; null when nothing is in progress. */
   versionStage?: string | null;
+  /** Server-computed actions for this caller (list rows and detail). */
+  allowedActions?: ServerAllowedActions;
   /** The caller's access on this app (GET /mini-apps/:id only): VIEW | EDIT | MAINTAIN | OWN | ADMIN. */
   myAccess?: string;
   ownerId?: string;

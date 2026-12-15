@@ -20,6 +20,8 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { forMiniApp, useLiveRefresh } from '@/lib/realtime';
+import { miniAppPathKey } from '@/lib/miniapp-routes';
+import { useCanonicalMiniAppPath } from '@/hooks/useCanonicalMiniAppPath';
 
 function MiniAppRemediationPageContent() {
   const params = useParams();
@@ -50,6 +52,8 @@ function MiniAppRemediationPageContent() {
   useEffect(() => {
     fetchApp();
   }, [fetchApp]);
+  useCanonicalMiniAppPath(id, miniApp);
+  const routeKey = miniAppPathKey(miniApp) || id;
 
   if (loading) {
     return (
@@ -73,7 +77,7 @@ function MiniAppRemediationPageContent() {
           {error || 'Unable to retrieve MiniApp change request details.'}
         </p>
         <Link
-          href={`/miniapps/${id}`}
+          href={`/miniapps/${routeKey}`}
           className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white dark:bg-slate-800 text-sm font-semibold text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 transition-colors shadow-sm"
         >
           <ArrowLeft className="w-4 h-4" />
@@ -95,7 +99,7 @@ function MiniAppRemediationPageContent() {
   ) => {
     try {
       setIsSubmitting(true);
-      await miniappsApi.triggerAction(id, 'submit', undefined, { checklistResolutions: resolutions });
+      await miniappsApi.triggerAction(routeKey, 'submit', undefined, { checklistResolutions: resolutions });
       toast.success('Remediated checklist submitted for review successfully!', 'Resubmission Sent');
       await fetchApp();
     } catch (err: any) {
@@ -115,7 +119,7 @@ function MiniAppRemediationPageContent() {
             MiniApps
           </Link>
           <span>/</span>
-          <Link href={`/miniapps/${id}`} className="hover:text-slate-900 dark:hover:text-slate-200 transition-colors truncate max-w-[150px]">
+          <Link href={`/miniapps/${routeKey}`} className="hover:text-slate-900 dark:hover:text-slate-200 transition-colors truncate max-w-[150px]">
             {miniApp.name || miniApp.appId}
           </Link>
           <span>/</span>
@@ -125,7 +129,7 @@ function MiniAppRemediationPageContent() {
         </div>
 
         <Link
-          href={`/miniapps/${id}`}
+          href={`/miniapps/${routeKey}`}
           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors shadow-sm self-start sm:self-auto"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
@@ -177,7 +181,7 @@ function MiniAppRemediationPageContent() {
 
       {/* Full Remediation Checklist Banner Component in Standalone Mode */}
       <ChangesRequestedBanner
-        miniAppId={id}
+        miniAppId={routeKey}
         status={miniApp.status}
         structuredFeedback={miniApp.structuredFeedback}
         legacyReason={miniApp.rejectionReason || miniApp.changesRequestedReason}

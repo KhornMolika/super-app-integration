@@ -79,6 +79,12 @@ export interface AllowedActionsInput {
   hasVersionPastDraft?: boolean;
   archiveRequested?: boolean;
   rollbackRequested?: boolean;
+  /**
+   * True when the open rollback request was made by the current caller (or
+   * carries no requester id in legacy data). Cancel is an own-request action;
+   * another maintainer still sees the request as open and cannot cancel it.
+   */
+  rollbackRequestedByMe?: boolean;
   /** Latest scan of the row `stage` belongs to passed. */
   scanPassed?: boolean;
   /** Serving version has a PASSED scan after `suspendedAt`. */
@@ -96,6 +102,13 @@ export interface AllowedActionsInput {
   /** `effectivePermissions()`; null means unrestricted (SUPER_ADMIN). */
   permissions?: ReadonlySet<string> | null;
   isSuperAdmin?: boolean;
+  /**
+   * PLATFORM_ADMIN or SUPER_ADMIN. Platform reviewers handle approve, request
+   * changes, testing builds, suspend/resume and publishing; requester-only
+   * workflow actions (submit, revert, pass testing, request rollback) stay
+   * with the app's developers and organization admins.
+   */
+  isPlatformReviewer?: boolean;
 }
 
 export interface AllowedActionsResult {
@@ -111,12 +124,10 @@ const up = (v: unknown): string =>
 
 const COMPILED_METHODS = new Set(['FLUTTER_PACKAGE', 'NATIVE_SDK']);
 
-/** Stages from which reverting to DRAFT is the only way back. */
+/** Requester-only stages where Revert to draft is offered (QA guide). */
 const REVERTABLE_STAGES = new Set<string>([
   'PENDING_REVIEW',
   'CHANGES_REQUESTED',
-  'TESTING',
-  'READY_TO_PUBLISH',
 ]);
 
 /** Stages a debug/sandbox viewer may open. */
@@ -175,8 +186,12 @@ export function computeAllowedActions(
   const compiled = COMPILED_METHODS.has(up(input.integrationMethod));
   const hasTargets = (input.rollbackTargets ?? []).length > 0;
   const scanPassed = input.scanPassed === true;
+  const requesterActions = input.isPlatformReviewer !== true;
 
+  // Only requesters may edit drafts/versions. Platform Admin and Super Admin
+  // are view-only on DRAFT apps and DRAFT versions/revisions.
   const edit =
+    requesterActions &&
     can('miniapp:update') &&
     isEditor &&
     !isArchived &&
@@ -184,21 +199,40 @@ export function computeAllowedActions(
 
   const actions: AllowedActionMap = {
     view: canView,
-    sandbox: canView && !isArchived && SANDBOX_STAGES.has(stage),
-    downloadTestApk: canView && !isArchived && compiled && SANDBOX_STAGES.has(stage),
+    // Live apps keep sandbox preview even while a new revision is being edited;
+    // suspended/archived apps do not (QA guide). Unreleased apps only once the
+    // version reaches Testing / Ready to publish.
+    sandbox:
+      canView &&
+      !isArchived &&
+      !isSuspended &&
+      (isLive || SANDBOX_STAGES.has(stage)),
+    // The test APK is a Testing-stage artifact only.
+    downloadTestApk:
+      canView && !isArchived && compiled && stage === 'TESTING',
 
     edit,
-    submit: can('miniapp:update') && isEditor && stage === 'DRAFT',
+    submit:
+      requesterActions &&
+      can('miniapp:update') &&
+      isEditor &&
+      stage === 'DRAFT',
     revertToDraft:
-      can('miniapp:update') && isEditor && REVERTABLE_STAGES.has(stage),
+      requesterActions &&
+      can('miniapp:update') &&
+      isEditor &&
+      REVERTABLE_STAGES.has(stage),
 
     deleteRevision:
+      requesterActions &&
       can('miniapp:update') &&
       isMaintainer &&
       isServed &&
       stage === 'DRAFT' &&
-      input.assemblyInFlight !== true,
+      input.assemblyInFlight !== true &&
+      input.hasRunningJob !== true,
     deleteApp:
+      requesterActions &&
       can('miniapp:update') &&
       isOwner &&
       appStatus === 'DRAFT' &&
@@ -206,19 +240,25 @@ export function computeAllowedActions(
       input.hasRunningJob !== true,
 
     requestRollback:
+      requesterActions &&
       can('miniapp:update') &&
       isMaintainer &&
       isServed &&
       hasTargets &&
       input.rollbackRequested !== true,
     cancelRollbackRequest:
-      can('miniapp:update') && isMaintainer && input.rollbackRequested === true,
+      requesterActions &&
+      can('miniapp:update') &&
+      isMaintainer &&
+      input.rollbackRequested === true &&
+      input.rollbackRequestedByMe !== false,
 
     passTesting:
+      requesterActions &&
       can('miniapp:update') &&
       isEditor &&
       stage === 'TESTING' &&
-      up(input.buildStatus) !== 'FAILED',
+      (!compiled || up(input.buildStatus) !== 'FAILED'),
 
     approve:
       can('miniapp:approve') && isAdmin && stage === 'PENDING_REVIEW' && scanPassed,
@@ -227,7 +267,8 @@ export function computeAllowedActions(
     rebuildTestBuild:
       can('miniapp:approve') &&
       isAdmin &&
-      (stage === 'TESTING' || stage === 'READY_TO_PUBLISH'),
+      compiled &&
+      stage === 'TESTING',
 
     suspend: can('miniapp:suspend') && isAdmin && isLive,
     resume:
@@ -236,13 +277,10 @@ export function computeAllowedActions(
       isSuspended &&
       input.scanPassedAfterSuspension === true &&
       (!compiled || Boolean(input.shippedReleaseVersion)),
-    requestArchive:
-      can('miniapp:suspend') &&
-      isAdmin &&
-      isServed &&
-      input.archiveRequested !== true,
-    decideArchive:
-      input.isSuperAdmin === true && isAdmin && isServed && input.archiveRequested === true,
+    // Archive is the single archive action for Platform Admin and Super Admin.
+    // Request Archive / Decide Archive are no longer offered in the UI.
+    requestArchive: false,
+    decideArchive: false,
 
     rollback:
       can('miniapp:rollback') && isAdmin && isServed && hasTargets,
@@ -260,7 +298,8 @@ export function computeAllowedActions(
       stage === 'READY_TO_PUBLISH' &&
       scanPassed,
 
-    archive: input.isSuperAdmin === true && isAdmin && isServed && stage !== 'DRAFT',
+    // Platform Admin and Super Admin archive Live or Suspended apps directly.
+    archive: can('miniapp:suspend') && isAdmin && isServed,
     restore: input.isSuperAdmin === true && isAdmin && isArchived,
     purge: input.isSuperAdmin === true && isAdmin && isArchived,
   };
@@ -270,7 +309,16 @@ export function computeAllowedActions(
     if (!actions[action]) reasons[action] = reason;
   };
 
-  if (!can('miniapp:update')) {
+  if (!requesterActions) {
+    block('edit', 'Platform reviewers can view drafts and draft versions but cannot edit them.');
+    block('deleteRevision', 'Only the app owner or organization admin can delete draft versions.');
+    block('deleteApp', 'Only the app owner or organization admin can delete draft apps.');
+    block('submit', 'Only the app requester can submit versions.');
+    block('revertToDraft', 'Only the app requester can revert versions.');
+    block('requestRollback', 'Platform reviewers decide rollback requests.');
+    block('cancelRollbackRequest', 'Only the requester who opened the rollback request can cancel it.');
+    block('passTesting', 'Pass testing is a developer action.');
+  } else if (!can('miniapp:update')) {
     block('edit', 'Your role cannot edit MiniApps.');
     block('submit', 'Your role cannot submit versions.');
     block('revertToDraft', 'Your role cannot revert versions.');
@@ -281,11 +329,18 @@ export function computeAllowedActions(
   } else if (edit === false) {
     block('edit', 'A version is in progress; editing is only allowed in DRAFT.');
   }
+  if (!compiled) {
+    block('downloadTestApk', 'Test APK download is only available for compiled MiniApps.');
+    block('rebuildTestBuild', 'Test builds are only available for compiled MiniApps.');
+  }
+  if (actions.passTesting === false && stage === 'TESTING' && compiled) {
+    block('passTesting', 'The test build failed: run it again before marking testing as passed.');
+  }
   if (actions.submit === false) {
     block('submit', 'Only a DRAFT version can be submitted.');
   }
   if (actions.revertToDraft === false) {
-    block('revertToDraft', 'There is no version in review or testing to revert.');
+    block('revertToDraft', 'Only a version in review or with changes requested can be reverted.');
   }
   if (actions.deleteRevision === false && isServed) {
     block(
@@ -312,7 +367,12 @@ export function computeAllowedActions(
   if (actions.requestChanges === false) {
     block('requestChanges', 'The version is not awaiting review.');
   }
-  if (actions.approve === false && stage === 'PENDING_REVIEW') {
+  if (
+    actions.approve === false &&
+    stage === 'PENDING_REVIEW' &&
+    can('miniapp:approve') &&
+    isAdmin
+  ) {
     block('approve', 'The version scan has not passed.');
   }
   if (actions.publishRevision === false && isServed && stage === 'READY_TO_PUBLISH') {

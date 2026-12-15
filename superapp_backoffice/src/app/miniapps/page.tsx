@@ -7,16 +7,9 @@ import { RegisterMiniAppButton } from '@/components/ui/RegisterMiniAppButton';
 import { ArrowRightIcon } from '@/components/ui/Icons';
 import PreviewModal from '@/components/ui/PreviewModal';
 import ReasonPromptModal, { ARCHIVE_QUICK_REASONS } from '@/components/ui/ReasonPromptModal';
+import SubmissionModal, { type SubmissionModalState } from '@/components/ui/SubmissionModal';
 import { useConfirm } from '@/components/ui/ConfirmationProvider';
-import {
-  Smartphone,
-  Pencil,
-  Trash2,
-  PauseCircle,
-  PlayCircle,
-  Archive,
-  RotateCcw,
-} from 'lucide-react';
+
 import { AppLogoAvatar } from '@/components/ui/AppLogoAvatar';
 import {
   miniappsApi,
@@ -28,14 +21,21 @@ import {
   unwrapMeta,
   PaginationMeta,
 } from '@/api';
-import { canPreviewSandbox, getMiniAppPhase } from '@/components/miniapp-detail/miniappActions';
+import { getMiniAppPhase } from '@/components/miniapp-detail/miniappActions';
+import {
+  EXTRA_NAV_ICONS,
+  MINIAPP_ACTION_META,
+  hasAllowedActionsPayload,
+  listedActionEntries,
+} from '@/components/miniapp-actions/miniAppActionCatalog';
 import { AppStatusBadge, VersionStageBadge } from '@/components/miniapp-detail/MiniAppStatusBadges';
 import { useAuth } from '@/lib/auth';
 import { toast } from '@/components/ui/Toast';
-import ActionMenu from '@/components/ui/ActionMenu';
+import ActionMenu, { type ActionMenuItem } from '@/components/ui/ActionMenu';
 import { PaginationProps } from '@/components/ui/Pagination';
 import { DataTable, DataTableColumn, SortDirection } from '@/components/ui/DataTable';
-import { MINIAPP_TOPICS, useLiveRefresh } from '@/lib/realtime';
+import { MINIAPP_TOPICS, forMiniApp, useLiveRefresh } from '@/lib/realtime';
+import { miniAppPath } from '@/lib/miniapp-routes';
 
 /**
  * MiniApp catalog. Search, filters, sorting and paging all run on the API and
@@ -106,6 +106,93 @@ const SORTABLE = ['name', 'organization', 'availability', 'updatedAt'] as const;
 const DEFAULT_SORT = { key: 'updatedAt', dir: 'desc' as SortDirection };
 const DEFAULT_LIMIT = 10;
 
+type ConfirmedActionKey =
+  | 'submit'
+  | 'approve'
+  | 'revertToDraft'
+  | 'passTesting'
+  | 'rebuildTestBuild'
+  | 'publishRevision'
+  | 'activate'
+  | 'resume'
+  | 'restore';
+
+const CONFIRMED_ACTIONS: Record<
+  ConfirmedActionKey,
+  {
+    route: string;
+    title: string;
+    message: string;
+    confirmText: string;
+    success: string;
+    variant?: 'primary' | 'danger' | 'warning';
+  }
+> = {
+  submit: {
+    route: 'submit',
+    title: 'Submit for Review',
+    message: 'Submit this draft version for review? It will be locked for editing until review finishes.',
+    confirmText: 'Submit for Review',
+    success: 'submitted for review',
+  },
+  approve: {
+    route: 'approve',
+    title: 'Approve MiniApp',
+    message: 'Approve the pending version? Approval finishes review and moves it to testing or ready to publish.',
+    confirmText: 'Approve',
+    success: 'approved',
+  },
+  revertToDraft: {
+    route: 'revert-to-draft',
+    title: 'Revert to Draft',
+    message: 'Revert this version to DRAFT? Its content and review feedback are kept.',
+    confirmText: 'Revert to Draft',
+    success: 'reverted to draft',
+  },
+  passTesting: {
+    route: 'pass-testing',
+    title: 'Pass Testing',
+    message: 'Confirm the test build works? The MiniApp can then be prepared for release.',
+    confirmText: 'Pass Testing',
+    success: 'marked testing as passed',
+  },
+  rebuildTestBuild: {
+    route: 'start-testing',
+    title: 'Rebuild Test Build',
+    message: 'Trigger a new SuperApp test build for this MiniApp?',
+    confirmText: 'Rebuild Test Build',
+    success: 'test build triggered',
+  },
+  publishRevision: {
+    route: 'publish-revision',
+    title: 'Publish Revision',
+    message: 'Publish the staged revision to production? The live MiniApp updates immediately.',
+    confirmText: 'Publish Revision',
+    success: 'revision published',
+  },
+  activate: {
+    route: 'activate',
+    title: 'Activate MiniApp',
+    message: 'Activate this MiniApp? This makes the approved version available to users.',
+    confirmText: 'Activate',
+    success: 'activated',
+  },
+  resume: {
+    route: 'resume',
+    title: 'Resume MiniApp',
+    message: 'Resume this MiniApp and make it available to users again?',
+    confirmText: 'Resume',
+    success: 'resumed',
+  },
+  restore: {
+    route: 'restore',
+    title: 'Restore MiniApp',
+    message: 'Restore this MiniApp as a draft? It must be submitted for review again.',
+    confirmText: 'Restore',
+    success: 'restored as a draft',
+  },
+};
+
 type Scope = 'all' | 'mine';
 
 interface ListState {
@@ -175,7 +262,7 @@ function MiniAppsContent() {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const { role, hasRole, can } = useAuth();
+  const { role, hasRole } = useAuth();
   const confirm = useConfirm();
 
   // Admins choose between every app in their reach and their own; everyone
@@ -199,6 +286,11 @@ function MiniAppsContent() {
     action: 'suspend' | 'archive' | 'request-archive' | 'delete-permanently';
   } | null>(null);
   const [isActionSubmitting, setIsActionSubmitting] = useState(false);
+  const [scanModal, setScanModal] = useState<SubmissionModalState>({
+    isOpen: false,
+    status: 'loading',
+  });
+  const [watchingScanId, setWatchingScanId] = useState<string | null>(null);
 
   // Any change other than paging returns to page 1
   const update = useCallback((patch: Partial<ListState>) => {
@@ -286,17 +378,79 @@ function MiniAppsContent() {
     fetchApps();
   }, [fetchApps, role]);
 
-  const handleDeleteMiniApp = useCallback(
-    async (app: MiniApp) => {
-      if (getMiniAppPhase(app as any) === 'archived') {
-        setReasonModal({ app, action: 'delete-permanently' });
+  // Submit for review starts a security scan: keep the progress modal open
+  // until the scan settles, then show its result.
+  const checkScanProgress = useCallback(async () => {
+    if (!watchingScanId) return;
+    try {
+      const appData = await miniappsApi.getById(watchingScanId);
+      if (!appData) return;
+      setScanModal((prev) => ({
+        ...prev,
+        stages: appData.validationStages ?? prev.stages,
+        securityChecks: appData.securityChecks ?? prev.securityChecks,
+        integrationMethod: appData.integrationMethod ?? prev.integrationMethod,
+      }));
+
+      const statusUpper = String(appData.status || '').toUpperCase();
+      const valStatusUpper = String(appData.validationStatus || '').toUpperCase();
+      if (
+        statusUpper === 'PROCESSING' ||
+        ['RUNNING', 'QUEUED', 'PENDING'].includes(valStatusUpper)
+      ) {
         return;
       }
 
+      const hasValidationErrors =
+        valStatusUpper === 'FAILED' ||
+        (appData.validationErrors && Object.keys(appData.validationErrors).length > 0) ||
+        (Array.isArray(appData.issues) && appData.issues.length > 0);
+
+      setWatchingScanId(null);
+      setScanModal((prev) => ({
+        ...prev,
+        isOpen: true,
+        status: valStatusUpper === 'FAILED' || hasValidationErrors ? 'error' : 'success',
+        message:
+          valStatusUpper === 'FAILED' || hasValidationErrors
+            ? 'Security audit identified blocking issues. Please review and resolve the flagged violations.'
+            : undefined,
+        errors: appData.validationErrors,
+        stages: appData.validationStages ?? prev.stages,
+        securityChecks: appData.securityChecks ?? prev.securityChecks,
+      }));
+      fetchApps(true);
+    } catch {
+      // Keep waiting; the next live event or timeout tries again.
+    }
+  }, [watchingScanId, fetchApps]);
+
+  useLiveRefresh(forMiniApp([watchingScanId], ['miniapp', 'scan', 'issue']), checkScanProgress, {
+    enabled: Boolean(watchingScanId),
+    debounceMs: 250,
+  });
+
+  useEffect(() => {
+    if (!watchingScanId) return;
+    void checkScanProgress();
+    const limit = setTimeout(() => {
+      setWatchingScanId(null);
+      setScanModal((prev) => ({
+        ...prev,
+        isOpen: true,
+        status: 'error',
+        message: 'Validation timed out.',
+      }));
+    }, 300000);
+    return () => clearTimeout(limit);
+  }, [watchingScanId, checkScanProgress]);
+
+  const handleDeleteMiniApp = useCallback(
+    async (app: MiniApp) => {
       const confirmed = await confirm({
         title: 'Delete MiniApp',
-        message: `Are you sure you want to permanently delete "${app.name}"? This action cannot be undone.`,
-        confirmText: 'Delete MiniApp',
+        message: `Are you sure you want to delete "${app.name}"? This action cannot be undone.`,
+        confirmText: 'Delete App',
         cancelText: 'Cancel',
         confirmVariant: 'danger',
       });
@@ -308,6 +462,31 @@ function MiniAppsContent() {
         fetchApps();
       } catch (err: any) {
         toast.error(err?.message || 'Failed to delete MiniApp', 'Delete Failed');
+      }
+    },
+    [confirm, fetchApps],
+  );
+
+  const handleDeleteRevision = useCallback(
+    async (app: MiniApp) => {
+      const confirmed = await confirm({
+        title: 'Delete revision',
+        message: `Delete the pending DRAFT revision of "${app.name}"? Its changes are removed; the live version stays active.`,
+        confirmText: 'Delete revision',
+        cancelText: 'Cancel',
+        confirmVariant: 'danger',
+      });
+      if (!confirmed) return;
+
+      setIsActionSubmitting(true);
+      try {
+        await miniappsApi.triggerAction(app.id, 'delete-revision');
+        toast.success(`Pending revision of "${app.name}" deleted.`, 'Deleted');
+        fetchApps();
+      } catch (err: any) {
+        toast.error(err?.message || 'Failed to delete revision', 'Delete failed');
+      } finally {
+        setIsActionSubmitting(false);
       }
     },
     [confirm, fetchApps],
@@ -363,95 +542,144 @@ function MiniAppsContent() {
     [reasonModal, fetchApps],
   );
 
-  const handleQuickLifecycleAction = useCallback(
-    async (app: MiniApp, action: 'resume' | 'restore') => {
+  const runConfirmedAction = useCallback(
+    async (app: MiniApp, key: ConfirmedActionKey) => {
+      const config = CONFIRMED_ACTIONS[key];
+      const confirmed = await confirm({
+        title: config.title,
+        message: config.message,
+        confirmText: config.confirmText,
+        cancelText: 'Cancel',
+        confirmVariant: config.variant || 'primary',
+      });
+      if (!confirmed) return;
+      setIsActionSubmitting(true);
       try {
-        await miniappsApi.triggerAction(app.id, action);
-        toast.success(
-          `MiniApp "${app.name}" ${action === 'resume' ? 'resumed to LIVE' : 'restored as DRAFT'}`,
-          'Updated',
-        );
+        await miniappsApi.triggerAction(app.id, config.route);
+        if (key === 'submit') {
+          setScanModal({
+            isOpen: true,
+            status: 'loading',
+            createdId: app.id,
+            integrationMethod: app.integrationMethod,
+            securityChecks: app.securityChecks,
+            stages: app.validationStages,
+          });
+          setWatchingScanId(app.id);
+        } else {
+          toast.success(`MiniApp "${app.name}" ${config.success}.`, 'Updated');
+        }
         fetchApps();
       } catch (err: any) {
-        toast.error(err?.message || `Failed to ${action} MiniApp`, 'Action Failed');
+        toast.error(err?.message || `Failed to ${config.confirmText.toLowerCase()} MiniApp`, 'Action Failed');
+      } finally {
+        setIsActionSubmitting(false);
       }
     },
-    [fetchApps],
+    [confirm, fetchApps],
   );
 
+  /**
+   * Row actions come from the server payload only. This function decides
+   * labels, ordering and which handler opens, never whether an action exists.
+   */
   const getActionItems = useCallback(
-    (app: MiniApp) => {
-      const phase = getMiniAppPhase(app as any);
-      const status = (app.status || '').toUpperCase();
-      const canUpdate = can('miniapp:update') && status !== 'ARCHIVED';
-      const isDeletable =
-        can('miniapp:delete') &&
-        (['DRAFT', 'CHANGES_REQUESTED', 'REJECTED'].includes(status) || (phase === 'archived' && isPlatformAdmin));
-      const manageHref =
-        status === 'DRAFT'
-          ? `/miniapps/register?draftId=${app.id}`
-          : `/miniapps/${app.id}/edit`;
-      const showPreview = canPreviewSandbox(app as any, phase);
-      const canSuspend = isPlatformAdmin && phase === 'live';
-      const canResume = isPlatformAdmin && phase === 'suspended';
-      const canArchive = isPlatformAdmin && phase !== 'archived' && phase !== 'draft';
-      const canRequestArchive = !isPlatformAdmin && hasRole('ORG_ADMIN') && phase === 'suspended';
-      const canRestore = isPlatformAdmin && phase === 'archived';
+    (app: MiniApp): ActionMenuItem[] => {
+      const path = miniAppPath(app);
+      if (!hasAllowedActionsPayload(app)) {
+        const ViewIcon = MINIAPP_ACTION_META.view.icon;
+        return [{ label: 'View', href: path, icon: <ViewIcon className="h-4 w-4" /> }];
+      }
 
-      return [
-        {
-          label: 'Launch-box Preview',
-          hidden: !showPreview,
-          icon: <Smartphone className="w-4 h-4 text-slate-400" />,
-          onClick: () => setPreviewApp(app),
-        },
-        {
-          label: 'Edit',
-          href: manageHref,
-          icon: <Pencil className="w-4 h-4 text-slate-400" />,
-          hidden: !canUpdate,
-        },
-        {
-          label: 'Resume',
-          hidden: !canResume,
-          icon: <PlayCircle className="w-4 h-4 text-emerald-500" />,
-          onClick: () => handleQuickLifecycleAction(app, 'resume'),
-        },
-        {
-          label: 'Suspend',
-          hidden: !canSuspend,
-          icon: <PauseCircle className="w-4 h-4 text-amber-500" />,
-          onClick: () => setReasonModal({ app, action: 'suspend' }),
-        },
-        {
-          label: 'Request Archive',
-          hidden: !canRequestArchive,
-          icon: <Archive className="w-4 h-4 text-slate-400" />,
-          onClick: () => setReasonModal({ app, action: 'request-archive' }),
-        },
-        {
-          label: 'Archive',
-          hidden: !canArchive,
-          icon: <Archive className="w-4 h-4 text-slate-400" />,
-          onClick: () => setReasonModal({ app, action: 'archive' }),
-        },
-        {
-          label: 'Restore as Draft',
-          hidden: !canRestore,
-          icon: <RotateCcw className="w-4 h-4 text-brand-500" />,
-          onClick: () => handleQuickLifecycleAction(app, 'restore'),
-        },
-        {
-          label: 'Delete',
-          variant: 'danger' as const,
-          icon: <Trash2 className="w-4 h-4 text-rose-500" />,
-          divider: showPreview || canUpdate || canSuspend || canResume || canArchive || canRequestArchive || canRestore,
-          hidden: !isDeletable,
-          onClick: () => handleDeleteMiniApp(app),
-        },
-      ];
+      const items: ActionMenuItem[] = [];
+      let previousGroup = '';
+      let extrasAdded = false;
+      const addContextItems = () => {
+        if (extrasAdded) return;
+        extrasAdded = true;
+        const phase = String(app.allowedActions?.phase || '').toUpperCase();
+        if (phase === 'CHANGES-REQUESTED') {
+          const Icon = EXTRA_NAV_ICONS.feedback;
+          items.push({
+            label: 'View feedback',
+            href: miniAppPath(app, '/remediation'),
+            icon: <Icon className="h-4 w-4" />,
+            variant: 'warning',
+          });
+        }
+        if (app.pendingRevision) {
+          const Icon = EXTRA_NAV_ICONS.review;
+          items.push({
+            label: 'Review diff',
+            href: miniAppPath(app, '/review'),
+            icon: <Icon className="h-4 w-4" />,
+          });
+        }
+      };
+      for (const { key, enabled, reason } of listedActionEntries(app)) {
+        const meta = MINIAPP_ACTION_META[key];
+        const Icon = meta.icon;
+        const divider =
+          Boolean(previousGroup) &&
+          previousGroup !== meta.group &&
+          (meta.group === 'manage' || meta.group === 'danger');
+        previousGroup = meta.group;
+        const item: ActionMenuItem = {
+          label: meta.label,
+          icon: <Icon className="h-4 w-4" />,
+          title: reason,
+          variant: meta.tone,
+          divider,
+          disabled: !enabled,
+        };
+
+        if (enabled) {
+          if (key === 'view') {
+            item.href = path;
+          } else if (key === 'edit') {
+            const requestNewVersion = app.allowedActions?.edit?.config === 'new-version';
+            if (requestNewVersion) {
+              item.label = 'Request new version';
+            }
+            item.href = `/miniapps/register?draftId=${encodeURIComponent(app.id)}`;
+          } else if (key === 'sandbox' || key === 'downloadTestApk') {
+            item.onClick = () => setPreviewApp(app);
+          } else if (key === 'deleteRevision') {
+            item.onClick = () => handleDeleteRevision(app);
+          } else if (key === 'requestChanges' || key === 'decideArchive') {
+            item.href = path;
+          } else if (
+            key === 'requestRollback' ||
+            key === 'cancelRollbackRequest' ||
+            key === 'decideRollback' ||
+            key === 'rollback'
+          ) {
+            item.href = miniAppPath(app, '?tab=versions');
+          } else if (key === 'suspend') {
+            item.onClick = () => setReasonModal({ app, action: 'suspend' });
+          } else if (key === 'requestArchive') {
+            item.onClick = () => setReasonModal({ app, action: 'request-archive' });
+          } else if (key === 'archive') {
+            item.onClick = () => setReasonModal({ app, action: 'archive' });
+          } else if (key === 'purge') {
+            item.onClick = () => setReasonModal({ app, action: 'delete-permanently' });
+          } else if (key === 'deleteApp') {
+            item.onClick = () => handleDeleteMiniApp(app);
+          } else if (key in CONFIRMED_ACTIONS) {
+            item.onClick = () => runConfirmedAction(app, key as ConfirmedActionKey);
+          } else {
+            item.href = path;
+          }
+        }
+
+        items.push(item);
+        if (key === 'view') addContextItems();
+      }
+      addContextItems();
+
+      return items;
     },
-    [can, hasRole, isPlatformAdmin, handleDeleteMiniApp, handleQuickLifecycleAction],
+    [handleDeleteMiniApp, handleDeleteRevision, runConfirmedAction],
   );
 
   const columns: DataTableColumn<MiniApp>[] = useMemo(
@@ -718,7 +946,7 @@ function MiniAppsContent() {
           paginationProps={pagination}
           onRowClick={(app) => {
             const isDraft = (app.status || '').toUpperCase() === 'DRAFT';
-            router.push(isDraft ? `/miniapps/register?draftId=${app.id}` : `/miniapps/${app.id}`);
+            router.push(isDraft ? `/miniapps/register?draftId=${app.id}` : miniAppPath(app));
           }}
           rowClassName="group cursor-pointer"
           renderMobileCard={(app) => {
@@ -848,6 +1076,19 @@ function MiniAppsContent() {
         />
       )}
 
+      <SubmissionModal
+        state={scanModal}
+        mode="manage"
+        securityChecks={scanModal.securityChecks}
+        integrationMethod={scanModal.integrationMethod}
+        onClose={() => setScanModal((prev) => ({ ...prev, isOpen: false }))}
+        onRunInBackground={() => setScanModal((prev) => ({ ...prev, isOpen: false }))}
+        onSuccessContinue={() => {
+          setScanModal((prev) => ({ ...prev, isOpen: false }));
+          fetchApps();
+        }}
+      />
+
       {previewApp && (
         <PreviewModal
           isOpen={!!previewApp}
@@ -877,6 +1118,8 @@ function MiniAppsContent() {
           apkUrl={`/api/download-apk?type=test&version=${encodeURIComponent((previewApp as any).activeTestVersion || previewApp.integrationConfig?.superAppTestVersion || 'v0.0.1')}`}
           appId={previewApp.appId || previewApp.id}
           status={previewApp.status}
+          integrationMethod={previewApp.integrationMethod}
+          canDownloadApk={Boolean(previewApp.allowedActions?.actions?.downloadTestApk)}
           buildCompletedAt={
             (previewApp as any).validationReport?.completedAt ||
             (previewApp as any).validationStages?.RELEASE_ASSEMBLY?.completedAt ||
@@ -889,7 +1132,6 @@ function MiniAppsContent() {
             (previewApp as any).integrationConfig?.packageName ||
             previewApp.name
           }
-          integrationMethod={previewApp.integrationMethod}
         />
       )}
     </div>

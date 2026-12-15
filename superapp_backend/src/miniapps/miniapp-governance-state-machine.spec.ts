@@ -72,8 +72,8 @@ describe('Phase 3: Lifecycle & Governance State Machine Testing', () => {
     );
   });
 
-  describe('1. State Transition: DRAFT -> SUBMITTED', () => {
-    it('transitions DRAFT app to SUBMITTED with validationStatus RUNNING', async () => {
+  describe('1. State Transition: DRAFT -> scan running', () => {
+    it('keeps DRAFT while the submitted scan runs with validationStatus RUNNING', async () => {
       const app = {
         id: 'app-draft-1',
         appId: 'com.gov.kh.tax',
@@ -87,7 +87,7 @@ describe('Phase 3: Lifecycle & Governance State Machine Testing', () => {
 
       const result = await helper.submitForReview(app, 'partner-usr-1', mockLogActivityFn);
 
-      expect(result.lifecycleStatus).toBe('PENDING_REVIEW');
+      expect(result.lifecycleStatus).toBe('DRAFT');
       expect(result.validationStatus).toBe('RUNNING');
       expect(result.validationStages).toBeDefined();
       expect(mockMiniappRepo.save).toHaveBeenCalled();

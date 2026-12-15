@@ -26,6 +26,7 @@ import {
   generateCapabilityCodeSample,
 } from '@/lib/capability-methods';
 import { AppLogoAvatar } from '@/components/ui/AppLogoAvatar';
+import { miniAppPath } from '@/lib/miniapp-routes';
 import { CreateProposalModal } from '@/components/capabilities/CreateProposalModal';
 import {
   Copy,
@@ -886,7 +887,7 @@ export default function CapabilityDetailPage({
                         v{app.version || '1.0.0'}
                       </span>
                       <Link
-                        href={`/miniapps/${app.id}`}
+                        href={miniAppPath(app)}
                         className="text-xs font-semibold text-brand-600 dark:text-brand-400 inline-flex items-center gap-1 group-hover:translate-x-0.5 transition-transform"
                       >
                         <span>View MiniApp</span>

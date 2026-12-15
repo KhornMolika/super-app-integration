@@ -8,6 +8,7 @@ import { SuperAppReleaseCompareModal } from '@/components/releases/SuperAppRelea
 import { SuperAppRebuildPanel } from '@/components/releases/SuperAppRebuildPanel';
 import { useAuth } from '@/lib/auth';
 import { forMiniApp, useLiveEvent, useLiveRefresh } from '@/lib/realtime';
+import { miniAppPath } from '@/lib/miniapp-routes';
 import {
   isReleaseQueueEligible,
   resolveMiniAppPackageName,
@@ -967,7 +968,7 @@ export default function ReleasesPage() {
                         <div className="flex items-center gap-3">
                           <AppLogoAvatar logo={app.logo} name={app.name} size="md" />
                           <div>
-                            <Link href={`/miniapps/${app.id}`} className="font-bold text-slate-900 dark:text-white hover:text-brand-600 transition-colors">
+                            <Link href={miniAppPath(app)} className="font-bold text-slate-900 dark:text-white hover:text-brand-600 transition-colors">
                               {app.name || 'Unknown'}
                             </Link>
                             <div className="font-mono text-xs text-slate-400">
@@ -1016,7 +1017,7 @@ export default function ReleasesPage() {
                       </td>
                       <td className="px-6 py-4 text-right">
                         <Link
-                          href={`/miniapps/${app.id}?tab=versions`}
+                          href={miniAppPath(app, '?tab=versions')}
                           className="inline-flex items-center gap-1 text-xs font-bold text-accent-600 dark:text-accent-400 hover:underline"
                         >
                           <span>{hasPendingCandidate ? 'Compare MA' : 'View Versions'}</span>
@@ -1065,7 +1066,7 @@ export default function ReleasesPage() {
                     <div className="flex items-center gap-3 min-w-0">
                       <AppLogoAvatar logo={app.logo} name={app.name} size="md" />
                       <div className="min-w-0">
-                        <Link href={`/miniapps/${app.id}`} className="font-bold text-sm text-slate-900 dark:text-white hover:text-brand-600 transition-colors block truncate">
+                        <Link href={miniAppPath(app)} className="font-bold text-sm text-slate-900 dark:text-white hover:text-brand-600 transition-colors block truncate">
                           {app.name || 'Unknown'}
                         </Link>
                         <div className="font-mono text-xs text-slate-400 truncate">{pkgSubtitle}</div>
@@ -1106,7 +1107,7 @@ export default function ReleasesPage() {
                       {showStageBadge && <VersionStageBadge app={app} showPrefix={true} />}
                     </div>
                     <Link
-                      href={`/miniapps/${app.id}?tab=versions`}
+                      href={miniAppPath(app, '?tab=versions')}
                       className="inline-flex items-center gap-1 text-xs font-bold text-accent-600 dark:text-accent-400 hover:underline shrink-0"
                     >
                       <span>{hasPendingCandidate ? 'Compare MA' : 'View Versions'}</span>

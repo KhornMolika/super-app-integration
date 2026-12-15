@@ -30,6 +30,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RbacGuard } from '../access-control/guards/rbac.guard';
 import { stripNativeSdkServerKeys } from './helpers/native-sdk-config.helper';
 import { UrlProbeHelper } from './helpers/url-probe.helper';
+import { MiniAppIdentifierPipe } from './helpers/miniapp-identifier.pipe';
 import {
   maskMiniAppCredentials,
   secureFlutterIntegrationConfig,
@@ -60,9 +61,8 @@ import { CapabilityGateService } from '../capabilities/capability-gate.service';
 import { QueryMiniAppsDto } from './dto/query-miniapps.dto';
 import { QueryIssuesDto } from './dto/query-issues.dto';
 import { PaginationQueryDto } from '../common/dto/pagination-query.dto';
-import { AppStatus, appVersionStage, revisionRowOf } from './status/app-status';
-import { computeAllowedActions } from './status/allowed-actions';
-import { effectivePermissions } from '../access-control/guards/rbac.guard';
+import { AppStatus, appVersionStage } from './status/app-status';
+import { MiniAppAllowedActionsService } from './status/allowed-actions.service';
 
 function retirementActor(req: any): RetirementActor {
   const user = req?.user ?? {};
@@ -83,6 +83,7 @@ export class MiniappsController {
     @Optional() private readonly capabilityGate?: CapabilityGateService,
     @Optional() private readonly runs?: MiniAppRunsService,
     @Optional() private readonly versionRows?: MiniAppVersionsService,
+    @Optional() private readonly allowedActions?: MiniAppAllowedActionsService,
   ) {}
 
   /** Loads the app and throws 404/403 unless the caller holds `level` on it. */
@@ -337,7 +338,17 @@ export class MiniappsController {
     const user = req?.user;
     const roles = user?.roles || [];
     try {
-      return await this.miniappService.findAll(query, roles, user);
+      const result = await this.miniappService.findAll(query, roles, user);
+      if (!this.allowedActions) return result;
+      if (Array.isArray(result)) {
+        return this.allowedActions.attachToList(result, user);
+      }
+      const page = result as any;
+      if (!Array.isArray(page?.data)) return result;
+      return {
+        ...page,
+        data: await this.allowedActions.attachToList(page.data, user),
+      };
     } catch (error: any) {
       console.error('FIND ALL ERROR:', error);
       throw new HttpException(
@@ -464,7 +475,7 @@ export class MiniappsController {
   @Post(':id/verify-domain')
   @RequirePermissions('miniapp:update')
   async verifyDomain(
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', MiniAppIdentifierPipe) id: string,
     @Req() req: any,
     @Body()
     body?: {
@@ -487,7 +498,7 @@ export class MiniappsController {
   @Get(':id/registration')
   @RequirePermissions('miniapp:read')
   async getRegistrationState(
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', MiniAppIdentifierPipe) id: string,
     @Req() req?: any,
   ) {
     await this.require(id, req, MiniAppAccess.VIEW);
@@ -497,7 +508,7 @@ export class MiniappsController {
   @Post(':id/validate')
   @RequirePermissions('miniapp:update')
   async validateRegistration(
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', MiniAppIdentifierPipe) id: string,
     @Req() req?: any,
   ) {
     await this.require(id, req, MiniAppAccess.MAINTAIN);
@@ -507,7 +518,7 @@ export class MiniappsController {
   @Post(':id/submit')
   @RequirePermissions('miniapp:update')
   async submitForReview(
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', MiniAppIdentifierPipe) id: string,
     @Req() req: any,
     @Body() body?: SubmitReviewDto | any,
   ) {
@@ -523,7 +534,7 @@ export class MiniappsController {
   @Post(':id/rescan')
   @RequirePermissions('miniapp:update')
   async rescan(
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', MiniAppIdentifierPipe) id: string,
     @Body() body: RescanDto,
     @Req() req: any,
   ) {
@@ -540,7 +551,7 @@ export class MiniappsController {
   @Post(':id/publish-package')
   @RequirePermissions('miniapp:approve')
   async publishPackage(
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', MiniAppIdentifierPipe) id: string,
     @Req() req: any,
   ) {
     await this.require(id, req, MiniAppAccess.ADMIN);
@@ -550,7 +561,7 @@ export class MiniappsController {
   @Post(':id/cancel-validation')
   @RequirePermissions('miniapp:update')
   async cancelValidation(
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', MiniAppIdentifierPipe) id: string,
     @Req() req: any,
   ) {
     await this.require(id, req, MiniAppAccess.EDIT);
@@ -559,14 +570,14 @@ export class MiniappsController {
 
   @Post(':id/approve')
   @RequirePermissions('miniapp:approve')
-  async approve(@Param('id', ParseUUIDPipe) id: string, @Req() req: any) {
+  async approve(@Param('id', MiniAppIdentifierPipe) id: string, @Req() req: any) {
     await this.require(id, req, MiniAppAccess.ADMIN);
     return this.miniappService.approve(id, req.user.sub);
   }
 
   @Post(':id/codegen')
   @RequirePermissions('miniapp:approve')
-  async rerunCodegen(@Param('id', ParseUUIDPipe) id: string, @Req() req: any) {
+  async rerunCodegen(@Param('id', MiniAppIdentifierPipe) id: string, @Req() req: any) {
     await this.require(id, req, MiniAppAccess.ADMIN);
     return this.miniappService.rerunNativeSdkCodegen(id, req.user.sub);
   }
@@ -574,7 +585,7 @@ export class MiniappsController {
   @Post(':id/request-changes')
   @RequirePermissions('miniapp:approve')
   async requestChanges(
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', MiniAppIdentifierPipe) id: string,
     @Body() body: StructuredReviewDecisionDto | ReasonDto | any,
     @Req() req: any,
   ) {
@@ -585,7 +596,7 @@ export class MiniappsController {
 
   @Post(':id/start-testing')
   @RequirePermissions('miniapp:approve')
-  async startTesting(@Param('id', ParseUUIDPipe) id: string, @Req() req: any) {
+  async startTesting(@Param('id', MiniAppIdentifierPipe) id: string, @Req() req: any) {
     await this.require(id, req, MiniAppAccess.ADMIN);
     return this.miniappService.startTesting(id, req.user.sub);
   }
@@ -593,7 +604,7 @@ export class MiniappsController {
   /** TESTING -> READY_TO_PUBLISH: the test build works; the app can then be activated/published. */
   @Post(':id/pass-testing')
   @RequirePermissions('miniapp:update')
-  async passTesting(@Param('id', ParseUUIDPipe) id: string, @Req() req: any) {
+  async passTesting(@Param('id', MiniAppIdentifierPipe) id: string, @Req() req: any) {
     await this.require(id, req, MiniAppAccess.EDIT);
     return this.miniappService.passTesting(id, req.user.sub);
   }
@@ -601,7 +612,7 @@ export class MiniappsController {
   /** Takes a version back to DRAFT (from review, changes requested, testing or ready to publish). */
   @Post(':id/revert-to-draft')
   @RequirePermissions('miniapp:update')
-  async revertToDraft(@Param('id', ParseUUIDPipe) id: string, @Req() req: any) {
+  async revertToDraft(@Param('id', MiniAppIdentifierPipe) id: string, @Req() req: any) {
     await this.require(id, req, MiniAppAccess.EDIT);
     return this.miniappService.revertToDraft(id, req.user?.sub);
   }
@@ -609,7 +620,7 @@ export class MiniappsController {
   // Production switch: SUPER_ADMIN only (miniapp:publish / miniapp:rollback).
   @Post(':id/activate')
   @RequirePermissions('miniapp:publish')
-  async activate(@Param('id', ParseUUIDPipe) id: string, @Req() req: any) {
+  async activate(@Param('id', MiniAppIdentifierPipe) id: string, @Req() req: any) {
     await this.require(id, req, MiniAppAccess.ADMIN);
     return this.miniappService.activate(id, req.user.sub);
   }
@@ -617,7 +628,7 @@ export class MiniappsController {
   @Post(':id/publish-revision')
   @RequirePermissions('miniapp:publish')
   async publishRevision(
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', MiniAppIdentifierPipe) id: string,
     @Req() req: any,
   ) {
     await this.require(id, req, MiniAppAccess.ADMIN);
@@ -628,7 +639,7 @@ export class MiniappsController {
   @Post(':id/revision/delete')
   @RequirePermissions('miniapp:update')
   async deleteRevision(
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', MiniAppIdentifierPipe) id: string,
     @Body('reason') reason: string,
     @Req() req: any,
   ) {
@@ -640,7 +651,7 @@ export class MiniappsController {
   @Post(':id/discard-revision')
   @RequirePermissions('miniapp:update')
   async discardRevision(
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', MiniAppIdentifierPipe) id: string,
     @Body('reason') reason: string,
     @Req() req: any,
   ) {
@@ -653,7 +664,7 @@ export class MiniappsController {
   @Post(':id/suspend')
   @RequirePermissions('miniapp:suspend')
   async suspend(
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', MiniAppIdentifierPipe) id: string,
     @Body() body: { reason?: string; requestArchive?: boolean },
     @Req() req: any,
   ) {
@@ -663,7 +674,7 @@ export class MiniappsController {
 
   @Post(':id/resume')
   @RequirePermissions('miniapp:suspend')
-  async resume(@Param('id', ParseUUIDPipe) id: string, @Req() req: any) {
+  async resume(@Param('id', MiniAppIdentifierPipe) id: string, @Req() req: any) {
     await this.require(id, req, MiniAppAccess.ADMIN);
     return this.miniappService.resume(id, retirementActor(req));
   }
@@ -671,7 +682,7 @@ export class MiniappsController {
   @Post(':id/request-archive')
   @RequirePermissions('miniapp:suspend')
   async requestArchive(
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', MiniAppIdentifierPipe) id: string,
     @Body('reason') reason: string,
     @Req() req: any,
   ) {
@@ -682,7 +693,7 @@ export class MiniappsController {
   @Post(':id/archive')
   @RequirePermissions('miniapp:suspend')
   async archive(
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', MiniAppIdentifierPipe) id: string,
     @Body('reason') reason: string,
     @Req() req: any,
   ) {
@@ -693,7 +704,7 @@ export class MiniappsController {
   @Post(':id/decline-archive')
   @RequirePermissions('miniapp:suspend')
   async declineArchive(
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', MiniAppIdentifierPipe) id: string,
     @Body('reason') reason: string,
     @Req() req: any,
   ) {
@@ -703,14 +714,14 @@ export class MiniappsController {
 
   @Post(':id/restore')
   @RequirePermissions('miniapp:suspend')
-  async restore(@Param('id', ParseUUIDPipe) id: string, @Req() req: any) {
+  async restore(@Param('id', MiniAppIdentifierPipe) id: string, @Req() req: any) {
     await this.require(id, req, MiniAppAccess.ADMIN);
     return this.miniappService.restore(id, retirementActor(req));
   }
 
   @Get(':id/activities')
   @RequirePermissions('miniapp:read')
-  async getActivities(@Param('id', ParseUUIDPipe) id: string, @Req() req: any) {
+  async getActivities(@Param('id', MiniAppIdentifierPipe) id: string, @Req() req: any) {
     await this.require(id, req, MiniAppAccess.VIEW);
     return this.miniappService.getActivities(id);
   }
@@ -723,109 +734,19 @@ export class MiniappsController {
    */
   @Get(':id/allowed-actions')
   @RequirePermissions('miniapp:read')
-  async getAllowedActions(@Param('id') id: string, @Req() req: any) {
+  async getAllowedActions(@Param('id', MiniAppIdentifierPipe) id: string, @Req() req: any) {
     const { app, level } = await this.require(id, req, MiniAppAccess.VIEW);
     const loaded = (await this.miniappService.findOne(app.id)) ?? app;
-    return this.allowedActionsFor(loaded, level, req.user);
-  }
-
-  private async allowedActionsFor(
-    app: any,
-    level: MiniAppAccess,
-    user: any,
-  ) {
-    const versions: any[] = Array.isArray(app?.versions) ? app.versions : [];
-    const working = revisionRowOf(versions);
-    const active = versions.find((v) => v?.status === 'ACTIVE') ?? null;
-    const appStatus = app?.appStatus ?? AppStatus.DRAFT;
-    const stage =
-      working?.status ??
-      app?.versionStage ??
-      (appStatus === AppStatus.DRAFT ? 'DRAFT' : null);
-
-    // The version being worked on (a live app's revision, or an unreleased
-    // app's working row) is judged by its own scan. Fail closed when it is
-    // not PASSED or the scan carries no passedAt.
-    const pending = app?.pendingRevision;
-    const scanPassed = Boolean(
-      this.runs && working?.id
-        ? await this.runs.passedScanAtForVersion(app.id, working.id)
-        : pending && typeof pending === 'object'
-          ? pending.validationStatus === 'PASSED'
-          : app?.validationStatus === 'PASSED',
-    );
-
-    const everLive =
-      Boolean(app?.liveVersionId) ||
-      versions.some((v) => v?.status === 'ACTIVE');
-
-    // Resume needs a scan of the ACTIVE version that passed *after* the
-    // suspension (suspendedAt is the SUSPENDED event's timestamp).
-    let scanPassedAfterSuspension = false;
-    const suspendedAt = app?.suspension?.suspendedAt;
-    if (appStatus === AppStatus.SUSPENDED && active?.id && suspendedAt && this.runs) {
-      const passedAt = await this.runs.passedScanAtForVersion(app.id, active.id);
-      scanPassedAfterSuspension = Boolean(
-        passedAt &&
-          new Date(passedAt).getTime() > new Date(suspendedAt).getTime(),
-      );
+    if (this.allowedActions) {
+      return this.allowedActions.forApp(loaded, req.user, level);
     }
-
-    // PREVIOUS + PASSED scan, filtered server-side. The client never re-filters.
-    const rollbackTargets: Array<{
-      versionId: string;
-      version: string;
-      passedAt: string;
-    }> = [];
-    if (this.runs) {
-      for (const v of versions) {
-        if (String(v?.status || '').toUpperCase() !== 'PREVIOUS' || !v?.id) continue;
-        const passedAt = await this.runs.passedScanAtForVersion(app.id, v.id);
-        if (passedAt) {
-          rollbackTargets.push({
-            versionId: v.id,
-            version: v.version,
-            passedAt: passedAt.toISOString(),
-          });
-        }
-      }
-    }
-
-    const hasRunningJob =
-      ['QUEUED', 'RUNNING'].includes(
-        String(app?.validationStatus ?? '').toUpperCase(),
-      ) ||
-      ['QUEUED', 'BUILDING', 'RUNNING'].includes(
-        String(app?.buildStatus ?? '').toUpperCase(),
-      );
-
-    return computeAllowedActions({
-      appStatus,
-      stage,
-      integrationMethod: app?.integrationMethod,
-      everLive,
-      hasActiveVersion: Boolean(active),
-      hasWorkingRow: Boolean(working),
-      hasVersionPastDraft: versions.some((v) => v?.status !== 'DRAFT'),
-      archiveRequested: Boolean(app?.archiveRequest),
-      rollbackRequested: Boolean(app?.rollbackRequest),
-      scanPassed,
-      scanPassedAfterSuspension,
-      shippedReleaseVersion: active?.shippedReleaseVersion ?? null,
-      buildStatus: app?.buildStatus,
-      assemblyInFlight: false,
-      hasRunningJob,
-      rollbackTargets,
-      accessLevel: level,
-      permissions: effectivePermissions(user),
-      isSuperAdmin: isSuperAdmin(user),
-    });
+    return { phase: 'draft', actions: {}, reasons: {}, targets: { rollback: [] } };
   }
 
   @Get(':id/collaborators')
   @RequirePermissions('miniapp:read')
   async getCollaborators(
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', MiniAppIdentifierPipe) id: string,
     @Req() req: any,
   ) {
     await this.require(id, req, MiniAppAccess.VIEW);
@@ -835,7 +756,7 @@ export class MiniappsController {
   @Post(':id/collaborators')
   @RequirePermissions('miniapp:update')
   async addCollaborator(
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', MiniAppIdentifierPipe) id: string,
     @Body() body: AddCollaboratorDto,
     @Req() req: any,
   ) {
@@ -851,7 +772,7 @@ export class MiniappsController {
   @Delete(':id/collaborators/:userId')
   @RequirePermissions('miniapp:update')
   async removeCollaborator(
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', MiniAppIdentifierPipe) id: string,
     @Param('userId', ParseUUIDPipe) userId: string,
     @Req() req: any,
   ) {
@@ -874,7 +795,7 @@ export class MiniappsController {
   @Post(':id/transfer-ownership')
   @RequirePermissions('miniapp:update')
   async transferOwnership(
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', MiniAppIdentifierPipe) id: string,
     @Body() body: TransferOwnershipDto,
     @Req() req: any,
   ) {
@@ -893,7 +814,7 @@ export class MiniappsController {
 
   @Post(':id/preview-token')
   @RequirePermissions('miniapp:read')
-  async getPreviewTokenPost(@Param('id') id: string, @Req() req: any) {
+  async getPreviewTokenPost(@Param('id', MiniAppIdentifierPipe) id: string, @Req() req: any) {
     try {
       await this.require(id, req, MiniAppAccess.VIEW);
     } catch {
@@ -904,7 +825,7 @@ export class MiniappsController {
 
   @Get(':id/preview-token')
   @RequirePermissions('miniapp:read')
-  async getPreviewTokenGet(@Param('id') id: string, @Req() req: any) {
+  async getPreviewTokenGet(@Param('id', MiniAppIdentifierPipe) id: string, @Req() req: any) {
     try {
       await this.require(id, req, MiniAppAccess.VIEW);
     } catch {
@@ -915,7 +836,7 @@ export class MiniappsController {
 
   @Get(':id')
   @RequirePermissions('miniapp:read')
-  async findOne(@Param('id', ParseUUIDPipe) id: string, @Req() req?: any) {
+  async findOne(@Param('id', MiniAppIdentifierPipe) id: string, @Req() req?: any) {
     const { level } = await this.require(id, req, MiniAppAccess.VIEW);
     const app = await this.miniappService.findOne(id);
     if (!app) throw new NotFoundException('MiniApp not found');
@@ -941,7 +862,7 @@ export class MiniappsController {
   @Patch(':id/info')
   @RequirePermissions('miniapp:update')
   async updateInfo(
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', MiniAppIdentifierPipe) id: string,
     @Body() body: Record<string, any>,
     @Req() req: any,
   ) {
@@ -957,7 +878,7 @@ export class MiniappsController {
   @Patch(':id')
   @RequirePermissions('miniapp:update')
   async update(
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', MiniAppIdentifierPipe) id: string,
     @Body() updateData: UpdateMiniAppDto,
     @Req() req: any,
   ) {
@@ -998,7 +919,7 @@ export class MiniappsController {
   @Delete(':id')
   @RequirePermissions('miniapp:update')
   async remove(
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', MiniAppIdentifierPipe) id: string,
     @Query('confirm') confirm: string | undefined,
     @Req() req: any,
   ) {
@@ -1009,7 +930,7 @@ export class MiniappsController {
   @Get(':id/versions')
   @RequirePermissions('miniapp:read')
   async getVersions(
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', MiniAppIdentifierPipe) id: string,
     @Req() req: any,
     @Query() query: PaginationQueryDto,
   ) {
@@ -1021,7 +942,7 @@ export class MiniappsController {
   @Get(':id/version-capabilities')
   @RequirePermissions('miniapp:read')
   async getVersionCapabilities(
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', MiniAppIdentifierPipe) id: string,
     @Req() req: any,
   ) {
     await this.require(id, req, MiniAppAccess.VIEW);
@@ -1032,7 +953,7 @@ export class MiniappsController {
   @Get(':id/scans')
   @RequirePermissions('miniapp:read')
   async getScans(
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', MiniAppIdentifierPipe) id: string,
     @Req() req: any,
     @Query() query: PaginationQueryDto & { version?: string; scope?: any },
   ) {
@@ -1044,7 +965,7 @@ export class MiniappsController {
   @Get(':id/builds')
   @RequirePermissions('miniapp:read')
   async getBuilds(
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', MiniAppIdentifierPipe) id: string,
     @Req() req: any,
     @Query() query: PaginationQueryDto & { version?: string },
   ) {
@@ -1056,7 +977,7 @@ export class MiniappsController {
   @Get(':id/versions/:version/report')
   @RequirePermissions('miniapp:read')
   async getVersionReport(
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', MiniAppIdentifierPipe) id: string,
     @Param('version') version: string,
     @Req() req: any,
   ) {
@@ -1067,7 +988,7 @@ export class MiniappsController {
   @Get(':id/diff')
   @RequirePermissions('miniapp:read')
   async getDiff(
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', MiniAppIdentifierPipe) id: string,
     @Req() req: any,
     @Query('baseVersion') baseVersion?: string,
     @Query('targetVersion') targetVersion?: string,
@@ -1080,7 +1001,7 @@ export class MiniappsController {
   @Post(':id/rollback')
   @RequirePermissions('miniapp:rollback')
   async rollback(
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', MiniAppIdentifierPipe) id: string,
     @Body()
     body: {
       targetVersion?: string;
@@ -1104,7 +1025,7 @@ export class MiniappsController {
   @Post(':id/rollback-request')
   @RequirePermissions('miniapp:update')
   async requestRollback(
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', MiniAppIdentifierPipe) id: string,
     @Body()
     body: { targetVersionId?: string; targetVersion?: string; reason?: string },
     @Req() req: any,
@@ -1116,7 +1037,7 @@ export class MiniappsController {
   @Post(':id/rollback-request/cancel')
   @RequirePermissions('miniapp:update')
   async cancelRollbackRequest(
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', MiniAppIdentifierPipe) id: string,
     @Body() body: { note?: string; reason?: string },
     @Req() req: any,
   ) {
@@ -1132,7 +1053,7 @@ export class MiniappsController {
   @Post(':id/decide-rollback')
   @RequirePermissions('miniapp:rollback')
   async decideRollback(
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', MiniAppIdentifierPipe) id: string,
     @Body()
     body: { decision?: string; approve?: boolean; note?: string; reason?: string },
     @Req() req: any,
@@ -1144,7 +1065,7 @@ export class MiniappsController {
   @Post(':id/notify-developer')
   @RequirePermissions('miniapp:approve')
   async notifyDeveloper(
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', MiniAppIdentifierPipe) id: string,
     @Body()
     body: {
       subject?: string;
@@ -1162,7 +1083,7 @@ export class MiniappsController {
   @Post(':id/invite-token')
   @RequirePermissions('miniapp:read')
   async createInviteToken(
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', MiniAppIdentifierPipe) id: string,
     @Body('expiresIn') expiresIn: string,
     @Req() req: any,
   ) {
@@ -1177,7 +1098,7 @@ export class MiniappsController {
 
   @Get(':id/artifacts/test-apk')
   async downloadTestApk(
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', MiniAppIdentifierPipe) id: string,
     @Query('version') version: string,
     @Query('token') inviteToken: string,
     @Req() req: any,
@@ -1195,7 +1116,7 @@ export class MiniappsController {
 
   @Get(':id/artifacts/release-apk')
   async downloadReleaseApk(
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', MiniAppIdentifierPipe) id: string,
     @Query('version') version: string,
     @Query('token') inviteToken: string,
     @Req() req: any,
@@ -1213,7 +1134,7 @@ export class MiniappsController {
 
   @Get(':id/artifacts/download')
   async downloadArtifact(
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', MiniAppIdentifierPipe) id: string,
     @Query('type') type: 'test' | 'release',
     @Query('version') version: string,
     @Query('token') inviteToken: string,

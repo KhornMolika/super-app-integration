@@ -21,6 +21,8 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { forMiniApp, useLiveRefresh } from '@/lib/realtime';
+import { miniAppPathKey } from '@/lib/miniapp-routes';
+import { useCanonicalMiniAppPath } from '@/hooks/useCanonicalMiniAppPath';
 
 function MiniAppPipelinePageContent() {
   const params = useParams();
@@ -51,6 +53,8 @@ function MiniAppPipelinePageContent() {
   useEffect(() => {
     fetchApp();
   }, [fetchApp]);
+  useCanonicalMiniAppPath(id, miniApp);
+  const routeKey = miniAppPathKey(miniApp) || id;
 
   if (loading) {
     return (
@@ -74,7 +78,7 @@ function MiniAppPipelinePageContent() {
           {error || 'Unable to retrieve MiniApp package pipeline telemetry.'}
         </p>
         <Link
-          href={`/miniapps/${id}`}
+          href={`/miniapps/${routeKey}`}
           className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white dark:bg-slate-800 text-sm font-semibold text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 transition-colors shadow-sm"
         >
           <ArrowLeft className="w-4 h-4" />
@@ -93,7 +97,7 @@ function MiniAppPipelinePageContent() {
             MiniApps
           </Link>
           <span>/</span>
-          <Link href={`/miniapps/${id}`} className="hover:text-slate-900 dark:hover:text-slate-200 transition-colors truncate max-w-[150px]">
+          <Link href={`/miniapps/${routeKey}`} className="hover:text-slate-900 dark:hover:text-slate-200 transition-colors truncate max-w-[150px]">
             {miniApp.name || miniApp.appId}
           </Link>
           <span>/</span>
@@ -112,7 +116,7 @@ function MiniAppPipelinePageContent() {
             <span>Refresh Telemetry</span>
           </button>
           <Link
-            href={`/miniapps/${id}?tab=versions`}
+            href={`/miniapps/${routeKey}?tab=versions`}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors shadow-sm"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
@@ -178,7 +182,7 @@ function MiniAppPipelinePageContent() {
         </div>
 
         <PackagePublishPanel
-          miniAppId={id}
+          miniAppId={routeKey}
           formData={miniApp}
           canPublish={can('miniapp:approve')}
           onRefresh={fetchApp}

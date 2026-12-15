@@ -95,9 +95,10 @@ export function useMiniAppDetail(id: string, can: (permission: string) => boolea
           const paramsToCheck: { appId?: string; name?: string; excludeId?: string } = {};
           if (formData.appId && !errors.appId) paramsToCheck.appId = formData.appId;
           if (formData.name && !errors.name) paramsToCheck.name = formData.name;
-          if (id) paramsToCheck.excludeId = id;
 
           if (paramsToCheck.appId || paramsToCheck.name) {
+            // Send the row UUID when known; the backend also resolves slugs/App IDs.
+            paramsToCheck.excludeId = formData.id || id || undefined;
             const data = await miniappsApi.checkExists(paramsToCheck);
             if (data) {
               setLocalErrors((prev) => {
@@ -112,7 +113,7 @@ export function useMiniAppDetail(id: string, can: (permission: string) => boolea
       }, 600);
       return () => clearTimeout(timeoutId);
     }
-  }, [formData.appId, formData.name, formData.ownerEmail, formData.supportEmail, formData.logo, formData.integrationMethod, formData.integrationConfigWebView?.productionUrl, id]);
+  }, [formData.appId, formData.name, formData.ownerEmail, formData.supportEmail, formData.logo, formData.integrationMethod, formData.integrationConfigWebView?.productionUrl, id, formData.id]);
 
   // Aggregate active integration errors
   const rawErrors = { ...localErrors, ...(formData.validationErrors || {}) };
@@ -479,7 +480,10 @@ export function useMiniAppDetail(id: string, can: (permission: string) => boolea
 
         const statusUpper = (appData.status || '').toUpperCase();
         const valStatusUpper = (appData.validationStatus || '').toUpperCase();
-        if (statusUpper === 'PROCESSING' || valStatusUpper === 'RUNNING') {
+        if (
+          statusUpper === 'PROCESSING' ||
+          ['RUNNING', 'QUEUED', 'PENDING'].includes(valStatusUpper)
+        ) {
           return;
         }
 
@@ -507,6 +511,18 @@ export function useMiniAppDetail(id: string, can: (permission: string) => boolea
       }
     } catch (_) { }
   }, [id, fetchApp]);
+  /** Opens the shared scan-progress modal and follows the scan until it settles. */
+  const startValidationWatch = useCallback(() => {
+    setModalState({
+      isOpen: true,
+      status: 'loading',
+      createdId: formDataIdRef.current || id,
+      integrationMethod: formData.integrationMethod,
+      securityChecks: formData.securityChecks,
+      stages: formData.validationStages,
+    });
+    setAwaitingValidation(true);
+  }, [id, formData.integrationMethod, formData.securityChecks, formData.validationStages]);
   useLiveRefresh(forMiniApp([id, formData.id], ['miniapp', 'scan', 'issue']), checkValidation, {
     enabled: awaitingValidation,
     debounceMs: 250,
@@ -1072,6 +1088,7 @@ export function useMiniAppDetail(id: string, can: (permission: string) => boolea
     setCustomPermission,
     modalState,
     setModalState,
+    startValidationWatch,
     buildModalState,
     setBuildModalState,
     revisionModalOpen,

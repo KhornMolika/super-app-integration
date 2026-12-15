@@ -71,6 +71,9 @@ import {
 import { versionsServiceFor, persistAppVersions } from './versions/miniapp-versions.service';
 import { stageOfLifecycle } from './status/app-status';
 
+const MINIAPP_UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 @Injectable()
 export class MiniappsService implements OnApplicationBootstrap {
   private readonly logger = new Logger(MiniappsService.name);
@@ -128,13 +131,31 @@ export class MiniappsService implements OnApplicationBootstrap {
    * Scoped to the requested mini app with the caller's profile and preview claims.
    * A new unique jti and fresh timestamp are generated on every call.
    */
+  /**
+   * Resolves a MiniApp row UUID, public slug, or App ID to the row UUID.
+   * Returns the input unchanged when it already looks like a UUID.
+   */
+  async resolveIdentifier(identifier: string): Promise<string | null> {
+    const raw = String(identifier ?? '').trim();
+    if (!raw) return null;
+    if (MINIAPP_UUID_PATTERN.test(raw)) return raw;
+
+    const app = await this.miniappRepository
+      .createQueryBuilder('app')
+      .select(['app.id'])
+      .where('LOWER(app.slug) = LOWER(:slug)', { slug: raw })
+      .orWhere('app.appId = :appId', { appId: raw })
+      .getOne();
+    return app?.id ?? null;
+  }
+
   async generatePreviewToken(idOrAppId: string, currentUser?: any) {
-    const UUID_PATTERN =
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    const where = UUID_PATTERN.test(idOrAppId)
-      ? { id: idOrAppId }
-      : { appId: idOrAppId };
-    const app = await this.miniappRepository.findOne({ where }).catch(() => null);
+    const resolvedId = await this.resolveIdentifier(idOrAppId);
+    const app = resolvedId
+      ? await this.miniappRepository
+          .findOne({ where: { id: resolvedId } })
+          .catch(() => null)
+      : null;
 
     const targetAppId = app?.appId || idOrAppId;
     const audiences = Array.from(
@@ -722,11 +743,17 @@ export class MiniappsService implements OnApplicationBootstrap {
     let nameExists = false;
     let slugExists = false;
 
+    // `excludeId` comes from the Backoffice as a row UUID, slug, or App ID.
+    // Resolve it to the UUID before comparing with the uuid `id` column.
+    const excludedUuid = excludeId
+      ? await this.resolveIdentifier(excludeId)
+      : null;
+
     if (appId) {
       const qb = this.miniappRepository
         .createQueryBuilder('app')
         .where('app.appId = :appId', { appId });
-      if (excludeId) qb.andWhere('app.id != :excludeId', { excludeId });
+      if (excludedUuid) qb.andWhere('app.id != :excludeId', { excludeId: excludedUuid });
       appIdExists = (await qb.getCount()) > 0;
     }
 
@@ -734,7 +761,7 @@ export class MiniappsService implements OnApplicationBootstrap {
       const qb = this.miniappRepository
         .createQueryBuilder('app')
         .where('LOWER(app.name) = LOWER(:name)', { name });
-      if (excludeId) qb.andWhere('app.id != :excludeId', { excludeId });
+      if (excludedUuid) qb.andWhere('app.id != :excludeId', { excludeId: excludedUuid });
       nameExists = (await qb.getCount()) > 0;
     }
 
@@ -742,7 +769,7 @@ export class MiniappsService implements OnApplicationBootstrap {
       const qb = this.miniappRepository
         .createQueryBuilder('app')
         .where('LOWER(app.slug) = LOWER(:slug)', { slug });
-      if (excludeId) qb.andWhere('app.id != :excludeId', { excludeId });
+      if (excludedUuid) qb.andWhere('app.id != :excludeId', { excludeId: excludedUuid });
       slugExists = (await qb.getCount()) > 0;
     }
 

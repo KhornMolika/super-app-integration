@@ -424,18 +424,23 @@ export class MiniappLifecycleHelper {
     app.validationStages = initialStages;
     if (app.pendingRevision && typeof app.pendingRevision === 'object') {
       // A live or suspended app's revision moves on its own row; the app keeps
-      // serving the ACTIVE version.
+      // serving the ACTIVE version. The revision stays DRAFT while the scan
+      // runs and only enters review when that scan passes.
       app.pendingRevision = {
         ...app.pendingRevision,
-        revisionStatus: 'PENDING_REVIEW',
+        revisionStatus: 'DRAFT',
         validationStatus: 'RUNNING',
+        validationStages: initialStages,
+        validationErrors: null,
+        validationReport: null,
         submittedAt,
       };
-    } else {
-      app.lifecycleStatus = 'PENDING_REVIEW';
-      (app as any).status = 'PENDING_REVIEW';
     }
+    // Unreleased app: also stay DRAFT until the scan passes. The scan itself
+    // starts below and its result moves the version to PENDING_REVIEW.
     app.validationStatus = 'RUNNING';
+    app.validationErrors = null;
+    app.validationReport = null;
     await this.miniappRepository.save(app);
     await persistAppVersions(this.miniappRepository, app);
     await this.runs?.syncScan(app, actorId);
@@ -1052,14 +1057,16 @@ export class MiniappLifecycleHelper {
     app.validationStatus = 'PASSED';
     if (
       !app.pendingRevision &&
-      ['DRAFT', 'SUBMITTED'].includes((app.lifecycleStatus || '').toUpperCase())
+      ['DRAFT', 'SUBMITTED', 'PENDING_REVIEW'].includes(
+        (app.lifecycleStatus || '').toUpperCase(),
+      )
     ) {
-      app.lifecycleStatus = 'IN_REVIEW';
+      app.lifecycleStatus = 'PENDING_REVIEW';
     } else if (app.pendingRevision) {
       app.pendingRevision = {
         ...app.pendingRevision,
         validationStatus: 'PASSED',
-        revisionStatus: 'IN_REVIEW',
+        revisionStatus: 'PENDING_REVIEW',
       };
     }
     app.validationStages = stages;
@@ -1287,11 +1294,9 @@ export class MiniappLifecycleHelper {
     const isRevision =
       Boolean(rev) && (appStatus === 'LIVE' || appStatus === 'SUSPENDED');
 
-    const method = String(
-      rev?.integrationMethod ?? app.integrationMethod ?? '',
-    ).toUpperCase();
-    const isCompiled = method === 'FLUTTER_PACKAGE' || method === 'NATIVE_SDK';
-    const nextApprovedStatus = isCompiled ? 'TESTING' : 'READY_TO_PUBLISH';
+    // Every integration method enters TESTING after approval. Compiled apps
+    // build a test APK there; WebView and Deep Link use sandbox QA only.
+    const nextApprovedStatus = 'TESTING';
 
     let sourceChanged = false;
     let approvedArchive: any = null;
@@ -1594,23 +1599,21 @@ export class MiniappLifecycleHelper {
     ) => Promise<void>,
   ) {
     const stage = appVersionStage(app);
-    const revertible = [
-      'PENDING_REVIEW',
-      'CHANGES_REQUESTED',
-      'TESTING',
-      'READY_TO_PUBLISH',
-    ];
+    const revertible = ['PENDING_REVIEW', 'CHANGES_REQUESTED'];
     if (stage === 'DRAFT') {
       throw new BadRequestException('This version is already a draft.');
     }
     if (!revertible.includes(stage)) {
       throw new BadRequestException(
-        `Only a version in review, with changes requested, in testing or ready to publish can be reverted to draft (current stage: ${stage || 'unknown'}).`,
+        `Only a version in review or with changes requested can be reverted to draft (current stage: ${stage || 'unknown'}).`,
       );
     }
 
     const oldVal = { stage, revision: app.pendingRevision ?? null };
-    if (app.pendingRevision && typeof app.pendingRevision === 'object') {
+    const liveRevision =
+      Boolean(app.pendingRevision) &&
+      typeof app.pendingRevision === 'object';
+    if (liveRevision) {
       // The live/suspended app's revision keeps its content on its own row.
       app.pendingRevision = {
         ...app.pendingRevision,
@@ -1625,6 +1628,11 @@ export class MiniappLifecycleHelper {
     }
     await this.miniappRepository.save(app);
     await persistAppVersions(this.miniappRepository, app);
+    if (!liveRevision) {
+      // Make the working version row DRAFT explicitly: reverting must keep
+      // every field already saved there and let the registration form resume.
+      await applyLifecycle(this.miniappRepository, app.id, 'DRAFT');
+    }
     // Cancel a running scan: the version must be scanned again after submit.
     await this.runs?.syncScan(app, actorId);
 
@@ -1712,6 +1720,18 @@ export class MiniappLifecycleHelper {
         'Nothing new to test: this app is live. Edit it to start a new version, then test that version.',
       );
     }
+    const method = String(
+      (app.pendingRevision?.integrationConfig && app.pendingRevision?.integrationMethod) ||
+      app.integrationMethod ||
+      ''
+    ).toUpperCase();
+    const isDynamic = method === 'WEBVIEW' || method === 'DEEP_LINK';
+    if (isDynamic) {
+      throw new BadRequestException(
+        'Test builds are only available for compiled MiniApps (Flutter Package or Native SDK). WebView and Deep Link apps are verified in sandbox preview.',
+      );
+    }
+
     // One test build at a time; a build silent for over two hours may be retried
     const since = await this.runs?.buildInProgressSince(id);
     if (since && Date.now() - since.getTime() < TEST_BUILD_RETRY_AFTER_MS) {
@@ -1725,13 +1745,6 @@ export class MiniappLifecycleHelper {
     // package from Nexus, so it is published from that archive when missing.
     await this.assertPackageInMinio(app, 'start the test build', true);
     await this.assertPackageInNexus(app, 'start the test build', true);
-
-    const method = String(
-      (app.pendingRevision?.integrationConfig && app.pendingRevision?.integrationMethod) ||
-      app.integrationMethod ||
-      ''
-    ).toUpperCase();
-    const isDynamic = method === 'WEBVIEW' || method === 'DEEP_LINK';
 
     if (
       (currentStatus === 'ACTIVE' ||

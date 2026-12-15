@@ -16,7 +16,7 @@ Simplify the MiniApp status model into **two orthogonal concepts** (plus transie
      * `DRAFT` — Saved by requester; not yet submitted.
      * `PENDING_REVIEW` — Submitted and awaiting security scan / Super Admin review *(scan progress is tracked on `mini_app_scans`: `QUEUED`, `RUNNING`, `PASSED`, `FAILED`)*.
      * `CHANGES_REQUESTED` — Reviewer requested fixes with structured feedback; the requester can only view the feedback and revert to `DRAFT`. No editing, no resubmit in this status.
-     * `TESTING` — Approved for compiled apps (`FLUTTER_PACKAGE` / `NATIVE_SDK`) and running/ready in test build *(build progress is tracked on `mini_app_builds`: `QUEUED`, `BUILDING`, `SUCCESS`, `FAILED`)*.
+     * `TESTING` - Approved for every integration method. Compiled apps (`FLUTTER_PACKAGE` / `NATIVE_SDK`) run the test build and produce a test APK; WebView / Deep Link use sandbox preview and manual QA only. *(build progress is tracked on `mini_app_builds`: `QUEUED`, `BUILDING`, `SUCCESS`, `FAILED`)*.
      * `READY_TO_PUBLISH` — Approved & verified; ready to publish to `ACTIVE` (and set `AppStatus` to `LIVE` if unreleased).
    * **Released (`isReleasedVersion`)**:
      * `ACTIVE` — Currently live in production.
@@ -45,7 +45,7 @@ READY_TO_PUBLISH ──(Publish / Activate)──► ACTIVE ──(Superseded)�
 | :--- | :--- | :--- |
 | `SUBMITTED` + `IN_REVIEW` | `PENDING_REVIEW` | One review state; scan progress is already shown by `validationStatus` (`QUEUED`/`RUNNING`/`PASSED`/`FAILED`). |
 | `REJECTED` + `CHANGES_REQUESTED` | `CHANGES_REQUESTED` | Single non-terminal feedback state. The only forward path is revert to `DRAFT`, then edit and submit again — editing the artifact a reviewer already saw would invalidate the review and its scan. |
-| `APPROVED` (idle post-approval state) | `TESTING` *(compiled)* / `READY_TO_PUBLISH` *(non-compiled)* | Eliminates the redundant two-click gap between **Approve** and **Start Testing**. |
+| `APPROVED` (idle post-approval state) | `TESTING` | Approval immediately enters Testing for every method; compiled apps build a test APK, non-compiled apps use sandbox QA. |
 | `TEST_PASSED` | `READY_TO_PUBLISH` | Makes the next action (**Publish** / **Activate**) immediately clear. |
 
 ---
@@ -54,12 +54,12 @@ READY_TO_PUBLISH ──(Publish / Activate)──► ACTIVE ──(Superseded)�
 
 ### By `AppStatus`
 * **`DRAFT`**: Controlled by the working version's `VersionStatus`. Delete app only while the app is `DRAFT` and no version ever passed `DRAFT`.
-* **`LIVE`**: `View`, `Sandbox`, `Download Test APK`, `Edit` (creates a new `DRAFT` revision), `Delete Revision` (revision row `DRAFT` only), `Request Rollback` (a `PREVIOUS` version with a passed scan), `Suspend` (`miniapp:suspend` + App Admin), `Archive` (Super Admin).
-* **`SUSPENDED`**: `View`, `Resume`, `Edit` (creates a new `DRAFT` revision while hidden), `Request Rollback`, `Request Archive`, `Archive` / `Decide Archive` (Super Admin).
+* **`LIVE`**: `View`, `Sandbox`, `Download Test APK`, `Edit` (creates a new `DRAFT` revision), `Delete Revision` (revision row `DRAFT` only), `Request Rollback` (a `PREVIOUS` version with a passed scan), `Suspend` (`miniapp:suspend` + App Admin), `Archive` (Platform Admin or Super Admin).
+* **`SUSPENDED`**: `View`, `Resume`, `Edit` (creates a new `DRAFT` revision while hidden), `Request Rollback`, `Archive` (Platform Admin or Super Admin).
 * **`ARCHIVED`**: `View` (read-only); Super Admin can `Restore` (to `DRAFT`) or `Delete Permanently`.
 
 ### By `VersionStatus`
-**Editing and submit exist only in `DRAFT`.** Revert to draft is the single audited path from any later working stage back
+**Editing and submit exist only in `DRAFT`.** Revert to draft is a requester-only action in `PENDING_REVIEW` / `CHANGES_REQUESTED` back
 to `DRAFT`; `CHANGES_REQUESTED` is view-feedback + revert only.
 
 `GET /miniapps/:id/allowed-actions` is the single source of truth for what a UI may show; gates read `appStatus` and the
@@ -67,18 +67,18 @@ version stage only, never `lifecycleStatus`/`availabilityStatus`.
 
 | VersionStatus | Requester / Maintainer Actions | Approve / Request changes (`miniapp:approve`, ADMIN) | Production switch (`SUPER_ADMIN` only) |
 | :--- | :--- | :--- | :--- |
-| **`DRAFT`** | View, Edit, Submit for Review, Delete app *(unreleased, no running job)*, Delete revision *(live/suspended app's draft revision, no build in flight)* | View | View |
-| **`PENDING_REVIEW`** | View, Revert to Draft | Approve *(scan `PASSED`; compiled → `TESTING`, non-compiled → `READY_TO_PUBLISH`; never publishes)*, Request Changes *(→ `CHANGES_REQUESTED`)* | View |
+| **`DRAFT`** | View, Edit, Submit for Review, Delete app *(unreleased, no running job)*, Delete revision *(live/suspended app draft revision, no build in flight)* | View only (Platform Admin / Super Admin) | View only |
+| **`PENDING_REVIEW`** | View, Revert to Draft | Approve *(scan `PASSED`; every integration method -> `TESTING`; never publishes)*, Request Changes *(-> `CHANGES_REQUESTED`)* | View |
 | **`CHANGES_REQUESTED`** | View feedback, Revert to Draft | View | View |
-| **`TESTING`** | View, Sandbox, Test APK, Pass Testing, Revert to Draft | Rebuild Test Build | View |
-| **`READY_TO_PUBLISH`** | View, Sandbox, Revert to Draft | View | Publish / Activate *(→ `ACTIVE`; makes an unreleased app `LIVE`, keeps a suspended app `SUSPENDED`)* |
+| **`TESTING`** | View, Sandbox, Pass Testing; compiled adds Test APK | View, Sandbox; compiled adds Test APK + Rebuild Test Build | View |
+| **`READY_TO_PUBLISH`** | View, Sandbox | View | Publish / Activate *(-> `ACTIVE`; makes an unreleased app `LIVE`, keeps a suspended app `SUSPENDED`)* |
 | **`ACTIVE`** | View, Sandbox, Edit *(stages a new `DRAFT` revision)* | View | Suspend / Archive / Rollback |
 | **`PREVIOUS`** | View, Request Rollback | View | Rollback *(displaced `ACTIVE` becomes `DEPRECATED`)* |
 | **`DEPRECATED`** | View | View | Force only |
 
 ### Roles and permissions (summary)
 * `SUPER_ADMIN` — all permissions, including `miniapp:publish` and `miniapp:rollback` (production switch), archive/restore/purge.
-* `PLATFORM_ADMIN` — review (`miniapp:approve`: approve + request changes), suspend/resume/request-archive (`miniapp:suspend`); resolves to per-app `ADMIN`; view-only on drafts (no `miniapp:update`). Cannot publish, activate or roll back.
+* `PLATFORM_ADMIN` — review (`miniapp:approve`: approve + request changes), suspend/resume/archive (`miniapp:suspend`); resolves to per-app `ADMIN`; view-only on drafts (no `miniapp:update`). Cannot publish, activate or roll back.
 * `ORG_ADMIN` / `MA_DEVELOPER` — own-app lifecycle (`miniapp:create/read/update/submit/delete`); ORG_ADMIN is org-wide.
 * `STAFF` — read only. `APP_REVIEWER` is removed (folded into `PLATFORM_ADMIN`); `miniapp:reject` is deleted.
 * Four-eyes approval is removed: approve records `selfApproved: true` in the audit; independence is enforced at the production switch.
@@ -98,7 +98,7 @@ version stage only, never `lifecycleStatus`/`availabilityStatus`.
 When migrating existing `mini_app_versions.status` rows:
 * `SUBMITTED`, `IN_REVIEW` → `PENDING_REVIEW`
 * `REJECTED` → `CHANGES_REQUESTED`
-* `APPROVED` → `TESTING` *(if compiled method)* or `READY_TO_PUBLISH` *(if non-compiled)*
+* `APPROVED` -> `TESTING` *(all integration methods; compiled apps build a test APK, WebView / Deep Link use sandbox QA)*
 * `TEST_PASSED` → `READY_TO_PUBLISH`
 * `ACTIVE`, `PREVIOUS`, `DEPRECATED`, `DRAFT`, `CHANGES_REQUESTED`, `TESTING` → unchanged
 
@@ -110,11 +110,11 @@ Legacy compatibility helpers (`stageOfLifecycle`, `lifecycleOf`) accept both leg
 
 1. **Backend Core Status & Migration**
    * Update [app-status.ts](file:///d:/Projects/fintect/superapp/superapp-poc/superapp_backend/src/miniapps/status/app-status.ts) and [miniapp-version.entity.ts](file:///d:/Projects/fintect/superapp/superapp-poc/superapp_backend/src/miniapps/entities/miniapp-version.entity.ts) to define unified `VersionStatus` (keeping `VersionStage` alias if needed internally during rollout).
-   * Add TypeORM migration to backfill `mini_app_versions.status` (`SUBMITTED`/`IN_REVIEW` → `PENDING_REVIEW`, `REJECTED` → `CHANGES_REQUESTED`, `APPROVED` → `TESTING`/`READY_TO_PUBLISH`, `TEST_PASSED` → `READY_TO_PUBLISH`) and update `status-sql.ts`.
+   * Add TypeORM migration to backfill legacy `mini_app_versions.status` values while preserving current `TESTING` rows for every integration method.
 2. **Backend Lifecycle & Consumers**
    * Update `miniapp-lifecycle.helper.ts`, `miniapp-mutation.helper.ts`, `miniapp-versions.service.ts`, `scan-finalizer.service.ts`, `build-inclusion.ts`, `release-assembly-verification.service.ts`, `mobile-auth.service.ts`, and notification helpers.
    * Key behavioral change in `approve()`:
-     * Compiled methods (`FLUTTER_PACKAGE`, `NATIVE_SDK`) transition directly to `TESTING` (and trigger the test build if not already running/passed), or `READY_TO_PUBLISH` for `infoOnly` / non-compiled apps (`WEBVIEW`, `DEEP_LINK`).
+     * All integration methods transition to `TESTING` after approval. Compiled methods (`FLUTTER_PACKAGE`, `NATIVE_SDK`) produce a test APK; `WEBVIEW` / `DEEP_LINK` skip the APK build and use sandbox preview plus Pass Testing.
 3. **Backoffice UI & Policy**
    * Update `miniappActions.ts`, `miniapp-edit-policy.ts`, `MiniAppStatusBadges.tsx`, `MiniAppLifecycleBanners.tsx`, `LifecycleFlow.tsx`, `VersionHistoryTab.tsx`, `miniapps/page.tsx`, `releases/page.tsx`, dashboard analytics/tables, and `miniapp.types.ts`.
 4. **Docs & Verification**

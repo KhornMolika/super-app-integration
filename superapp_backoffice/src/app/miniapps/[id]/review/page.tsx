@@ -37,6 +37,8 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { forMiniApp, useLiveRefresh } from '@/lib/realtime';
+import { miniAppPathKey } from '@/lib/miniapp-routes';
+import { useCanonicalMiniAppPath } from '@/hooks/useCanonicalMiniAppPath';
 
 type AuditSubTab = 'OVERVIEW' | 'PERMISSIONS' | 'WEBVIEW' | 'DEEPLINK' | 'SPECS' | 'DIFF' | 'NETWORK';
 
@@ -202,6 +204,8 @@ function MiniAppReviewPageContent() {
   useEffect(() => {
     fetchMiniAppAndVersions();
   }, [fetchMiniAppAndVersions]);
+  useCanonicalMiniAppPath(id, miniApp);
+  const routeKey = miniAppPathKey(miniApp) || id;
 
   const handleChangeBaseVersion = (newBase: string) => {
     setBaseVersion(newBase);
@@ -314,7 +318,7 @@ function MiniAppReviewPageContent() {
 
   if (loading) {
     return (
-      <div className="pt-[72px]">
+      <div>
         <LoadingScreen
           title="Loading Review Workspace..."
           subtitle="Fetching version comparison and capability data"
@@ -336,7 +340,7 @@ function MiniAppReviewPageContent() {
           {error || 'Unable to retrieve MiniApp version diff data.'}
         </p>
         <Link
-          href={`/miniapps/${id}`}
+          href={`/miniapps/${routeKey}`}
           className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white dark:bg-slate-800 text-sm font-semibold text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 transition-colors shadow-2xs"
         >
           <ArrowLeft className="w-4 h-4" />
@@ -420,10 +424,10 @@ function MiniAppReviewPageContent() {
   ];
 
   return (
-    <div className="w-full min-w-0 pt-[72px] pb-16">
+    <div className="w-full min-w-0 pb-16">
       {/* 1. Unified 2-Tier Sticky Command Header */}
       <ReviewDecisionBar
-        miniAppId={id}
+        miniAppId={routeKey}
         miniAppName={miniApp.name}
         logoUrl={
           miniApp.logo ||
@@ -458,7 +462,7 @@ function MiniAppReviewPageContent() {
       <div className="max-w-[1700px] mx-auto px-4 sm:px-6 pt-6 space-y-6 animate-in fade-in duration-300">
         {(miniApp.structuredFeedback?.checklist?.length > 0 || miniApp.rejectionReason) && (
           <ChangesRequestedBanner
-            miniAppId={id}
+            miniAppId={routeKey}
             status={miniApp.lifecycleStatus || miniApp.status}
             structuredFeedback={miniApp.structuredFeedback}
             legacyReason={miniApp.rejectionReason}
@@ -522,7 +526,7 @@ function MiniAppReviewPageContent() {
 
             {activeTab === 'SPECS' && (
               <ReviewSpecsTab
-                miniAppId={id}
+                miniAppId={routeKey}
                 integrationMethod={miniApp.integrationMethod}
                 packageName={
                   d?.integration?.flutterPackageName?.target ||

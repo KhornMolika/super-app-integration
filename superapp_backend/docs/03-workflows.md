@@ -15,10 +15,7 @@ stateDiagram-v2
     PENDING_REVIEW --> CHANGES_REQUESTED: request changes
     PENDING_REVIEW --> DRAFT: revert to draft (scan FAILED also resets to DRAFT)
     CHANGES_REQUESTED --> DRAFT: revert to draft (view feedback only before)
-    TESTING --> DRAFT: revert to draft
-    READY_TO_PUBLISH --> DRAFT: revert to draft
-    PENDING_REVIEW --> TESTING: Approve (compiled)
-    PENDING_REVIEW --> READY_TO_PUBLISH: Approve (non-compiled)
+    PENDING_REVIEW --> TESTING: Approve (all integration methods)
     TESTING --> READY_TO_PUBLISH: Pass Testing (developer/editor)
     READY_TO_PUBLISH --> ACTIVE: activate / publish (Super Admin only)
     ACTIVE --> DEPRECATED: displaced by publish or rollback
@@ -34,8 +31,8 @@ stateDiagram-v2
 | `DRAFT` | Working | Being authored or updated by the developer; the **only** editable and submittable stage; not yet in review |
 | `PENDING_REVIEW` | Working | Submitted for review; automated security scan (`QUEUED`/`RUNNING`/`PASSED`/`FAILED`) and Super Admin governance run here |
 | `CHANGES_REQUESTED` | Working | Returned by automated scan or reviewer with feedback; the requester views the feedback and can only revert to `DRAFT` (no editing, no resubmit in this status) |
-| `TESTING` | Working | Approved for compiled apps (`FLUTTER_PACKAGE`, `NATIVE_SDK`) and included in Stage 1 SuperApp test build (`buildType=debug`) |
-| `READY_TO_PUBLISH` | Working | Approved & verified (directly for non-compiled apps, or after QA pass testing for compiled apps); eligible for production activation |
+| `TESTING` | Working | Approved. Compiled apps (`FLUTTER_PACKAGE`, `NATIVE_SDK`) get a Stage 1 SuperApp test build and test APK; WebView / Deep Link use sandbox preview and manual QA without an APK build |
+| `READY_TO_PUBLISH` | Working | Approved and passed testing; eligible for production activation |
 | `ACTIVE` | Released | Live version served to end users (`mini_apps.liveVersionId` points here; `AppStatus = LIVE`) |
 | `PREVIOUS` | Released | Prior live version displaced by a newer `ACTIVE` release; kept for instant rollback |
 | `DEPRECATED` | Released | End-of-life historical release retained for audit traceability |
@@ -44,14 +41,14 @@ stateDiagram-v2
 
 | Action | Roles / Access | Effect |
 |---|---|---|
-| **Create / Edit** | Owner, `DEVELOPER` / `MAINTAINER` collaborator, Org Admin, Super Admin (`miniapp:update` + `EDIT`) | **Draft only**: `DRAFT` version row, or a live/suspended app with nothing in flight (stages a new `DRAFT` revision). 409 `MINIAPP_VERSION_NOT_EDITABLE` in any other stage; `CHANGES_REQUESTED` must be reverted first. Editing never submits and never starts a scan. |
+| **Create / Edit** | Owner, `DEVELOPER` / `MAINTAINER` collaborator, Org Admin, Super Admin (`miniapp:update` + `EDIT`) | **Draft only**: `DRAFT` version row, or a live/suspended app with nothing in flight (stages a new `DRAFT` revision). 409 `MINIAPP_VERSION_NOT_EDITABLE` in any other stage; `CHANGES_REQUESTED` must be reverted first. Editing never submits and never starts a scan. Draft apps/versions are view-only for Platform Admin and Super Admin. |
 | **Submit** | Owner, `DEVELOPER` / `MAINTAINER` collaborator, Org Admin, Super Admin (`miniapp:update` + `EDIT`) | DRAFT-only (`409` otherwise). Moves the version row to `PENDING_REVIEW`, records `submittedAt`, and starts a `MiniAppScan`. The only transition into review. |
-| **Approve** | Platform Admin / Super Admin (`MiniAppAccess.ADMIN`, `miniapp:approve`) | Requires `PENDING_REVIEW` and scan `PASSED`. Marks version capabilities `APPROVED`; compiled apps → `TESTING`, non-compiled → `READY_TO_PUBLISH`. **Never publishes** and never changes `liveVersionId`. No four-eyes: audits `selfApproved: true`. |
+| **Approve** | Platform Admin / Super Admin (`MiniAppAccess.ADMIN`, `miniapp:approve`) | Requires `PENDING_REVIEW` and scan `PASSED`. Marks version capabilities `APPROVED`; every integration method moves to `TESTING` (compiled apps build a test APK there, WebView/Deep Link use sandbox preview). **Never publishes** and never changes `liveVersionId`.
 | **Request Changes** | Platform Admin / Super Admin (`miniapp:approve`) | Stores the feedback, sets the version row (unreleased working row or live revision row) to `CHANGES_REQUESTED`, audits the decision, and notifies the developer. The requester must revert to `DRAFT` before editing. |
-| **Revert to Draft** | Owner / editor (`miniapp:update` + `EDIT`) | Allowed from `PENDING_REVIEW` / `CHANGES_REQUESTED` / `TESTING` / `READY_TO_PUBLISH`. Keeps the row and its content, sets `status = DRAFT`, clears `submittedAt`, cancels the scan, and audits `REVERTED_TO_DRAFT`. |
+| **Revert to Draft** | Owner / editor (`miniapp:update` + `EDIT`) | Allowed only in `PENDING_REVIEW` / `CHANGES_REQUESTED` (requester only). Keeps the row and its content, sets `status = DRAFT`, clears `submittedAt`, cancels the scan, and audits `REVERTED_TO_DRAFT`. |
 | **Pass Testing** | Owner / editor (`miniapp:update` + `EDIT`) | Requires stage `TESTING` and build not `FAILED`; advances the version to `READY_TO_PUBLISH`. |
 | **Approve / Request changes** | Platform Admin / Super Admin | See above; review decisions only. |
-| **Rebuild Test Build** | Platform Admin / Super Admin (`miniapp:approve`) | Requires stage `TESTING`, or a revision in `TESTING` / `READY_TO_PUBLISH`. |
+| **Rebuild Test Build** | Platform Admin / Super Admin (`miniapp:approve`) | Compiled apps only (`FLUTTER_PACKAGE`, `NATIVE_SDK`) in `TESTING`. |
 | **Activate / Publish** | **Super Admin only** (`miniapp:publish`) | Requires `READY_TO_PUBLISH` and scan `PASSED`. Promotes to `ACTIVE`, updates `liveVersionId`, and demotes any prior `ACTIVE` row to `PREVIOUS`. Sets `AppStatus = LIVE` only when the app is unreleased `DRAFT`; publishing a revision of a live app keeps `LIVE`, and of a suspended app keeps `SUSPENDED` (hidden until Resume). |
 | **Delete revision** | Owner / maintainer (`miniapp:update` + `MAINTAIN`) | Live or suspended app, revision row `DRAFT`, no build in flight (`DELETE_REVISION_BLOCKED_RELEASE_IN_FLIGHT`). Transactionally deletes scans/builds/capabilities for that version row, then the row; audits `DELETE_REVISION`. |
 | **Delete app** | Owner / admin (`miniapp:update` + `OWN`) | App `DRAFT`, never past `DRAFT` (no live/released row, no submitted version), no running scan/build; `409`/`400` otherwise. |
@@ -153,14 +150,14 @@ App availability transitions (`AppStatus`) are recorded as immutable rows in `mi
 stateDiagram-v2
     LIVE --> SUSPENDED: suspend (requires appStatus = LIVE; records SUSPENDED event)
     SUSPENDED --> LIVE: resume (needs serving scan passedAt > suspendedAt; compiled also shippedReleaseVersion)
-    LIVE --> ARCHIVED: archive (Super Admin only)
-    SUSPENDED --> ARCHIVED: archive (Super Admin only)
+    LIVE --> ARCHIVED: archive (Platform Admin or Super Admin)
+    SUSPENDED --> ARCHIVED: archive (Platform Admin or Super Admin)
     ARCHIVED --> DRAFT: restore (Super Admin only)
 ```
 
-- **Suspend / Resume** (`PLATFORM_ADMIN` or `SUPER_ADMIN`, `miniapp:suspend`, per-app `ADMIN`): Suspend only a `LIVE` app; only the `SUSPENDED` status event marks it hidden, and `suspendedAt` is that event's timestamp (no stored column; legacy `suspension.previousAvailability` is read for old rows only, never for a decision). Resume always targets `LIVE` and serves the current `ACTIVE` version unchanged. Resume gate: latest `PASSED` scan of that `ACTIVE` row with `passedAt > suspendedAt`, plus `shippedReleaseVersion` on the `ACTIVE` row for compiled apps (`RESUME_BLOCKED_SCAN_STALE`, `RESUME_BLOCKED_NOT_SHIPPED`). Suspend can optionally flag `requestArchive: true`.
+- **Suspend / Resume** (`PLATFORM_ADMIN` or `SUPER_ADMIN`, `miniapp:suspend`, per-app `ADMIN`): Suspend only a `LIVE` app; only the `SUSPENDED` status event marks it hidden, and `suspendedAt` is that event's timestamp (no stored column; legacy `suspension.previousAvailability` is read for old rows only, never for a decision). Resume always targets `LIVE` and serves the current `ACTIVE` version unchanged. Resume gate: latest `PASSED` scan of that `ACTIVE` row with `passedAt > suspendedAt`, plus `shippedReleaseVersion` on the `ACTIVE` row for compiled apps (`RESUME_BLOCKED_SCAN_STALE`, `RESUME_BLOCKED_NOT_SHIPPED`). Suspend does not offer an archive request: Platform Admin and Super Admin use Archive directly.
 - **Request / Decline Archive** (`miniapp:suspend`; decline is Super Admin only): Logs `ARCHIVE_REQUESTED` or `ARCHIVE_DECLINED` events for Super Admin review.
-- **Archive / Restore** (`SUPER_ADMIN` only): `archive` moves the app to read-only `ARCHIVED` (`ARCHIVED` event; drafts are deleted instead); `restore` returns it to `DRAFT` (`RESTORED` event) and opens a new version for review.
+- **Archive / Restore:** `archive` (Platform Admin or Super Admin) moves a LIVE or SUSPENDED app to read-only `ARCHIVED` (`ARCHIVED` event; drafts are deleted instead); `restore` (Super Admin only) returns it to `DRAFT` (`RESTORED` event) and opens a new version for review.
 - **Release shipping:** when an official Super App release succeeds, `mini_app_versions.shippedReleaseVersion` is written on the `ACTIVE` row of every compiled app in the release, including `SUSPENDED` apps (which stay `SUSPENDED` until Resume).
 - **Scan legacy data:** `mini_app_scans.versionId` is written on every new scan (indexed `(miniAppId, versionId, createdAt)`) and `passedAt` only on `PASSED`; resume/rollback gates fail closed when `versionId` is NULL.
 

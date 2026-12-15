@@ -33,21 +33,21 @@
 ## 3. Status / Action Model — Role × Status Matrix
 
 `GET /miniapps/:id/allowed-actions` is the single source of truth; the Backoffice renders buttons from it and never
-re-derives rules. Roles: `SUPER_ADMIN` all; `PLATFORM_ADMIN` review (`miniapp:approve`), suspend/resume/request-archive
+re-derives rules. Roles: `SUPER_ADMIN` all; `PLATFORM_ADMIN` review (`miniapp:approve`), suspend/resume/archive
 (`miniapp:suspend`), per-app `ADMIN`, view-only on drafts; `ORG_ADMIN` / `MA_DEVELOPER` own-app lifecycle
 (`miniapp:update`); `STAFF` read only. `APP_REVIEWER` and `miniapp:reject` are removed; four-eyes is removed
 (approve audits `selfApproved: true`).
 
 | App / version state | Requester (`ORG_ADMIN` / `MA_DEVELOPER`) | Platform reviewer (`PLATFORM_ADMIN` / `SUPER_ADMIN`) | Production switch (`SUPER_ADMIN` only) |
 |---|---|---|---|
-| App `DRAFT`, version `DRAFT` | view, edit, submit, delete app (never past `DRAFT`, no running job) | view (PLATFORM_ADMIN); approve/request-changes N/A | — |
+| App `DRAFT`, version `DRAFT` | view, edit, submit for review, delete app (never past `DRAFT`, no running job) | view only (Platform Admin / Super Admin) | - |
 | version `PENDING_REVIEW` | view, revert to draft | approve (scan `PASSED`), request changes | — |
 | version `CHANGES_REQUESTED` | view feedback, revert to draft (no edit/resubmit) | view | — |
-| version `TESTING` | view, sandbox, test APK, pass testing, revert to draft | rebuild test build | — |
-| version `READY_TO_PUBLISH` — unreleased app | view, sandbox, revert to draft | view | activate → `LIVE` |
-| version `READY_TO_PUBLISH` — live/suspended revision | view, sandbox, revert to draft | view | publish revision (keeps `SUSPENDED` if suspended) |
-| app `LIVE` | view, sandbox, edit (stages new `DRAFT` revision), delete revision (revision `DRAFT` only), request/cancel rollback, request archive | view, suspend, request archive | rollback (target `PREVIOUS` + `PASSED` scan), archive |
-| app `SUSPENDED` | view, edit (stages revision), delete revision, request/cancel rollback | view, resume (gate), request archive | publish revision, rollback, archive |
+| version `TESTING` | view, sandbox, pass testing; compiled adds test APK | sandbox; compiled adds test APK + rebuild test build | - |
+| version `READY_TO_PUBLISH` — unreleased app | view, sandbox | view | activate → `LIVE` |
+| version `READY_TO_PUBLISH` — live/suspended revision | view, sandbox | view | publish revision (keeps `SUSPENDED` if suspended) |
+| app `LIVE` | view, sandbox, edit (stages new `DRAFT` revision), delete revision (revision `DRAFT` only), request/cancel rollback | view, suspend, archive | rollback (target `PREVIOUS` + `PASSED` scan) |
+| app `SUSPENDED` | view, edit (stages revision), delete revision, request/cancel rollback | view, resume (gate), archive | publish revision, rollback |
 | `DRAFT` revision of live/suspended app | delete revision (no build in flight) | — | — |
 | app `ARCHIVED` | view | view | restore, purge (typed App ID) |
 

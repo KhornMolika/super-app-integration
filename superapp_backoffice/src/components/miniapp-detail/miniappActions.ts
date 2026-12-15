@@ -11,6 +11,7 @@
 export type MiniAppPhase =
   | 'draft'
   | 'review'
+  | 'changes-requested'
   | 'approved'
   | 'building'
   | 'build-failed'
@@ -111,7 +112,7 @@ function phaseFromServer(phase: string | undefined, app: MiniAppActionSubject): 
     case 'REVIEW':
       return 'review';
     case 'CHANGES-REQUESTED':
-      return 'draft';
+      return 'changes-requested';
     case 'TESTING':
       return 'testing';
     case 'READY-TO-PUBLISH':
@@ -128,6 +129,8 @@ function phaseFromServer(phase: string | undefined, app: MiniAppActionSubject): 
   switch (String(app.versionStage || 'DRAFT').toUpperCase()) {
     case 'PENDING_REVIEW':
       return 'review';
+    case 'CHANGES_REQUESTED':
+      return 'changes-requested';
     case 'TESTING':
       return 'testing';
     case 'READY_TO_PUBLISH':

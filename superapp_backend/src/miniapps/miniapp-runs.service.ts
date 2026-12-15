@@ -483,6 +483,29 @@ export class MiniAppRunsService {
    * When the latest PASSED scan of one version row passed; null when none did
    * (including rows whose scan predates `versionId` — fail closed).
    */
+  /**
+   * Latest PASSED scan timestamp for many version rows in one query. Keys are
+   * version ids; rows without a usable `passedAt` are omitted.
+   */
+  async passedScanAtByVersion(
+    versionIds: Array<string | null | undefined>,
+  ): Promise<Map<string, Date>> {
+    const ids = [...new Set(versionIds.filter((id): id is string => Boolean(id)))];
+    const result = new Map<string, Date>();
+    if (ids.length === 0) return result;
+    const scans = await this.scans.find({
+      where: { versionId: In(ids), status: 'PASSED' as MiniAppScanStatus },
+      order: { createdAt: 'DESC' },
+    });
+    for (const scan of scans) {
+      if (!scan.versionId || result.has(scan.versionId) || !scan.passedAt) continue;
+      const at =
+        scan.passedAt instanceof Date ? scan.passedAt : new Date(scan.passedAt);
+      if (!Number.isNaN(at.getTime())) result.set(scan.versionId, at);
+    }
+    return result;
+  }
+
   async passedScanAtForVersion(
     miniAppId: string,
     versionId: string | null | undefined,

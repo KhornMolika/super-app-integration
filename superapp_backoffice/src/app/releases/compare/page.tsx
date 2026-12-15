@@ -17,6 +17,7 @@ import {
   ArrowLeftIcon,
 } from '@/components/ui/Icons';
 import { useLiveRefresh } from '@/lib/realtime';
+import { miniAppPath } from '@/lib/miniapp-routes';
 
 function ReleaseCompareContent() {
   const router = useRouter();
@@ -359,7 +360,7 @@ function ReleaseCompareContent() {
                       <div key={idx} className="p-4 bg-white dark:bg-slate-900 rounded-xl border border-accent-200/80 dark:border-accent-800 flex items-center justify-between text-xs shadow-2xs">
                         <div className="space-y-0.5">
                           <Link
-                            href={`/miniapps/${app.id || app.appId}`}
+                            href={miniAppPath(app)}
                             className="font-bold text-slate-900 dark:text-slate-100 hover:text-brand-600 transition-colors"
                           >
                             {app.name}
@@ -376,9 +377,9 @@ function ReleaseCompareContent() {
                               v{app.targetVersion}
                             </span>
                           </div>
-                          {app.id && (
+                          {(app.id || app.slug) && (
                             <Link
-                              href={`/miniapps/${app.id}?tab=versions`}
+                              href={miniAppPath(app, '?tab=versions')}
                               className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 hover:text-slate-700 transition-colors"
                               title="Inspect version diff"
                             >
@@ -409,7 +410,7 @@ function ReleaseCompareContent() {
                       <div key={idx} className="p-4 bg-white dark:bg-slate-900 rounded-xl border border-emerald-200/80 dark:border-emerald-800 flex items-center justify-between text-xs shadow-2xs">
                         <div className="space-y-0.5">
                           <Link
-                            href={`/miniapps/${app.id || app.appId}`}
+                            href={miniAppPath(app)}
                             className="font-bold text-slate-900 dark:text-slate-100 hover:text-brand-600 transition-colors"
                           >
                             {app.name}

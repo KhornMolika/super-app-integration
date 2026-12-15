@@ -164,7 +164,7 @@ Primary BackOffice navigation routes include: `Dashboard` (`/`), `SuperApp Relea
 | Role ID | Role Name | Scope | Authority & Primary Responsibility |
 | :--- | :--- | :--- | :--- |
 | **R-01** | `SUPER_ADMIN` | Global | Unrestricted platform-wide administrative authority across all organizations, users, system roles/RBAC, policies, and full MiniApp lifecycle (register, edit, approve, build, test, publish/activate and rollback, suspend, archive). Sole holder of `miniapp:publish` and `miniapp:rollback`. |
-| **R-02** | `PLATFORM_ADMIN` | Global | Platform review and governance: reviews submissions (`miniapp:approve`: Approve and Request Changes), suspends/resumes, requests archive, manages capability registry operations, organizations, users and platform settings. Resolves to per-app `ADMIN`, has no `miniapp:update` (view-only on drafts), and cannot publish, activate or rollback. `APP_REVIEWER` is merged into this role. |
+| **R-02** | `PLATFORM_ADMIN` | Global | Platform review and governance: reviews submissions (`miniapp:approve`: Approve and Request Changes), suspends/resumes, archives, manages capability registry operations, organizations, users and platform settings. Resolves to per-app `ADMIN`, has no `miniapp:update` (view-only on drafts), and cannot publish, activate or rollback. `APP_REVIEWER` is merged into this role. |
 | **R-03** | `ORG_ADMIN` | Organization | Organization Administrator. Manages users, developers, collaborators, domain verification, and MiniApps within their own tenant organization (register, edit, submit, delete own drafts, request rollback). Cannot approve, suspend or publish at the platform level. |
 | **R-04** | `MA_DEVELOPER` | Assigned MiniApps | MiniApp Developer. Registers (when authorized) and maintains assigned MiniApps, uploads artifacts/Git configs, edits/submits in `DRAFT`, deletes draft revisions, runs developer-side checks & **Sandbox Preview**, resolves recommended changes after reverting to `DRAFT`, and/or requests rollback. |
 | **R-05** | `STAFF` | Organization | Internal FSA/regulatory employee accessing authorized internal MiniApps and read-only catalog views. |
@@ -198,7 +198,7 @@ Authorization decisions evaluate three independent dimensions together on every 
 3. **MiniApp-Level Access (`myAccess`):** Grants per-app scope (`VIEWER` -> `VIEW`, `DEVELOPER` -> `EDIT`, `MAINTAINER` -> `MAINTAIN`, `OWNER` -> `OWN`), ensuring global visibility or review permission never silently grants edit ownership.
 
 #### 3.1.4 Separation of Duties & Governance
-- **Review vs. Production Switch:** `PLATFORM_ADMIN` and `SUPER_ADMIN` review submissions (`miniapp:approve`) and `PLATFORM_ADMIN` handles suspend/resume/request-archive; publishing, activating and rolling back are `SUPER_ADMIN` only (`miniapp:publish`, `miniapp:rollback`).
+- **Review vs. Production Switch:** `PLATFORM_ADMIN` and `SUPER_ADMIN` review submissions (`miniapp:approve`) and `PLATFORM_ADMIN` handles suspend/resume/archive; publishing, activating, rolling back, restoring and purging are `SUPER_ADMIN` only (`miniapp:publish`, `miniapp:rollback`).
 - **Auditability & Self-Approval:** All privileged overrides, cross-org edits by `SUPER_ADMIN`, and lifecycle transitions are recorded in immutable audit logs. Four-eyes approval is removed: approve records `selfApproved: true`, and independence is enforced at the production switch instead.
 
 ### 3.2 Mobile Consumers & External Systems
@@ -240,7 +240,7 @@ Requirements are written in the form **ID | Requirement | Priority (`MH`=Must-Ha
 | ID | Requirement | Priority |
 | :--- | :--- | :---: |
 | FR-017 | **Two-Stage Build Assembly:** The Jenkins pipeline shall enforce two discrete packaging phases: *Stage 1 (Debug Build)*: Generated upon initial submission for automated scanning and reviewer inspection.; *Stage 2 (Release Build)*: Production signed APK assembled upon Super Admin final approval. | MH |
-| FR-018 | **Dynamic Apps Fast-Track Pipeline:** The pipeline shall bypass binary Jenkins compilation for `WEBVIEW` and `DEEP_LINK` mini-apps, instantly promoting them from `APPROVED` to `TESTING`. | MH |
+| FR-018 | **All-method Testing Pipeline:** Approval moves every integration method to `TESTING`. Compiled apps (`FLUTTER_PACKAGE`, `NATIVE_SDK`) run the SuperApp test build and produce a test APK; `WEBVIEW` / `DEEP_LINK` skip the APK build and use sandbox preview plus Pass Testing. | MH |
 | FR-019 | **Fastlane Android Assembly:** Jenkins shall execute Fastlane tasks compiling both universal APKs and split architecture (`arm64-v8a`) binaries. | MH |
 | FR-020 | **Containerized Security Audit:** Build jobs shall trigger isolated containerized security scanners probing mini-app bundles before reviewer handoff. | MH |
 | FR-021 | **Secret Leakage Detection:** Scanners shall analyze source code and strings for exposed API keys, private keys, AWS tokens, and hardcoded credentials. | MH |
@@ -260,7 +260,7 @@ Requirements are written in the form **ID | Requirement | Priority (`MH`=Must-Ha
 
 | ID | Requirement | Priority |
 | :--- | :--- | :---: |
-| FR-033 | **Finite State Machine:** Mini-apps shall separate catalog presence (`AppStatus`: `DRAFT`, `LIVE`, `SUSPENDED`, `ARCHIVED`) from version lifecycle (`VersionStatus` working: `DRAFT` ➔ `PENDING_REVIEW` ⇄ `CHANGES_REQUESTED` ➔ `TESTING` *(compiled)* / `READY_TO_PUBLISH`; released: `ACTIVE` ➔ `PREVIOUS` ➔ `DEPRECATED`). | MH |
+| FR-033 | **Finite State Machine:** Mini-apps shall separate catalog presence (`AppStatus`: `DRAFT`, `LIVE`, `SUSPENDED`, `ARCHIVED`) from version lifecycle (`VersionStatus` working: `DRAFT` -> `PENDING_REVIEW` -> `CHANGES_REQUESTED` / `TESTING` -> `READY_TO_PUBLISH`; released: `ACTIVE` -> `PREVIOUS` -> `DEPRECATED`). `TESTING` applies to all integration methods; only compiled methods build a test APK. | MH |
 | FR-034 | **Structured Change Request Modal:** Reviewers shall return applications with structured change requests selecting from 6 standardized tags: Security, Compliance, UI/UX, Performance, Metadata, or Capabilities. | MH |
 | FR-035 | **Remediation Quick-Fix Snippets:** The review modal shall provide pre-written regulatory guidance snippets that populate directly into developer feedback. | S |
 | FR-036 | **Gated Developer Resubmission:** In the partner portal, the "Resubmit for Review" action shall remain cryptographically and visually disabled until all checklist items are checked off. | MH |

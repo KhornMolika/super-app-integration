@@ -8,6 +8,7 @@ import {
   VersionStageBadge,
   versionStageOf,
 } from '@/components/miniapp-detail/MiniAppStatusBadges';
+import { miniAppPath } from '@/lib/miniapp-routes';
 
 export default function DeveloperMiniAppsTable({ miniAppsList }: DeveloperMiniAppsTableProps) {
   return (
@@ -93,7 +94,7 @@ export default function DeveloperMiniAppsTable({ miniAppsList }: DeveloperMiniAp
                   </td>
                   <td className="py-3.5 px-4 text-right">
                     <Link
-                      href={`/miniapps/${app.id}`}
+                      href={miniAppPath(app)}
                       className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors inline-block"
                     >
                       Manage

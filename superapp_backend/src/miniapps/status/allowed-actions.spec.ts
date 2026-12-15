@@ -12,11 +12,12 @@ const DEV_PERMISSIONS = permissions(
 
 const reviewer: Pick<
   AllowedActionsInput,
-  'accessLevel' | 'permissions' | 'isSuperAdmin'
+  'accessLevel' | 'permissions' | 'isSuperAdmin' | 'isPlatformReviewer'
 > = {
   accessLevel: MiniAppAccess.ADMIN,
   permissions: permissions('miniapp:read', 'miniapp:approve', 'miniapp:suspend'),
   isSuperAdmin: false,
+  isPlatformReviewer: true,
 };
 
 const owner: Pick<
@@ -48,11 +49,12 @@ const staff: Pick<
 
 const superAdmin: Pick<
   AllowedActionsInput,
-  'accessLevel' | 'permissions' | 'isSuperAdmin'
+  'accessLevel' | 'permissions' | 'isSuperAdmin' | 'isPlatformReviewer'
 > = {
   accessLevel: MiniAppAccess.ADMIN,
   permissions: null,
   isSuperAdmin: true,
+  isPlatformReviewer: true,
 };
 
 describe('allowed actions contract (Phase 0)', () => {
@@ -173,7 +175,9 @@ describe('allowed actions contract (Phase 0)', () => {
       ...reviewer,
     });
     expect(suspended.actions.resume).toBe(true);
-    expect(suspended.actions.archive).toBe(false);
+    expect(suspended.actions.archive).toBe(true);
+    expect(suspended.actions.requestArchive).toBe(false);
+    expect(suspended.actions.decideArchive).toBe(false);
     expect(suspended.actions.restore).toBe(false);
   });
 
@@ -248,7 +252,7 @@ describe('allowed actions contract (Phase 0)', () => {
     expect(live.actions.deleteApp).toBe(false);
   });
 
-  it('archive, restore and purge are reserved to super admin', () => {
+  it('platform admin and super admin get only Archive; restore and purge stay super admin', () => {
     const archived = computeAllowedActions({
       appStatus: 'ARCHIVED',
       ...superAdmin,
@@ -258,13 +262,27 @@ describe('allowed actions contract (Phase 0)', () => {
     expect(archived.actions.view).toBe(true);
     expect(archived.actions.edit).toBe(false);
 
+    for (const actor of [reviewer, superAdmin]) {
+      for (const appStatus of ['LIVE', 'SUSPENDED']) {
+        const served = computeAllowedActions({
+          appStatus,
+          stage: 'ACTIVE',
+          ...actor,
+        });
+        expect(served.actions.archive).toBe(true);
+        expect(served.actions.requestArchive).toBe(false);
+        expect(served.actions.decideArchive).toBe(false);
+      }
+    }
+
     const live = computeAllowedActions({ appStatus: 'LIVE', stage: 'ACTIVE', ...superAdmin });
     expect(live.actions.archive).toBe(true);
     expect(live.actions.suspend).toBe(true);
 
     const reviewerLive = computeAllowedActions({ appStatus: 'LIVE', stage: 'ACTIVE', ...reviewer });
     expect(reviewerLive.actions.suspend).toBe(true);
-    expect(reviewerLive.actions.archive).toBe(false);
+    expect(reviewerLive.actions.archive).toBe(true);
+    expect(reviewerLive.actions.requestArchive).toBe(false);
   });
 
   it('staff never mutates and cannot sandbox an archived app', () => {
@@ -279,6 +297,338 @@ describe('allowed actions contract (Phase 0)', () => {
     expect(archived.actions.view).toBe(true);
     expect(archived.actions.sandbox).toBe(false);
     expect(archived.actions.restore).toBe(false);
+  });
+
+  it('keeps requester-only actions off platform reviewers', () => {
+    const reviewerPending = computeAllowedActions({
+      appStatus: 'DRAFT',
+      stage: 'PENDING_REVIEW',
+      scanPassed: true,
+      ...reviewer,
+    });
+    expect(reviewerPending.actions.approve).toBe(true);
+    expect(reviewerPending.actions.requestChanges).toBe(true);
+    expect(reviewerPending.actions.revertToDraft).toBe(false);
+    expect(reviewerPending.actions.submit).toBe(false);
+
+    const superPending = computeAllowedActions({
+      appStatus: 'DRAFT',
+      stage: 'PENDING_REVIEW',
+      scanPassed: true,
+      ...superAdmin,
+    });
+    expect(superPending.actions.approve).toBe(true);
+    expect(superPending.actions.requestChanges).toBe(true);
+    expect(superPending.actions.revertToDraft).toBe(false);
+    expect(superPending.actions.submit).toBe(false);
+
+    const requesterPending = computeAllowedActions({
+      appStatus: 'DRAFT',
+      stage: 'PENDING_REVIEW',
+      scanPassed: true,
+      ...developer,
+    });
+    expect(requesterPending.actions.revertToDraft).toBe(true);
+    expect(requesterPending.actions.approve).toBe(false);
+
+    const superTesting = computeAllowedActions({
+      appStatus: 'DRAFT',
+      stage: 'TESTING',
+      integrationMethod: 'FLUTTER_PACKAGE',
+      ...superAdmin,
+    });
+    expect(superTesting.actions.passTesting).toBe(false);
+    expect(superTesting.actions.rebuildTestBuild).toBe(true);
+
+    const webviewTesting = computeAllowedActions({
+      appStatus: 'DRAFT',
+      stage: 'TESTING',
+      integrationMethod: 'WEBVIEW',
+      accessLevel: MiniAppAccess.ADMIN,
+      permissions: permissions('miniapp:read', 'miniapp:approve', 'miniapp:suspend'),
+      isSuperAdmin: false,
+      isPlatformReviewer: true,
+    });
+    expect(webviewTesting.actions.sandbox).toBe(true);
+    expect(webviewTesting.actions.rebuildTestBuild).toBe(false);
+    expect(webviewTesting.actions.downloadTestApk).toBe(false);
+
+    const webviewRequester = computeAllowedActions({
+      appStatus: 'DRAFT',
+      stage: 'TESTING',
+      integrationMethod: 'WEBVIEW',
+      ...developer,
+    });
+    expect(webviewRequester.actions.passTesting).toBe(true);
+    expect(webviewRequester.actions.downloadTestApk).toBe(false);
+
+    const flutterRequester = computeAllowedActions({
+      appStatus: 'DRAFT',
+      stage: 'TESTING',
+      integrationMethod: 'FLUTTER_PACKAGE',
+      ...developer,
+    });
+    expect(flutterRequester.actions.downloadTestApk).toBe(true);
+
+    const failedBuildRequester = computeAllowedActions({
+      appStatus: 'DRAFT',
+      stage: 'TESTING',
+      integrationMethod: 'FLUTTER_PACKAGE',
+      buildStatus: 'FAILED',
+      ...developer,
+    });
+    expect(failedBuildRequester.actions.passTesting).toBe(false);
+
+    const failedLegacyBuildWebview = computeAllowedActions({
+      appStatus: 'DRAFT',
+      stage: 'TESTING',
+      integrationMethod: 'WEBVIEW',
+      buildStatus: 'FAILED',
+      ...developer,
+    });
+    expect(failedLegacyBuildWebview.actions.passTesting).toBe(true);
+  });
+
+  it('matches the QA guide for method, revision and suspended-app edge cases', () => {
+    const liveDraftRevision = computeAllowedActions({
+      appStatus: 'LIVE',
+      stage: 'DRAFT',
+      integrationMethod: 'WEBVIEW',
+      ...owner,
+    });
+    expect(liveDraftRevision.actions.sandbox).toBe(true);
+    expect(liveDraftRevision.actions.deleteRevision).toBe(true);
+
+    const liveDraftRevisionBuilding = computeAllowedActions({
+      appStatus: 'LIVE',
+      stage: 'DRAFT',
+      integrationMethod: 'WEBVIEW',
+      hasRunningJob: true,
+      ...owner,
+    });
+    expect(liveDraftRevisionBuilding.actions.deleteRevision).toBe(false);
+
+    const suspended = computeAllowedActions({
+      appStatus: 'SUSPENDED',
+      stage: 'ACTIVE',
+      integrationMethod: 'WEBVIEW',
+      ...developer,
+    });
+    expect(suspended.actions.sandbox).toBe(false);
+    expect(suspended.actions.edit).toBe(true);
+
+    const liveCompiled = computeAllowedActions({
+      appStatus: 'LIVE',
+      stage: 'ACTIVE',
+      integrationMethod: 'FLUTTER_PACKAGE',
+      ...developer,
+    });
+    expect(liveCompiled.actions.sandbox).toBe(true);
+    expect(liveCompiled.actions.downloadTestApk).toBe(false);
+
+    const testingRequester = computeAllowedActions({
+      appStatus: 'DRAFT',
+      stage: 'TESTING',
+      integrationMethod: 'WEBVIEW',
+      ...developer,
+    });
+    expect(testingRequester.actions.passTesting).toBe(true);
+    expect(testingRequester.actions.revertToDraft).toBe(false);
+
+    const readyRequester = computeAllowedActions({
+      appStatus: 'DRAFT',
+      stage: 'READY_TO_PUBLISH',
+      integrationMethod: 'FLUTTER_PACKAGE',
+      ...developer,
+    });
+    expect(readyRequester.actions.revertToDraft).toBe(false);
+    expect(readyRequester.actions.sandbox).toBe(true);
+    expect(readyRequester.actions.downloadTestApk).toBe(false);
+
+    const testingReviewer = computeAllowedActions({
+      appStatus: 'DRAFT',
+      stage: 'TESTING',
+      integrationMethod: 'FLUTTER_PACKAGE',
+      ...reviewer,
+    });
+    expect(testingReviewer.actions.rebuildTestBuild).toBe(true);
+    expect(testingReviewer.actions.downloadTestApk).toBe(true);
+
+    const readyReviewer = computeAllowedActions({
+      appStatus: 'DRAFT',
+      stage: 'READY_TO_PUBLISH',
+      integrationMethod: 'FLUTTER_PACKAGE',
+      ...reviewer,
+    });
+    expect(readyReviewer.actions.rebuildTestBuild).toBe(false);
+    expect(readyReviewer.actions.downloadTestApk).toBe(false);
+
+    const liveActiveSuper = computeAllowedActions({
+      appStatus: 'LIVE',
+      stage: 'ACTIVE',
+      integrationMethod: 'WEBVIEW',
+      ...superAdmin,
+    });
+    expect(liveActiveSuper.actions.edit).toBe(false);
+    expect(liveActiveSuper.actions.sandbox).toBe(true);
+
+    const liveWithDraftRevisionSuper = computeAllowedActions({
+      appStatus: 'LIVE',
+      stage: 'DRAFT',
+      integrationMethod: 'WEBVIEW',
+      ...superAdmin,
+    });
+    expect(liveWithDraftRevisionSuper.actions.archive).toBe(true);
+    expect(liveWithDraftRevisionSuper.actions.edit).toBe(false);
+    expect(liveWithDraftRevisionSuper.actions.deleteRevision).toBe(false);
+
+    const liveActiveRequester = computeAllowedActions({
+      appStatus: 'LIVE',
+      stage: 'ACTIVE',
+      integrationMethod: 'WEBVIEW',
+      ...owner,
+    });
+    expect(liveActiveRequester.actions.edit).toBe(true);
+
+    const suspendedNoRequestSuper = computeAllowedActions({
+      appStatus: 'SUSPENDED',
+      stage: 'ACTIVE',
+      integrationMethod: 'WEBVIEW',
+      ...superAdmin,
+    });
+    expect(suspendedNoRequestSuper.actions.archive).toBe(true);
+    expect(suspendedNoRequestSuper.actions.requestArchive).toBe(false);
+    expect(suspendedNoRequestSuper.actions.decideArchive).toBe(false);
+
+    const suspendedRequestSuper = computeAllowedActions({
+      appStatus: 'SUSPENDED',
+      stage: 'ACTIVE',
+      integrationMethod: 'WEBVIEW',
+      archiveRequested: true,
+      ...superAdmin,
+    });
+    expect(suspendedRequestSuper.actions.requestArchive).toBe(false);
+    expect(suspendedRequestSuper.actions.decideArchive).toBe(false);
+    expect(suspendedRequestSuper.actions.archive).toBe(true);
+
+    const otherUsersRollbackRequest = computeAllowedActions({
+      appStatus: 'LIVE',
+      stage: 'ACTIVE',
+      integrationMethod: 'WEBVIEW',
+      rollbackRequested: true,
+      rollbackRequestedByMe: false,
+      ...developer,
+    });
+    expect(otherUsersRollbackRequest.actions.cancelRollbackRequest).toBe(false);
+  });
+
+  it('platform admin and super admin are view-only on draft apps and draft versions', () => {
+    for (const actor of [reviewer, superAdmin]) {
+      const draft = computeAllowedActions({
+        appStatus: 'DRAFT',
+        stage: 'DRAFT',
+        integrationMethod: 'WEBVIEW',
+        ...actor,
+      });
+      expect(draft.actions.view).toBe(true);
+      expect(draft.actions.edit).toBe(false);
+      expect(draft.actions.deleteApp).toBe(false);
+      expect(draft.actions.submit).toBe(false);
+      expect(draft.actions.revertToDraft).toBe(false);
+
+      const liveDraftRevision = computeAllowedActions({
+        appStatus: 'LIVE',
+        stage: 'DRAFT',
+        integrationMethod: 'WEBVIEW',
+        ...actor,
+      });
+      expect(liveDraftRevision.actions.view).toBe(true);
+      expect(liveDraftRevision.actions.edit).toBe(false);
+      expect(liveDraftRevision.actions.deleteRevision).toBe(false);
+      expect(liveDraftRevision.actions.sandbox).toBe(true);
+      expect(liveDraftRevision.actions.publishRevision).toBe(false);
+      expect(liveDraftRevision.actions.rollback).toBe(false);
+      expect(liveDraftRevision.actions.requestRollback).toBe(false);
+    }
+
+    const liveDraftRevisionReviewer = computeAllowedActions({
+      appStatus: 'LIVE',
+      stage: 'DRAFT',
+      integrationMethod: 'WEBVIEW',
+      ...reviewer,
+    });
+    expect(liveDraftRevisionReviewer.actions.suspend).toBe(true);
+    expect(liveDraftRevisionReviewer.actions.archive).toBe(true);
+    expect(liveDraftRevisionReviewer.actions.requestArchive).toBe(false);
+
+    const requesterDraft = computeAllowedActions({
+      appStatus: 'DRAFT',
+      stage: 'DRAFT',
+      integrationMethod: 'WEBVIEW',
+      ...owner,
+    });
+    expect(requesterDraft.actions.edit).toBe(true);
+    expect(requesterDraft.actions.deleteApp).toBe(true);
+
+    const requesterLiveDraftRevision = computeAllowedActions({
+      appStatus: 'LIVE',
+      stage: 'DRAFT',
+      integrationMethod: 'WEBVIEW',
+      ...owner,
+    });
+    expect(requesterLiveDraftRevision.actions.edit).toBe(true);
+    expect(requesterLiveDraftRevision.actions.deleteRevision).toBe(true);
+  });
+
+  it('gives the blocked-approve reason only to reviewers who can approve', () => {
+    for (const reviewerActor of [reviewer, superAdmin]) {
+      const blocked = computeAllowedActions({
+        appStatus: 'DRAFT',
+        stage: 'PENDING_REVIEW',
+        scanPassed: false,
+        ...reviewerActor,
+      });
+      expect(blocked.actions.approve).toBe(false);
+      expect(blocked.actions.requestChanges).toBe(true);
+      expect(blocked.reasons.approve).toBe('The version scan has not passed.');
+    }
+
+    const requesterBlocked = computeAllowedActions({
+      appStatus: 'DRAFT',
+      stage: 'PENDING_REVIEW',
+      scanPassed: false,
+      ...developer,
+    });
+    expect(requesterBlocked.actions.approve).toBe(false);
+    expect(requesterBlocked.reasons.approve).toBeUndefined();
+  });
+
+  it('owner and org admin can view, edit, submit and delete a DRAFT app with a DRAFT version', () => {
+    const orgAdmin = {
+      accessLevel: MiniAppAccess.ADMIN,
+      permissions: permissions(
+        'miniapp:read',
+        'miniapp:update',
+        'miniapp:submit',
+        'miniapp:delete',
+      ),
+      isSuperAdmin: false,
+    };
+    for (const actor of [owner, orgAdmin]) {
+      const draft = computeAllowedActions({
+        appStatus: 'DRAFT',
+        stage: 'DRAFT',
+        integrationMethod: 'DEEP_LINK',
+        hasVersionPastDraft: false,
+        hasRunningJob: false,
+        ...actor,
+      });
+      expect(draft.actions.view).toBe(true);
+      expect(draft.actions.edit).toBe(true);
+      expect(draft.actions.submit).toBe(true);
+      expect(draft.actions.deleteApp).toBe(true);
+      expect(draft.actions.deleteRevision).toBe(false);
+    }
   });
 
   it('reports the phase and the rollback picker payload', () => {

@@ -2,6 +2,7 @@ import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { MiniappRetirementHelper, RetirementActor } from './miniapp-retirement.helper';
 
 const superAdmin: RetirementActor = { id: 'sa-1', name: 'Super', roles: ['SUPER_ADMIN'] };
+const platformAdmin: RetirementActor = { id: 'pa-1', name: 'Platform', roles: ['PLATFORM_ADMIN'] };
 const admin: RetirementActor = { id: 'ad-1', name: 'Regulator', roles: ['ORG_ADMIN'] };
 
 const activeRow = (over: Record<string, any> = {}) => ({
@@ -193,9 +194,11 @@ describe('MiniappRetirementHelper', () => {
   });
 
   describe('archive', () => {
-    it('is for Super Admins only', async () => {
+    it('is for Platform Admins and Super Admins, not organization admins', async () => {
       const { helper, log } = setup();
       await expect(helper.archive(app(), admin, 'Retired by agency', log)).rejects.toThrow(ForbiddenException);
+      const byPlatform = await helper.archive(app(), platformAdmin, 'Retired by agency', log);
+      expect(byPlatform.appStatus).toBe('ARCHIVED');
     });
 
     it('archives, keeps the App ID, and tells the requester', async () => {
