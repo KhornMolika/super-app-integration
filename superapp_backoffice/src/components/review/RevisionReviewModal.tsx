@@ -32,7 +32,8 @@ export function RevisionReviewModal({
   const { can } = useAuth();
   // Same rule as the backend: nothing is approved after a failed security scan
   const canApprove = can('miniapp:approve') && !scanFailed;
-  const canReject = can('miniapp:reject');
+  const canPublish = can('miniapp:publish') && !scanFailed;
+  const canRequestChanges = can('miniapp:approve');
   const [diffData, setDiffData] = useState<any>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [mounted, setMounted] = useState<boolean>(false);
@@ -75,7 +76,7 @@ export function RevisionReviewModal({
   if (!isOpen) return null;
 
   const handleAction = async (
-    action: 'publish-revision' | 'start-testing' | 'request-changes' | 'discard-revision',
+    action: 'approve' | 'publish-revision' | 'start-testing' | 'request-changes' | 'discard-revision',
     explicitReason?: string,
   ) => {
     if (action === 'request-changes' && explicitReason === undefined) {
@@ -122,10 +123,11 @@ export function RevisionReviewModal({
       await miniappsApi.triggerAction(miniAppId, action, reason);
 
       const actionLabels: Record<string, string> = {
-        'publish-revision': 'Revision published live to SuperApp catalog!',
+        approve: 'Version approved. A Super Admin can publish it now.',
+        'publish-revision': 'Revision published to SuperApp catalog!',
         'start-testing': 'Test build triggered and advanced to sandbox testing!',
         'request-changes': 'Change request sent to MiniApp developer.',
-        'discard-revision': 'Revision has been rejected and discarded.',
+        'discard-revision': 'Pending revision deleted.',
       };
       toast.success(actionLabels[action] || 'Action completed successfully!', 'Revision Updated');
       if (onSuccess) onSuccess();
@@ -504,26 +506,12 @@ export function RevisionReviewModal({
               The security scan failed: this revision cannot be approved until the findings are fixed.
             </p>
           ) : (
-            !canApprove && !canReject && (
+            !canApprove && !canRequestChanges && (
               <p className="text-sm text-slate-500 dark:text-slate-400">A reviewer will approve or return this revision.</p>
             )
           )}
           <div className="flex flex-wrap items-center gap-3">
-            {canReject && (
-            <button
-              type="button"
-              disabled={Boolean(actionLoading)}
-              onClick={() => handleAction('discard-revision')}
-              className="px-5 py-2.5 text-sm font-bold rounded-xl text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 border border-rose-300 dark:border-rose-800/80 shadow-sm transition-all flex items-center gap-2"
-            >
-              <svg className="w-4 h-4 text-rose-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-              </svg>
-              <span>{actionLoading === 'discard-revision' ? 'Rejecting...' : 'Reject Revision'}</span>
-            </button>
-            )}
-
-            {canReject && (
+            {canRequestChanges && (
             <button
               type="button"
               disabled={Boolean(actionLoading)}
@@ -541,17 +529,17 @@ export function RevisionReviewModal({
             <button
               type="button"
               disabled={Boolean(actionLoading)}
-              onClick={() => handleAction('start-testing')}
+              onClick={() => handleAction('approve')}
               className="px-5 py-2.5 text-sm font-bold rounded-xl bg-accent-50 dark:bg-accent-950/50 text-accent-800 dark:text-accent-300 border border-accent-300 dark:border-accent-700 hover:bg-accent-100 shadow-sm transition-all flex items-center gap-2"
             >
               <svg className="w-4 h-4 text-accent-600 dark:text-accent-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" />
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7" />
               </svg>
-              <span>{actionLoading === 'start-testing' ? 'Triggering...' : 'Approve for Test Build'}</span>
+              <span>{actionLoading === 'approve' ? 'Approving...' : 'Approve'}</span>
             </button>
             )}
 
-            {canApprove && (
+            {canApprove && canPublish && (
             <button
               type="button"
               disabled={Boolean(actionLoading)}
@@ -561,7 +549,7 @@ export function RevisionReviewModal({
               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7" />
               </svg>
-              <span>{actionLoading === 'publish-revision' ? 'Publishing...' : 'Approve & Publish Live'}</span>
+              <span>{actionLoading === 'publish-revision' ? 'Publishing...' : 'Publish Revision'}</span>
             </button>
             )}
           </div>

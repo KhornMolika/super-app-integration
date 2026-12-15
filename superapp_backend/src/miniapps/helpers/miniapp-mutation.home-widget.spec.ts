@@ -3,12 +3,26 @@ import { MiniappMutationHelper } from './miniapp-mutation.helper';
 import { MiniApp } from '../entities/miniapp.entity';
 
 // HR as registered: a FLUTTER_PACKAGE app; `status` decides live vs non-live.
-const hr = (over: Partial<MiniApp> = {}): MiniApp =>
-  ({
+const STAGE_BY_STATUS: Record<string, string> = {
+  ACTIVE: 'ACTIVE',
+  DRAFT: 'DRAFT',
+  TESTING: 'TESTING',
+  IN_REVIEW: 'PENDING_REVIEW',
+  PENDING_REVIEW: 'PENDING_REVIEW',
+  CHANGES_REQUESTED: 'CHANGES_REQUESTED',
+  READY_TO_PUBLISH: 'READY_TO_PUBLISH',
+};
+const hr = (over: Partial<MiniApp> = {}): MiniApp => {
+  const status = String((over as any).status ?? 'ACTIVE').toUpperCase();
+  const live = status === 'ACTIVE';
+  return {
     id: 'app-hr',
     appId: 'miniapp_hr_ccef3a',
     name: 'HR',
-    status: 'ACTIVE',
+    status,
+    appStatus: live ? 'LIVE' : 'DRAFT',
+    versionStage: STAGE_BY_STATUS[status] ?? 'DRAFT',
+    lifecycleStatus: status,
     ownerId: 'owner-1',
     integrationMethod: 'FLUTTER_PACKAGE',
     integrationConfig: { packageName: 'fsa_hr_miniapp' },
@@ -17,7 +31,8 @@ const hr = (over: Partial<MiniApp> = {}): MiniApp =>
     pendingRevision: null,
     versionHistory: [],
     ...over,
-  }) as unknown as MiniApp;
+  } as unknown as MiniApp;
+};
 
 // What PATCH /mini-apps/:id hands the helper for an HR edit
 // (extractIntegrationConfig output; the DTO whitelist strips lifecycle keys).
@@ -84,7 +99,7 @@ function setup(
 
 describe('MiniappMutationHelper and homeWidget', () => {
   describe('live app (ACTIVE / TESTING)', () => {
-    it('stages a changed widget in pendingRevision and re-validates', async () => {
+    it('stages a changed widget as a DRAFT revision without scanning', async () => {
       const { helper, validationHelper } = setup();
       const existing = hr();
 
@@ -97,19 +112,16 @@ describe('MiniappMutationHelper and homeWidget', () => {
       expect(existing.homeWidget).toBeNull();
       expect(existing.pendingRevision).toMatchObject({
         homeWidget: { widgetClass: 'HrHomeWidget' },
-        revisionStatus: 'PENDING_REVIEW',
-        validationStatus: 'RUNNING',
+        revisionStatus: 'DRAFT',
+        validationStatus: null,
       });
-      expect(validationHelper.validateMiniAppAsync).toHaveBeenCalledWith(
-        existing,
-        undefined,
-      );
+      expect(validationHelper.validateMiniAppAsync).not.toHaveBeenCalled();
     });
 
-    it('updates the draft directly when clearing the widget (null) on an unreleased TESTING app', async () => {
-      const { helper } = setup();
+    it('updates the draft directly when clearing the widget (null) on a DRAFT app, and refuses TESTING', async () => {
+      const { helper, repo } = setup();
       const existing = hr({
-        status: 'TESTING',
+        status: 'DRAFT',
         homeWidget: { widgetClass: 'HrHomeWidget' },
       });
 
@@ -117,6 +129,15 @@ describe('MiniappMutationHelper and homeWidget', () => {
 
       expect(existing.homeWidget).toBeNull();
       expect(existing.pendingRevision).toBeNull();
+      expect(repo.save).toHaveBeenCalled();
+
+      const testing = hr({
+        status: 'TESTING',
+        homeWidget: { widgetClass: 'HrHomeWidget' },
+      });
+      await expect(helper.update(testing, edit({ homeWidget: null }), 'admin-1')).rejects.toThrow(
+        /Only a DRAFT version can be edited/,
+      );
     });
 
     it('an unchanged widget with a rename is a listing-only version: no scan', async () => {
@@ -167,7 +188,7 @@ describe('MiniappMutationHelper and homeWidget', () => {
         pendingRevision: {
           name: 'HR',
           homeWidget: live,
-          revisionStatus: 'IN_REVIEW',
+          revisionStatus: 'DRAFT',
         },
       });
 
@@ -196,13 +217,13 @@ describe('MiniappMutationHelper and homeWidget', () => {
       });
     });
 
-    it('setting it back to the live value updates an open revision without review', async () => {
+    it('setting it back to the live value updates an open DRAFT revision without a scan', async () => {
       const { helper, validationHelper } = setup();
       const existing = hr({
         pendingRevision: {
           name: 'HR',
           homeWidget: { widgetClass: 'HrHomeWidget' },
-          revisionStatus: 'IN_REVIEW',
+          revisionStatus: 'DRAFT',
         },
       });
 
@@ -210,7 +231,7 @@ describe('MiniappMutationHelper and homeWidget', () => {
 
       expect(existing.pendingRevision).toMatchObject({
         homeWidget: null,
-        revisionStatus: 'PENDING_REVIEW',
+        revisionStatus: 'DRAFT',
       });
       expect(validationHelper.validateMiniAppAsync).not.toHaveBeenCalled();
     });
@@ -233,27 +254,24 @@ describe('MiniappMutationHelper and homeWidget', () => {
     });
   });
 
-  describe('non-live app (draft, rejected, ...)', () => {
-    it.each(['DRAFT', 'REJECTED'])(
-      'saves it directly on a %s app',
-      async (status) => {
-        const { helper, repo } = setup();
-        const existing = hr({ status });
+  describe('non-live app (draft)', () => {
+    it('saves it directly on a DRAFT app', async () => {
+      const { helper, repo } = setup();
+      const existing = hr({ status: 'DRAFT' });
 
-        await helper.update(
-          existing,
-          edit({ homeWidget: { widgetClass: 'HrHomeWidget' } }),
-          'admin-1',
-        );
+      await helper.update(
+        existing,
+        edit({ homeWidget: { widgetClass: 'HrHomeWidget' } }),
+        'admin-1',
+      );
 
-        expect(repo.save).toHaveBeenCalledWith(
-          expect.objectContaining({
-            homeWidget: { widgetClass: 'HrHomeWidget' },
-          }),
-        );
-        expect(existing.pendingRevision).toBeNull();
-      },
-    );
+      expect(repo.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          homeWidget: { widgetClass: 'HrHomeWidget' },
+        }),
+      );
+      expect(existing.pendingRevision).toBeNull();
+    });
 
     it('normalizes the input and drops a client verifiedClass', async () => {
       const { helper, repo } = setup();
@@ -344,6 +362,7 @@ describe('MiniappMutationHelper and homeWidget', () => {
         pendingRevision: {
           integrationMethod: 'FLUTTER_PACKAGE',
           homeWidget: { widgetClass: 'HrHomeWidget' },
+          revisionStatus: 'DRAFT',
         },
       });
 

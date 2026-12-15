@@ -5,7 +5,7 @@ const superAdmin = { sub: 'sa-1', roles: ['SUPER_ADMIN'] };
 const admin = { sub: 'ad-1', roles: ['ORG_ADMIN'] };
 const owner = { sub: 'dev-1', roles: ['MA_DEVELOPER'] };
 
-function setup(app: any, others: any[] = []) {
+function setup(app: any, others: any[] = [], runs?: any) {
   const repo = {
     findOne: jest.fn(async () => app),
     find: jest.fn(async () => [app, ...others]),
@@ -22,7 +22,7 @@ function setup(app: any, others: any[] = []) {
   };
   const helper = new MiniappMutationHelper(
     repo as any, storage as any, {} as any, {} as any, {} as any, {} as any, {} as any,
-    undefined, undefined, nexus as any,
+    undefined, undefined, nexus as any, undefined, runs,
   );
   return { helper, repo, storage, nexus };
 }
@@ -31,6 +31,7 @@ const archived = (over: Record<string, any> = {}) => ({
   id: 'id-1',
   appId: 'ma_test',
   ownerId: 'dev-1',
+  appStatus: 'ARCHIVED',
   lifecycleStatus: 'ARCHIVED',
   integrationMethod: 'WEBVIEW',
   integrationConfig: {},
@@ -58,16 +59,45 @@ describe('MiniappMutationHelper.remove', () => {
     expect(res).toMatchObject({ success: true, appId: 'ma_test' });
   });
 
-  it('testing or live: must be archived first, even for a Super Admin', async () => {
-    for (const lifecycleStatus of ['TESTING', 'ACTIVE', 'IN_REVIEW']) {
-      const { helper, repo } = setup(archived({ lifecycleStatus }));
+  it('live, suspended or archived: must be archived first, even for a Super Admin', async () => {
+    for (const appStatus of ['LIVE', 'SUSPENDED']) {
+      const { helper, repo } = setup(archived({ appStatus, lifecycleStatus: 'ACTIVE' }));
       await expect(helper.remove('id-1', 'sa-1', superAdmin, undefined, 'ma_test')).rejects.toThrow(/archive it first/);
       expect(repo.delete).not.toHaveBeenCalled();
     }
   });
 
+  it('a draft that has been submitted before cannot be deleted as a draft', async () => {
+    for (const over of [
+      { versionStage: 'PENDING_REVIEW' },
+      { pendingRevision: { revisionStatus: 'PENDING_REVIEW' } },
+      { liveVersionId: 'v-1' },
+      { versions: [{ status: 'ACTIVE' }] },
+    ]) {
+      const { helper, repo } = setup(archived({ appStatus: 'DRAFT', lifecycleStatus: 'DRAFT', ...over }));
+      await expect(helper.remove('id-1', 'dev-1', owner)).rejects.toThrow(/submitted or released before/);
+      expect(repo.delete).not.toHaveBeenCalled();
+    }
+  });
+
+  it('a running scan or build blocks deleting the draft', async () => {
+    const draft = archived({ appStatus: 'DRAFT', lifecycleStatus: 'DRAFT' });
+    const runs = {
+      hasScanInProgress: jest.fn(async () => true),
+      buildInProgressSince: jest.fn(async () => null),
+    };
+    const { helper, repo } = setup(draft, [], runs);
+    await expect(helper.remove('id-1', 'dev-1', owner)).rejects.toThrow(/scan or build is running/);
+    expect(repo.delete).not.toHaveBeenCalled();
+
+    runs.hasScanInProgress.mockResolvedValueOnce(false);
+    runs.buildInProgressSince.mockResolvedValueOnce(new Date());
+    await expect(helper.remove('id-1', 'dev-1', owner)).rejects.toThrow(/scan or build is running/);
+    expect(repo.delete).not.toHaveBeenCalled();
+  });
+
   it('owner deletes their own draft', async () => {
-    const { helper, repo } = setup(archived({ lifecycleStatus: 'DRAFT' }));
+    const { helper, repo } = setup(archived({ appStatus: 'DRAFT', lifecycleStatus: 'DRAFT' }));
     await helper.remove('id-1', 'dev-1', owner);
     expect(repo.delete).toHaveBeenCalledWith('id-1');
   });
@@ -130,6 +160,7 @@ describe('MiniappMutationHelper.remove: MinIO cleanup', () => {
     archived({
       id: '01a1cf02-70a0-7daa-8ae5-430218d4300f',
       appId: 'fsa_hr_miniapp',
+      appStatus: 'DRAFT',
       lifecycleStatus: 'DRAFT',
       integrationMethod: 'FLUTTER_PACKAGE',
       // registered before the upload fix: no archive path was saved

@@ -15,7 +15,7 @@ Simplify the MiniApp status model into **two orthogonal concepts** (plus transie
    * **Working (`isWorkingVersion`)**:
      * `DRAFT` — Saved by requester; not yet submitted.
      * `PENDING_REVIEW` — Submitted and awaiting security scan / Super Admin review *(scan progress is tracked on `mini_app_scans`: `QUEUED`, `RUNNING`, `PASSED`, `FAILED`)*.
-     * `CHANGES_REQUESTED` — Reviewer requested fixes with structured feedback; requester can edit and resubmit.
+     * `CHANGES_REQUESTED` — Reviewer requested fixes with structured feedback; the requester can only view the feedback and revert to `DRAFT`. No editing, no resubmit in this status.
      * `TESTING` — Approved for compiled apps (`FLUTTER_PACKAGE` / `NATIVE_SDK`) and running/ready in test build *(build progress is tracked on `mini_app_builds`: `QUEUED`, `BUILDING`, `SUCCESS`, `FAILED`)*.
      * `READY_TO_PUBLISH` — Approved & verified; ready to publish to `ACTIVE` (and set `AppStatus` to `LIVE` if unreleased).
    * **Released (`isReleasedVersion`)**:
@@ -28,30 +28,23 @@ Simplify the MiniApp status model into **two orthogonal concepts** (plus transie
 ## 2. Simplified Version Lifecycle Flow
 
 ```text
-DRAFT
-  │  (Submit)
-  ▼
-PENDING_REVIEW  ◄────►  CHANGES_REQUESTED
-  │  (Approve; blocked if scan FAILED)
-  │
-  ├──► [Compiled: FLUTTER_PACKAGE / NATIVE_SDK] ──► TESTING ──(Pass Testing)──► READY_TO_PUBLISH
-  │
-  └──► [Non-compiled: WEBVIEW / DEEP_LINK] ───────────────────────────────────► READY_TO_PUBLISH
-                                                                                      │
-                                                                                 (Publish / Activate)
-                                                                                      ▼
-                                                                                   ACTIVE
-                                                                                      │
-                                                                             (Superseded by newer version)
-                                                                                      ▼
-                                                                                  PREVIOUS ──► DEPRECATED
+DRAFT ──(Submit)──► PENDING_REVIEW ──(Request changes)──► CHANGES_REQUESTED
+  ▲                        │                                      │
+  │                        │ (Approve)                            │
+  │                        ▼                                      │
+  │      [Compiled] TESTING ──(Pass Testing)──► READY_TO_PUBLISH  │
+  │      [Non-compiled] ─────────────────────► READY_TO_PUBLISH   │
+  │                                                               │
+  └──────────────(Revert to draft: only path back, audited)───────┘
+
+READY_TO_PUBLISH ──(Publish / Activate)──► ACTIVE ──(Superseded)──► PREVIOUS ──► DEPRECATED
 ```
 
 ### Removed / Merged States
 | Previous State(s) | Target State | Rationale |
 | :--- | :--- | :--- |
 | `SUBMITTED` + `IN_REVIEW` | `PENDING_REVIEW` | One review state; scan progress is already shown by `validationStatus` (`QUEUED`/`RUNNING`/`PASSED`/`FAILED`). |
-| `REJECTED` + `CHANGES_REQUESTED` | `CHANGES_REQUESTED` | Single non-terminal feedback loop; avoids misleading "rejected" state when edits/resubmission are allowed. |
+| `REJECTED` + `CHANGES_REQUESTED` | `CHANGES_REQUESTED` | Single non-terminal feedback state. The only forward path is revert to `DRAFT`, then edit and submit again — editing the artifact a reviewer already saw would invalidate the review and its scan. |
 | `APPROVED` (idle post-approval state) | `TESTING` *(compiled)* / `READY_TO_PUBLISH` *(non-compiled)* | Eliminates the redundant two-click gap between **Approve** and **Start Testing**. |
 | `TEST_PASSED` | `READY_TO_PUBLISH` | Makes the next action (**Publish** / **Activate**) immediately clear. |
 
@@ -60,22 +53,43 @@ PENDING_REVIEW  ◄────►  CHANGES_REQUESTED
 ## 3. Allowed Actions Matrix
 
 ### By `AppStatus`
-* **`DRAFT`**: Controlled by working version's `VersionStatus`. `Delete` allowed in `DRAFT` / `CHANGES_REQUESTED` (Owner / App Admin).
-* **`LIVE`**: `View`, `Sandbox`, `Download Test APK`, `Edit Info` / `Edit Configuration` (creates/updates working version), `Discard Pending Version`, `Rollback`, `Suspend` (`miniapp:suspend` + App Admin), `Archive` (Super Admin).
-* **`SUSPENDED`**: `View`, `Resume`, `Edit Info` / `Edit Configuration` (creates/updates working version while hidden), `Rollback`, `Request Archive` (non-Super Admin), `Archive` / `Decide Archive` (Super Admin).
+* **`DRAFT`**: Controlled by the working version's `VersionStatus`. Delete app only while the app is `DRAFT` and no version ever passed `DRAFT`.
+* **`LIVE`**: `View`, `Sandbox`, `Download Test APK`, `Edit` (creates a new `DRAFT` revision), `Delete Revision` (revision row `DRAFT` only), `Request Rollback` (a `PREVIOUS` version with a passed scan), `Suspend` (`miniapp:suspend` + App Admin), `Archive` (Super Admin).
+* **`SUSPENDED`**: `View`, `Resume`, `Edit` (creates a new `DRAFT` revision while hidden), `Request Rollback`, `Request Archive`, `Archive` / `Decide Archive` (Super Admin).
 * **`ARCHIVED`**: `View` (read-only); Super Admin can `Restore` (to `DRAFT`) or `Delete Permanently`.
 
 ### By `VersionStatus`
-| VersionStatus | Requester / Maintainer Actions | Reviewer (Super Admin) Actions |
-| :--- | :--- | :--- |
-| **`DRAFT`** | View, Edit Info, Edit Config, Save as Draft, Submit for Review, Delete *(unreleased)* | View *(+ Edit/Delete if app access)* |
-| **`PENDING_REVIEW`** | View, Edit Info *(direct)*, Edit Config *(re-scans)*, Discard Version *(if `LIVE`)* | View, Approve *(blocked if scan `FAILED`; compiled → `TESTING` + starts test build, non-compiled → `READY_TO_PUBLISH`)*, Request Changes *(→ `CHANGES_REQUESTED`)* |
-| **`CHANGES_REQUESTED`** | View feedback, Edit Info, Edit Config, Resubmit, Delete *(unreleased)* | View |
-| **`TESTING`** | View, Sandbox Preview, Download Test APK, Edit Info *(direct)*, Edit Config *(resets to `PENDING_REVIEW`)* | Pass Testing *(→ `READY_TO_PUBLISH`)*, Retry / Rebuild Test Build, Suspend / Archive |
-| **`READY_TO_PUBLISH`** | View, Sandbox Preview, Download Test APK, Edit Info *(direct)*, Edit Config *(resets to `PENDING_REVIEW`)* | Publish / Activate *(→ `ACTIVE`, app becomes `LIVE`)*, Suspend / Archive |
-| **`ACTIVE`** | View, Sandbox, Download Test APK, Edit *(starts new working version)* | Same + Suspend / Archive / Rollback |
-| **`PREVIOUS`** | View history, Rollback *(restores as `ACTIVE`)* | View history, Rollback |
-| **`DEPRECATED`** | View history *(read-only)* | View history *(read-only)* |
+**Editing and submit exist only in `DRAFT`.** Revert to draft is the single audited path from any later working stage back
+to `DRAFT`; `CHANGES_REQUESTED` is view-feedback + revert only.
+
+`GET /miniapps/:id/allowed-actions` is the single source of truth for what a UI may show; gates read `appStatus` and the
+version stage only, never `lifecycleStatus`/`availabilityStatus`.
+
+| VersionStatus | Requester / Maintainer Actions | Approve / Request changes (`miniapp:approve`, ADMIN) | Production switch (`SUPER_ADMIN` only) |
+| :--- | :--- | :--- | :--- |
+| **`DRAFT`** | View, Edit, Submit for Review, Delete app *(unreleased, no running job)*, Delete revision *(live/suspended app's draft revision, no build in flight)* | View | View |
+| **`PENDING_REVIEW`** | View, Revert to Draft | Approve *(scan `PASSED`; compiled → `TESTING`, non-compiled → `READY_TO_PUBLISH`; never publishes)*, Request Changes *(→ `CHANGES_REQUESTED`)* | View |
+| **`CHANGES_REQUESTED`** | View feedback, Revert to Draft | View | View |
+| **`TESTING`** | View, Sandbox, Test APK, Pass Testing, Revert to Draft | Rebuild Test Build | View |
+| **`READY_TO_PUBLISH`** | View, Sandbox, Revert to Draft | View | Publish / Activate *(→ `ACTIVE`; makes an unreleased app `LIVE`, keeps a suspended app `SUSPENDED`)* |
+| **`ACTIVE`** | View, Sandbox, Edit *(stages a new `DRAFT` revision)* | View | Suspend / Archive / Rollback |
+| **`PREVIOUS`** | View, Request Rollback | View | Rollback *(displaced `ACTIVE` becomes `DEPRECATED`)* |
+| **`DEPRECATED`** | View | View | Force only |
+
+### Roles and permissions (summary)
+* `SUPER_ADMIN` — all permissions, including `miniapp:publish` and `miniapp:rollback` (production switch), archive/restore/purge.
+* `PLATFORM_ADMIN` — review (`miniapp:approve`: approve + request changes), suspend/resume/request-archive (`miniapp:suspend`); resolves to per-app `ADMIN`; view-only on drafts (no `miniapp:update`). Cannot publish, activate or roll back.
+* `ORG_ADMIN` / `MA_DEVELOPER` — own-app lifecycle (`miniapp:create/read/update/submit/delete`); ORG_ADMIN is org-wide.
+* `STAFF` — read only. `APP_REVIEWER` is removed (folded into `PLATFORM_ADMIN`); `miniapp:reject` is deleted.
+* Four-eyes approval is removed: approve records `selfApproved: true` in the audit; independence is enforced at the production switch.
+
+### Suspend, publish, resume, rollback
+* **Suspend** requires `appStatus = LIVE`; only live apps can be suspended.
+* **Publish while suspended** is allowed: version rows switch, `appStatus` stays `SUSPENDED` (hidden) until Resume.
+* **Resume** always serves the current `ACTIVE` version and requires a `PASSED` scan of that version with `passedAt > suspendedAt` (`suspendedAt` is the `SUSPENDED` event timestamp); compiled apps additionally need `shippedReleaseVersion` on the ACTIVE row. Errors: `RESUME_BLOCKED_SCAN_STALE`, `RESUME_BLOCKED_NOT_SHIPPED`.
+* **Rollback** targets only `PREVIOUS` versions with a `PASSED` scan; allowed while suspended and keeps `SUSPENDED`. Displaced `ACTIVE` becomes `DEPRECATED` (never `PREVIOUS`). While suspended it is rollback-and-resume: resume immediately if the target already passed after `suspendedAt`, else rescan the target and resume on `PASS` (`{ rollbackApplied, rescanStarted, resumePending }`); an unavailable target artifact returns `ROLLBACK_TARGET_UNSCANNABLE`.
+* **Rollback request**: ORG_ADMIN / maintainer requests a target; a Super Admin approves or declines; the requester can cancel. Event-sourced (`ROLLBACK_REQUESTED`, `ROLLBACK_DECLINED`, `ROLLBACK_CANCELLED`, `ROLLBACK_APPLIED`, `ROLLBACK_RESUME_PENDING`).
+* Other error codes: `MINIAPP_VERSION_NOT_EDITABLE` (409 edit/submit outside DRAFT), `MINIAPP_UNAVAILABLE_SUSPENDED` (mobile), `DELETE_REVISION_BLOCKED_RELEASE_IN_FLIGHT` (legacy alias `DISCARD_BLOCKED_RELEASE_IN_FLIGHT`).
 
 ---
 

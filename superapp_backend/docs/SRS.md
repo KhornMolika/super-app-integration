@@ -163,34 +163,33 @@ Primary BackOffice navigation routes include: `Dashboard` (`/`), `SuperApp Relea
 #### 3.1.1 Role Definitions
 | Role ID | Role Name | Scope | Authority & Primary Responsibility |
 | :--- | :--- | :--- | :--- |
-| **R-01** | `SUPER_ADMIN` | Global | Unrestricted platform-wide administrative authority across all organizations, users, system roles/RBAC, policies, and full MiniApp lifecycle (register, edit, approve, build, test, activate, suspend, archive). |
-| **R-02** | `PLATFORM_ADMIN` | Global | Platform Operations. Manages organization onboarding, organization users, platform settings, capability registry operations, official Jenkins builds, platform testing verification, release activation, and operational suspensions. Does **not** hold default submission approval authority (separated from `APP_REVIEWER`). |
-| **R-03** | `APP_REVIEWER` | Global | Ecosystem Reviewer & Security Auditor. Views all organizations' submissions on the Review & Diff Deck, inspects security reports/CVEs/SBOMs, reviews capability proposals, and issues **Approve**, **Reject**, or **Request Changes** verdicts. Does **not** edit submitted app configurations or trigger builds/activations. |
-| **R-04** | `ORG_ADMIN` | Organization | Organization Administrator. Manages users, developers, collaborators, domain verification, and MiniApps within their own tenant organization (register, edit, submit, suspend own org apps, request archive). Cannot approve or activate at the platform level. |
-| **R-05** | `MA_DEVELOPER` | Assigned MiniApps | MiniApp Developer. Registers (when authorized) and maintains assigned MiniApps, uploads artifacts/Git configs, runs developer-side checks & **Sandbox Preview**, resolves Gate 1 remediation checklists, and submits for review. Does **not** trigger official Jenkins host builds or mark platform testing passed. |
-| **R-06** | `STAFF` | Organization | Internal FSA/regulatory employee accessing authorized internal MiniApps (e.g., HRMIS, attendance, staff services) and read-only catalog views. Distinct from `MA_DEVELOPER` and general public consumers. |
+| **R-01** | `SUPER_ADMIN` | Global | Unrestricted platform-wide administrative authority across all organizations, users, system roles/RBAC, policies, and full MiniApp lifecycle (register, edit, approve, build, test, publish/activate and rollback, suspend, archive). Sole holder of `miniapp:publish` and `miniapp:rollback`. |
+| **R-02** | `PLATFORM_ADMIN` | Global | Platform review and governance: reviews submissions (`miniapp:approve`: Approve and Request Changes), suspends/resumes, requests archive, manages capability registry operations, organizations, users and platform settings. Resolves to per-app `ADMIN`, has no `miniapp:update` (view-only on drafts), and cannot publish, activate or rollback. `APP_REVIEWER` is merged into this role. |
+| **R-03** | `ORG_ADMIN` | Organization | Organization Administrator. Manages users, developers, collaborators, domain verification, and MiniApps within their own tenant organization (register, edit, submit, delete own drafts, request rollback). Cannot approve, suspend or publish at the platform level. |
+| **R-04** | `MA_DEVELOPER` | Assigned MiniApps | MiniApp Developer. Registers (when authorized) and maintains assigned MiniApps, uploads artifacts/Git configs, edits/submits in `DRAFT`, deletes draft revisions, runs developer-side checks & **Sandbox Preview**, resolves recommended changes after reverting to `DRAFT`, and/or requests rollback. |
+| **R-05** | `STAFF` | Organization | Internal FSA/regulatory employee accessing authorized internal MiniApps and read-only catalog views. |
 
-#### 3.1.2 Six-Role Permission Matrix (Target Governance Policy)
-> *"Own org"* = user's assigned tenant organization; *"Assigned"* = owned or collaborator-assigned MiniApps (`VIEWER` / `DEVELOPER` / `MAINTAINER`); *"Limited"* = requires explicit permission or app assignment.
+#### 3.1.2 Five-Role Permission Matrix (Status/Action Model)
+> *"Own org"* = user's assigned tenant organization; *"Assigned"* = owned or collaborator-assigned MiniApps (`VIEWER` / `DEVELOPER` / `MAINTAINER`); `APP_REVIEWER` and `miniapp:reject` are removed.
 
-| Permission / Action | `SUPER_ADMIN` | `PLATFORM_ADMIN` | `APP_REVIEWER` | `ORG_ADMIN` | `MA_DEVELOPER` | `STAFF` |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| View all organizations | Yes | Yes | Yes | No | No | No |
-| View MiniApps | All | All | All | Own org | Assigned | Authorized |
-| Register MiniApp | Any org | No* | No | Own org | If authorized | No |
-| Edit MiniApp info & config | All *(audited)* | No* | No | Own org | Assigned | No |
-| Submit for review | Yes | No | No | Own org | Assigned | No |
-| Review / Approve / Reject / Request Changes | Yes | No | Yes | No | No | No |
-| Review capability proposals | Yes | No | Yes | No | No | No |
-| Sandbox preview & test APK download | Yes | Yes | Yes *(read)* | Own org | Assigned | No |
-| Trigger official Jenkins build | Yes | Yes | No | No | No | No |
-| Mark platform testing passed | Yes | Yes | No | No | No | No |
-| Activate / Roll back MiniApp | Yes | Yes | No | No | No | No |
-| Suspend MiniApp | All | All | Optional emergency | Own org | No | No |
-| Archive MiniApp | Yes | Yes | No | Request | No | No |
-| Manage organization users | All | Authorized scope | No | Own org | No | No |
-| Manage MiniApp collaborators | All | Limited | No | Own org | Assigned | No |
-| Manage platform RBAC & system roles | Yes | No | No | No | No | No |
+| Permission / Action | `SUPER_ADMIN` | `PLATFORM_ADMIN` | `ORG_ADMIN` | `MA_DEVELOPER` | `STAFF` |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| View all organizations | Yes | Yes | No | No | No |
+| View MiniApps | All | All | Own org | Assigned | Authorized |
+| Register MiniApp | Any org | No | Own org | If authorized | No |
+| Edit MiniApp info & config (DRAFT only) | All | No | Own org | Assigned | No |
+| Submit for review (DRAFT only) | Yes | No | Own org | Assigned | No |
+| Approve / Request Changes | Yes | Yes | No | No | No |
+| Review capability proposals | Yes | Yes | No | No | No |
+| Sandbox preview & test APK download | Yes | Yes | Own org | Assigned | No |
+| Pass testing | Yes | No | Own org | Assigned | No |
+| Rebuild test build | Yes | Yes | No | No | No |
+| Publish revision / Activate / Roll back | Yes | No | No | No | No |
+| Suspend / Resume / Request archive | All | All | No | No | No |
+| Archive / Restore / Purge | Yes | No | Request | No | No |
+| Manage organization users | All | Authorized scope | Own org | No | No |
+| Manage MiniApp collaborators | All | Limited | Own org | Assigned | No |
+| Manage platform RBAC & system roles | Yes | No | No | No | No |
 
 #### 3.1.3 Three-Dimensional Authorization Model
 Authorization decisions evaluate three independent dimensions together on every protected API and UI action:
@@ -199,8 +198,8 @@ Authorization decisions evaluate three independent dimensions together on every 
 3. **MiniApp-Level Access (`myAccess`):** Grants per-app scope (`VIEWER` -> `VIEW`, `DEVELOPER` -> `EDIT`, `MAINTAINER` -> `MAINTAIN`, `OWNER` -> `OWN`), ensuring global visibility or review permission never silently grants edit ownership.
 
 #### 3.1.4 Separation of Duties & Governance
-- **Governance vs. Operations Split:** `APP_REVIEWER` approves/rejects submissions and capability proposals; `PLATFORM_ADMIN` executes Jenkins builds, platform testing verification, and production activation.
-- **Auditability & Self-Approval:** All privileged overrides, cross-org edits by `SUPER_ADMIN`, and lifecycle transitions are recorded in immutable audit logs. Production self-approval by the registering user requires independent review where feasible (or an audited exception for small teams).
+- **Review vs. Production Switch:** `PLATFORM_ADMIN` and `SUPER_ADMIN` review submissions (`miniapp:approve`) and `PLATFORM_ADMIN` handles suspend/resume/request-archive; publishing, activating and rolling back are `SUPER_ADMIN` only (`miniapp:publish`, `miniapp:rollback`).
+- **Auditability & Self-Approval:** All privileged overrides, cross-org edits by `SUPER_ADMIN`, and lifecycle transitions are recorded in immutable audit logs. Four-eyes approval is removed: approve records `selfApproved: true`, and independence is enforced at the production switch instead.
 
 ### 3.2 Mobile Consumers & External Systems
 - **Mobile Consumers (`END_USER`):** Citizens and FSA staff authenticating on the mobile SuperApp via phone/email/OTP to browse `/mobile/banners` and `/mobile/mini-apps`, launch MiniApps via SSO token exchange, and grant JIT device permissions. Distinct from Backoffice `STAFF` identities.

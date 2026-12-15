@@ -17,6 +17,13 @@ export enum MiniAppStatusEventType {
   ARCHIVE_DECLINED = 'ARCHIVE_DECLINED',
   ARCHIVED = 'ARCHIVED',
   RESTORED = 'RESTORED',
+  ROLLBACK_REQUESTED = 'ROLLBACK_REQUESTED',
+  ROLLBACK_DECLINED = 'ROLLBACK_DECLINED',
+  ROLLBACK_CANCELLED = 'ROLLBACK_CANCELLED',
+  /** A rollback was applied; clears any open request. */
+  ROLLBACK_APPLIED = 'ROLLBACK_APPLIED',
+  /** A suspended rollback waits for the target's rescan to PASS before resuming. */
+  ROLLBACK_RESUME_PENDING = 'ROLLBACK_RESUME_PENDING',
 }
 
 /**
@@ -55,6 +62,10 @@ export class MiniAppStatusEvent {
   /** SUSPENDED / ARCHIVED: the availability before, restored by Resume. */
   @Column({ type: 'varchar', length: 20, nullable: true })
   previousAvailability?: string | null;
+
+  /** ROLLBACK_REQUESTED: the PREVIOUS version the requester wants served. */
+  @Column({ type: 'uuid', nullable: true })
+  targetVersionId?: string | null;
 
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt!: Date;

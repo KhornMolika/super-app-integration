@@ -232,7 +232,7 @@ describe('MiniAppVersionsService: a live app with a revision', () => {
     expect(found?.capabilities).toEqual(['camera']);
     await svc.rollbackTo('a', found!.row.id);
     expect(versions.find((v) => v.version === '1.2.0').status).toBe('ACTIVE');
-    expect(versions.find((v) => v.version === '1.3.0').status).toBe('PREVIOUS');
+    expect(versions.find((v) => v.version === '1.3.0').status).toBe('DEPRECATED');
     expect(await svc.findReleased('a', '9.9.9')).toBeNull();
   });
 });

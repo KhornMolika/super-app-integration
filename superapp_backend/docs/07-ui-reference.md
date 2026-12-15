@@ -27,11 +27,21 @@
 - `/notifications`, `/notifications/[id]` — Notification center
 
 ### Administration & Settings
-- `/users`, `/users/new`, `/users/[id]`, `/users/[id]/edit` — Staff & user management
-- `/roles`, `/roles/create`, `/roles/[id]/edit`, `/permissions` — RBAC roles & permissions
+- `/users`, `/users/new`, `/users/[id]`, `/users/[id]/edit` — Staff & user management (roles: `SUPER_ADMIN`, `PLATFORM_ADMIN`, `ORG_ADMIN`, `MA_DEVELOPER`, `STAFF`; `APP_REVIEWER` removed)
+- `/roles`, `/roles/create`, `/roles/[id]/edit`, `/permissions` — RBAC roles & permissions (`miniapp:publish`/`miniapp:rollback` Super Admin only; `miniapp:reject` removed)
 - `/organizations`, `/organizations/[id]` — Organization hierarchy
 - `/audit-logs` — Immutable audit log viewer
 - `/settings` — Hub with `/settings/profile`, `/settings/tokens`, `/settings/cicd`, `/settings/retention`, `/settings/telegram`, `/settings/guide`
+
+### MiniApp detail actions (rendered from `GET /miniapps/:id/allowed-actions`)
+- **DRAFT**: Edit, Submit for Review, Delete app; live/suspended app's `DRAFT` revision: Edit, Submit, Delete revision.
+- **PENDING_REVIEW**: Approve, Request Changes, Revert to Draft.
+- **CHANGES_REQUESTED**: View feedback, Revert to Draft (no Edit, no Submit).
+- **TESTING**: Pass Testing (editor), Rebuild Test Build (reviewer), Revert to Draft.
+- **READY_TO_PUBLISH**: Activate / Publish Revision (Super Admin), Revert to Draft.
+- **LIVE / SUSPENDED**: Edit (stages a new `DRAFT` revision), Delete revision, Suspend/Resume, Request rollback / Cancel rollback request / Decide rollback (Super Admin), Request archive; Super Admin: Archive, Rollback.
+- **ARCHIVED**: Restore, Delete permanently (Super Admin, App ID typed).
+- Version History rollback picker lists only `PREVIOUS` versions with a `PASSED` scan (`targets.rollback`); no client-side rule re-derivation.
 
 ---
 

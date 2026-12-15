@@ -3,13 +3,16 @@ import {
   ForbiddenException,
   Injectable,
   Logger,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { reopenForReview } from '../versions/miniapp-versions.service';
+import { MiniAppVersionsService } from '../versions/miniapp-versions.service';
+import { MiniAppRunsService } from '../miniapp-runs.service';
 import { Repository } from 'typeorm';
 import {
+  AppStatus,
   MiniApp,
-  MiniAppAvailabilityStatus,
   MiniAppLifecycleStatus,
 } from '../entities/miniapp.entity';
 import { NotificationsService } from '../../notifications';
@@ -36,10 +39,9 @@ export type LogActivityFn = (
   newVal?: any,
 ) => Promise<void>;
 
-/** Statuses an app can be suspended from: in testing or live. */
-const SUSPENDABLE_LIFECYCLE = ['TESTING', 'TEST_PASSED', 'APPROVED', 'ACTIVE'];
 /** Never built or turned down: delete these instead of archiving. */
-const DELETE_INSTEAD = ['DRAFT', 'REJECTED'];
+const DELETE_INSTEAD = ['DRAFT'];
+const COMPILED_METHODS = new Set(['FLUTTER_PACKAGE', 'NATIVE_SDK']);
 
 function requireReason(reason: unknown, action: string): string {
   const text = typeof reason === 'string' ? reason.trim() : '';
@@ -67,6 +69,10 @@ export class MiniappRetirementHelper {
     @InjectRepository(MiniApp)
     private readonly miniappRepository: Repository<MiniApp>,
     private readonly notificationsService: NotificationsService,
+    @Optional()
+    private readonly versions?: MiniAppVersionsService,
+    @Optional()
+    private readonly runs?: MiniAppRunsService,
   ) {}
 
   private static isSuperAdmin(actor: RetirementActor) {
@@ -92,7 +98,11 @@ export class MiniappRetirementHelper {
     app: MiniApp,
     type: MiniAppStatusEventType,
     actor: RetirementActor,
-    extra: { reason?: string | null; previousAvailability?: string | null } = {},
+    extra: {
+      reason?: string | null;
+      previousAvailability?: string | null;
+      targetVersionId?: string | null;
+    } = {},
   ): Promise<void> {
     const repo = (this.miniappRepository as any)?.manager?.getRepository?.(MiniAppStatusEvent);
     if (!repo) return;
@@ -104,6 +114,7 @@ export class MiniappRetirementHelper {
         actorId: actor.id ? String(actor.id).slice(0, 64) : null,
         actorName: actor.name ?? null,
         previousAvailability: extra.previousAvailability ?? null,
+        targetVersionId: extra.targetVersionId ?? null,
       }),
     );
   }
@@ -177,37 +188,31 @@ export class MiniappRetirementHelper {
     log: LogActivityFn,
   ) {
     const reason = requireReason(body?.reason, 'suspend');
-    const lifecycle = (app.lifecycleStatus || '').toUpperCase();
-    if (app.availabilityStatus === MiniAppAvailabilityStatus.SUSPENDED) {
+    const appStatus = String(app.appStatus || '').toUpperCase();
+    if (appStatus === AppStatus.SUSPENDED) {
       throw new BadRequestException('This mini app is already suspended.');
     }
-    const suspendable =
-      SUSPENDABLE_LIFECYCLE.includes(lifecycle) ||
-      app.availabilityStatus === MiniAppAvailabilityStatus.PRODUCTION;
-    if (!suspendable) {
+    // Only a live app can be suspended: an unreleased one is reverted or deleted.
+    if (appStatus !== AppStatus.LIVE) {
       throw new BadRequestException(
-        `Only mini apps in testing or live can be suspended (this one is ${lifecycle}).`,
+        `Only a live mini app can be suspended (this one is ${appStatus || 'DRAFT'}). Revert or delete it instead.`,
       );
     }
 
-    const before = { availabilityStatus: app.availabilityStatus };
+    const before = { appStatus };
     app.suspension = {
       reason,
       suspendedById: actor.id,
       suspendedByName: actor.name,
       suspendedAt: new Date().toISOString(),
-      previousAvailability: app.availabilityStatus,
     };
-    app.availabilityStatus = MiniAppAvailabilityStatus.SUSPENDED;
+    app.appStatus = AppStatus.SUSPENDED;
     const asksArchive = Boolean(body?.requestArchive && !MiniappRetirementHelper.isSuperAdmin(actor));
     if (asksArchive) {
       await this.askSuperAdmins(app, actor, reason);
     }
     await this.miniappRepository.save(app);
-    await this.record(app, MiniAppStatusEventType.SUSPENDED, actor, {
-      reason,
-      previousAvailability: app.suspension.previousAvailability,
-    });
+    await this.record(app, MiniAppStatusEventType.SUSPENDED, actor, { reason });
     if (asksArchive) await this.record(app, MiniAppStatusEventType.ARCHIVE_REQUESTED, actor, { reason });
 
     const suspendedMsg = `"${MiniappRetirementHelper.label(app)}" was suspended and is hidden from users: ${reason}`;
@@ -221,23 +226,54 @@ export class MiniappRetirementHelper {
       `Suspended: ${reason}${app.archiveRequest ? ' (archive requested)' : ''}`,
       'SUSPEND_MINI_APP',
       before,
-      { availabilityStatus: app.availabilityStatus, suspension: app.suspension },
+      { appStatus: app.appStatus, suspension: app.suspension },
     );
     return app;
   }
 
   async resume(app: MiniApp, actor: RetirementActor, log: LogActivityFn) {
-    if (app.lifecycleStatus === MiniAppLifecycleStatus.ARCHIVED) {
+    const appStatus = String(app.appStatus || '').toUpperCase();
+    if (appStatus === AppStatus.ARCHIVED) {
       throw new BadRequestException('This mini app is archived. A Super Admin must restore it.');
     }
-    if (app.availabilityStatus !== MiniAppAvailabilityStatus.SUSPENDED) {
+    if (appStatus !== AppStatus.SUSPENDED) {
       throw new BadRequestException('This mini app is not suspended.');
     }
-    const previous = app.suspension?.previousAvailability;
-    app.availabilityStatus =
-      previous === MiniAppAvailabilityStatus.PRODUCTION
-        ? MiniAppAvailabilityStatus.PRODUCTION
-        : MiniAppAvailabilityStatus.TESTING;
+
+    // Resume always serves the current ACTIVE version, and only once a scan of
+    // that version passed *after* the suspension. Missing data fails closed.
+    const suspendedAt = app.suspension?.suspendedAt;
+    const active = await this.versions?.activeReleaseRow(app.id);
+    const passedAt = active
+      ? await this.runs?.passedScanAtForVersion(app.id, active.id)
+      : null;
+    const fresh =
+      Boolean(suspendedAt) &&
+      Boolean(passedAt) &&
+      new Date(passedAt!).getTime() > new Date(suspendedAt!).getTime();
+    if (!active || !fresh) {
+      throw new BadRequestException({
+        statusCode: 400,
+        error: 'RESUME_BLOCKED_SCAN_STALE',
+        message:
+          'Resume needs a security scan of the live version that passed after the suspension. Run a rescan first.',
+      });
+    }
+    const compiled = COMPILED_METHODS.has(
+      String(app.integrationMethod || '').toUpperCase(),
+    );
+    if (compiled && !active.shippedReleaseVersion) {
+      throw new BadRequestException({
+        statusCode: 400,
+        error: 'RESUME_BLOCKED_NOT_SHIPPED',
+        message:
+          'This compiled mini app is not in a shipped Super App release yet. Ship a release that includes the live version, then resume.',
+      });
+    }
+
+    const before = { appStatus };
+    // Resume target is always LIVE; the version pointer does not move.
+    app.appStatus = AppStatus.LIVE;
     app.suspension = null;
     app.archiveRequest = null;
     await this.miniappRepository.save(app);
@@ -251,10 +287,154 @@ export class MiniappRetirementHelper {
       actor.id,
       'STATUS_CHANGE',
       'MiniApp Resumed',
-      `Suspension lifted; availability back to ${app.availabilityStatus}`,
+      `Suspension lifted; app is live again (version ${active.version})`,
       'RESUME_MINI_APP',
+      before,
+      { appStatus: app.appStatus, liveVersionId: app.liveVersionId ?? active.id },
+    );
+    return app;
+  }
+
+  /** Org admin / maintainer asks for a PREVIOUS version to be served again. */
+  async requestRollback(
+    app: MiniApp,
+    actor: RetirementActor,
+    input: { targetVersionId?: string; targetVersion?: string; reason?: string },
+    log: LogActivityFn,
+  ) {
+    const reason = requireReason(input?.reason, 'request a rollback');
+    const appStatus = String(app.appStatus || '').toUpperCase();
+    if (appStatus !== AppStatus.LIVE && appStatus !== AppStatus.SUSPENDED) {
+      throw new BadRequestException(
+        'Only a live or suspended mini app can be rolled back to an earlier release.',
+      );
+    }
+    if (app.rollbackRequest) {
+      throw new BadRequestException('A rollback request is already open for this mini app.');
+    }
+    const targetRef = input?.targetVersionId || input?.targetVersion || '';
+    if (!targetRef) {
+      throw new BadRequestException('Choose a PREVIOUS version to roll back to.');
+    }
+    const target = await this.versions?.findRollbackTarget(app.id, targetRef);
+    if (!target) {
+      throw new BadRequestException('Only a PREVIOUS version can be requested for rollback.');
+    }
+    const passedAt = await this.runs?.passedScanAtForVersion(app.id, target.row.id);
+    if (!passedAt) {
+      throw new BadRequestException('That version has no passed security scan.');
+    }
+    app.rollbackRequest = {
+      reason,
+      targetVersionId: target.row.id,
+      requestedById: actor.id,
+      requestedByName: actor.name,
+      requestedAt: new Date().toISOString(),
+    };
+    await this.record(app, MiniAppStatusEventType.ROLLBACK_REQUESTED, actor, {
+      reason,
+      targetVersionId: target.row.id,
+    });
+    try {
+      await this.notificationsService.notifyAdmins(
+        'Rollback requested',
+        `${actor.name || 'An admin'} asks to roll back "${MiniappRetirementHelper.label(app)}" to ${target.row.version}: ${reason}`,
+        'MINIAPP_ROLLBACK_REQUESTED',
+        app.id,
+        { reason, targetVersionId: target.row.id },
+        { roles: ['SUPER_ADMIN'] },
+      );
+    } catch (err) {
+      this.logger.warn(`Could not notify Super Admins: ${(err as Error).message}`);
+    }
+    await log(
+      app.id,
+      actor.id,
+      'STATUS_CHANGE',
+      'Rollback Requested',
+      `Asked a Super Admin to roll back to ${target.row.version}: ${reason}`,
+      'REQUEST_ROLLBACK_MINI_APP',
       null,
-      { availabilityStatus: app.availabilityStatus },
+      { rollbackRequest: app.rollbackRequest },
+    );
+    return app;
+  }
+
+  /** The requester (or a Super Admin) withdraws an open rollback request. */
+  async cancelRollbackRequest(
+    app: MiniApp,
+    actor: RetirementActor,
+    note: string | undefined,
+    log: LogActivityFn,
+  ) {
+    const request = app.rollbackRequest;
+    if (!request) {
+      throw new BadRequestException('There is no open rollback request for this mini app.');
+    }
+    if (
+      request.requestedById &&
+      request.requestedById !== actor.id &&
+      !MiniappRetirementHelper.isSuperAdmin(actor)
+    ) {
+      throw new ForbiddenException('Only the requester can cancel this rollback request.');
+    }
+    app.rollbackRequest = null;
+    await this.record(app, MiniAppStatusEventType.ROLLBACK_CANCELLED, actor, {
+      reason: note?.trim() || null,
+      targetVersionId: request.targetVersionId,
+    });
+    await log(
+      app.id,
+      actor.id,
+      'STATUS_CHANGE',
+      'Rollback Request Cancelled',
+      note ? `Rollback request cancelled: ${note}` : 'Rollback request cancelled',
+      'CANCEL_ROLLBACK_REQUEST',
+      { rollbackRequest: request },
+      null,
+    );
+    return app;
+  }
+
+  /** A Super Admin declines an open rollback request. */
+  async declineRollback(
+    app: MiniApp,
+    actor: RetirementActor,
+    note: string | undefined,
+    log: LogActivityFn,
+  ) {
+    MiniappRetirementHelper.requireSuperAdmin(actor, 'decide a rollback request');
+    const request = app.rollbackRequest;
+    if (!request) {
+      throw new BadRequestException('There is no open rollback request for this mini app.');
+    }
+    app.rollbackRequest = null;
+    await this.record(app, MiniAppStatusEventType.ROLLBACK_DECLINED, actor, {
+      reason: note?.trim() || null,
+      targetVersionId: request.targetVersionId,
+    });
+    if (request.requestedById) {
+      try {
+        await this.notificationsService.createNotification(
+          request.requestedById,
+          'Rollback declined',
+          `Rolling back "${MiniappRetirementHelper.label(app)}" was declined${note ? `: ${note}` : '.'}`,
+          'MINIAPP_ROLLBACK_DECLINED',
+          app.id,
+        );
+      } catch {
+        // decline still stands
+      }
+    }
+    await log(
+      app.id,
+      actor.id,
+      'STATUS_CHANGE',
+      'Rollback Declined',
+      note ? `Rollback request declined: ${note}` : 'Rollback request declined',
+      'DECLINE_ROLLBACK_REQUEST',
+      { rollbackRequest: request },
+      null,
     );
     return app;
   }
@@ -266,11 +446,12 @@ export class MiniappRetirementHelper {
     log: LogActivityFn,
   ) {
     const reason = requireReason(reasonInput, 'request archiving');
-    if (app.lifecycleStatus === MiniAppLifecycleStatus.ARCHIVED) {
+    const appStatus = String(app.appStatus || '').toUpperCase();
+    if (appStatus === AppStatus.ARCHIVED || app.lifecycleStatus === MiniAppLifecycleStatus.ARCHIVED) {
       throw new BadRequestException('This mini app is already archived.');
     }
-    if (DELETE_INSTEAD.includes(app.lifecycleStatus || '')) {
-      throw new BadRequestException('Draft and rejected mini apps can be deleted instead.');
+    if (DELETE_INSTEAD.includes(appStatus)) {
+      throw new BadRequestException('Draft mini apps can be deleted instead.');
     }
     if (app.archiveRequest) {
       throw new BadRequestException('Archiving was already requested for this mini app.');
@@ -298,19 +479,19 @@ export class MiniappRetirementHelper {
     log: LogActivityFn,
   ) {
     MiniappRetirementHelper.requireSuperAdmin(actor, 'archive');
-    const lifecycle = app.lifecycleStatus || '';
-    if (lifecycle === MiniAppLifecycleStatus.ARCHIVED) {
+    const appStatus = String(app.appStatus || '').toUpperCase();
+    if (appStatus === AppStatus.ARCHIVED || app.lifecycleStatus === MiniAppLifecycleStatus.ARCHIVED) {
       throw new BadRequestException('This mini app is already archived.');
     }
-    if (DELETE_INSTEAD.includes(lifecycle)) {
+    if (DELETE_INSTEAD.includes(appStatus)) {
       throw new BadRequestException(
-        `A ${lifecycle} mini app was never released; delete it instead.`,
+        'A DRAFT mini app was never released; delete it instead.',
       );
     }
     // No reason given when approving a request: use the requester's reason
     const reason = requireReason(reasonInput?.trim() || app.archiveRequest?.reason, 'archive');
     const request = app.archiveRequest;
-    const before = { lifecycleStatus: lifecycle, availabilityStatus: app.availabilityStatus };
+    const before = { appStatus };
     const now = new Date().toISOString();
 
     app.suspension = {
@@ -318,19 +499,14 @@ export class MiniappRetirementHelper {
         suspendedById: actor.id,
         suspendedByName: actor.name,
         suspendedAt: now,
-        previousAvailability: app.availabilityStatus,
       }),
       reason,
       archivedAt: now,
     };
-    app.lifecycleStatus = MiniAppLifecycleStatus.ARCHIVED;
-    app.availabilityStatus = MiniAppAvailabilityStatus.SUSPENDED;
+    app.appStatus = AppStatus.ARCHIVED;
     app.archiveRequest = null;
     await this.miniappRepository.save(app);
-    await this.record(app, MiniAppStatusEventType.ARCHIVED, actor, {
-      reason,
-      previousAvailability: app.suspension.previousAvailability,
-    });
+    await this.record(app, MiniAppStatusEventType.ARCHIVED, actor, { reason });
 
     const label = MiniappRetirementHelper.label(app);
     await this.notifyOwner(app, 'MiniApp archived', `"${label}" was archived: ${reason}`, 'MINIAPP_ARCHIVED');
@@ -356,7 +532,7 @@ export class MiniappRetirementHelper {
       `Archived: ${reason}`,
       'ARCHIVE_MINI_APP',
       before,
-      { lifecycleStatus: app.lifecycleStatus, availabilityStatus: app.availabilityStatus },
+      { appStatus: app.appStatus },
     );
     return app;
   }
@@ -404,11 +580,11 @@ export class MiniappRetirementHelper {
 
   async restore(app: MiniApp, actor: RetirementActor, log: LogActivityFn) {
     MiniappRetirementHelper.requireSuperAdmin(actor, 'restore');
-    if (app.lifecycleStatus !== MiniAppLifecycleStatus.ARCHIVED) {
+    const appStatus = String(app.appStatus || '').toUpperCase();
+    if (appStatus !== AppStatus.ARCHIVED && app.lifecycleStatus !== MiniAppLifecycleStatus.ARCHIVED) {
       throw new BadRequestException('Only archived mini apps can be restored.');
     }
-    app.lifecycleStatus = MiniAppLifecycleStatus.DRAFT;
-    app.availabilityStatus = MiniAppAvailabilityStatus.TESTING;
+    app.appStatus = AppStatus.DRAFT;
     app.suspension = null;
     app.archiveRequest = null;
     await this.miniappRepository.save(app);
@@ -436,8 +612,8 @@ export class MiniappRetirementHelper {
       'MiniApp Restored',
       'Restored from the archive as a DRAFT',
       'RESTORE_MINI_APP',
-      { lifecycleStatus: MiniAppLifecycleStatus.ARCHIVED },
-      { lifecycleStatus: app.lifecycleStatus },
+      { appStatus: AppStatus.ARCHIVED },
+      { appStatus: app.appStatus },
     );
     return app;
   }

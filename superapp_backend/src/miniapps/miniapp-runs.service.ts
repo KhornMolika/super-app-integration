@@ -7,6 +7,7 @@ import {
   MiniAppScanStatus,
 } from './entities/miniapp-scan.entity';
 import { MiniAppBuild } from './entities/miniapp-build.entity';
+import { MiniAppVersion } from './entities/miniapp-version.entity';
 import { PaginatedResult } from '../common/interfaces/paginated-result.interface';
 import { createPaginatedResponse } from '../common/utils/pagination.util';
 
@@ -31,6 +32,13 @@ function pageOf(query?: { page?: number; limit?: number }) {
 const upper = (v: unknown) =>
   typeof v === 'string' && v.trim() ? v.trim().toUpperCase() : null;
 
+/** Older writers used SUCCESS/RUNNING; the run table uses COMPLETED/BUILDING. */
+const normalizeBuildStatus = (v: string | null): string | null => {
+  if (v === 'SUCCESS') return 'COMPLETED';
+  if (v === 'RUNNING') return 'BUILDING';
+  return v;
+};
+
 /** What a scan looks like right now (the app's view of its latest run). */
 export interface ScanState {
   status?: string | null;
@@ -39,6 +47,8 @@ export interface ScanState {
   errors?: any;
   checks?: string[] | null;
   version?: string | null;
+  /** Version row scanned; resolved from `version` when omitted. */
+  versionId?: string | null;
 }
 
 export interface BuildState {
@@ -232,6 +242,7 @@ export class MiniAppRunsService {
         this.scans.create({
           miniAppId,
           scope,
+          versionId: await this.resolveScanVersionId(miniAppId, state),
           version: state.version ?? null,
           status: status as MiniAppScanStatus,
           stages: state.stages ?? {},
@@ -241,11 +252,17 @@ export class MiniAppRunsService {
           actorId: isUuid(actorId) ? actorId : null,
           startedAt: new Date(),
           completedAt: SCAN_DONE.has(status) ? new Date() : null,
+          passedAt: status === 'PASSED' ? new Date() : null,
         }),
       );
     }
 
+    const wasPassed = latest!.status === 'PASSED';
     latest!.status = status as MiniAppScanStatus;
+    if (!latest!.versionId) {
+      const versionId = await this.resolveScanVersionId(miniAppId, state);
+      if (versionId) latest!.versionId = versionId;
+    }
     if (state.stages !== undefined) latest!.stages = state.stages ?? {};
     if (state.report !== undefined) latest!.report = state.report;
     if (state.errors !== undefined) latest!.errors = state.errors;
@@ -255,6 +272,12 @@ export class MiniAppRunsService {
     latest!.completedAt = SCAN_DONE.has(status)
       ? (latest!.completedAt ?? new Date())
       : null;
+    latest!.passedAt =
+      status === 'PASSED'
+        ? wasPassed && latest!.passedAt
+          ? latest!.passedAt
+          : new Date()
+        : null;
     return this.scans.save(latest!);
   }
 
@@ -264,7 +287,7 @@ export class MiniAppRunsService {
     state: BuildState,
     actorId?: string | null,
   ): Promise<MiniAppBuild | null> {
-    const status = upper(state.status);
+    const status = normalizeBuildStatus(upper(state.status));
     const latest = await this.latestBuild(miniAppId);
     if (!status || status === 'IDLE') return latest;
 
@@ -351,7 +374,39 @@ export class MiniAppRunsService {
   /** A published revision is the app now: its latest scan becomes the app's scan. */
   async promoteRevisionScan(miniAppId: string): Promise<void> {
     const rev = await this.latestScan(miniAppId, 'REVISION');
-    if (rev) await this.scans.update({ id: rev.id }, { scope: 'APP' });
+    if (!rev) return;
+    const patch: Partial<MiniAppScan> = { scope: 'APP' };
+    if (!rev.versionId) {
+      const versionId = await this.resolveScanVersionId(miniAppId, {
+        version: rev.version,
+      });
+      if (versionId) patch.versionId = versionId;
+    }
+    await this.scans.update({ id: rev.id }, patch);
+  }
+
+  /**
+   * The version row a scan belongs to: explicit when the caller knows it, else
+   * looked up by the scanned version label. Null is returned rather than a
+   * guess — the approval/resume gates fail closed on it.
+   */
+  private async resolveScanVersionId(
+    miniAppId: string,
+    state: ScanState,
+  ): Promise<string | null> {
+    if (state.versionId !== undefined) return state.versionId;
+    if (!state.version) return null;
+    // Unit tests build the service with repository doubles that have no
+    // manager. Fail closed there; the real repository always has one.
+    const manager = (this.scans as { manager?: any })?.manager;
+    if (!manager) return null;
+    const row = await manager
+      .getRepository(MiniAppVersion)
+      .findOne({
+        where: { miniAppId, version: state.version },
+        order: { createdAt: 'DESC' },
+      });
+    return row?.id ?? null;
   }
 
   /** Records the scan state an app object carries (APP, or its pending revision). */
@@ -412,6 +467,34 @@ export class MiniAppRunsService {
       },
       actorId,
     );
+  }
+
+  /** True while any scan of the app is queued or running. */
+  async hasScanInProgress(miniAppId: string): Promise<boolean> {
+    const count = await this.scans
+      .createQueryBuilder('s')
+      .where('s.miniAppId = :miniAppId', { miniAppId })
+      .andWhere('s.status IN (:...statuses)', { statuses: ['RUNNING', 'QUEUED'] })
+      .getCount();
+    return count > 0;
+  }
+
+  /**
+   * When the latest PASSED scan of one version row passed; null when none did
+   * (including rows whose scan predates `versionId` — fail closed).
+   */
+  async passedScanAtForVersion(
+    miniAppId: string,
+    versionId: string | null | undefined,
+  ): Promise<Date | null> {
+    if (!versionId) return null;
+    const scan = await this.scans.findOne({
+      where: { miniAppId, versionId, status: 'PASSED' },
+      order: { createdAt: 'DESC' },
+    });
+    if (!scan?.passedAt) return null;
+    const at = scan.passedAt instanceof Date ? scan.passedAt : new Date(scan.passedAt);
+    return Number.isNaN(at.getTime()) ? null : at;
   }
 
   /** Apps whose latest build is in progress (QUEUED, BUILDING, RUNNING). */

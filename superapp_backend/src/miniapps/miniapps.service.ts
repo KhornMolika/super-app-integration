@@ -5,7 +5,6 @@ import {
   BadRequestException,
   BadGatewayException,
   ConflictException,
-  ForbiddenException,
   NotFoundException,
   OnApplicationBootstrap,
   Optional,
@@ -29,10 +28,6 @@ import { computeRegistrationState } from './helpers/registration-progress.helper
 import { nativeEntryClassProblems } from './helpers/native-sdk-config.helper';
 import { MiniappLifecycleHelper } from './helpers/miniapp-lifecycle.helper';
 import { MiniAppRunsService } from './miniapp-runs.service';
-import {
-  FOUR_EYES_SUBMIT_ACTIONS,
-  fourEyesViolation,
-} from './helpers/four-eyes';
 import {
   MiniappRetirementHelper,
   RetirementActor,
@@ -319,15 +314,6 @@ export class MiniappsService implements OnApplicationBootstrap {
     } catch (e: any) {
       this.logger.warn(`Failed to log audit activity: ${e.message}`);
     }
-  }
-
-  /** Four-eyes approval: see helpers/four-eyes.ts. */
-  private async assertFourEyes(app: MiniApp, approverId: string) {
-    const submitterId = await this.auditService
-      .lastActorOf('MiniApp', app.id, FOUR_EYES_SUBMIT_ACTIONS)
-      .catch(() => null);
-    const reason = fourEyesViolation(approverId, app.ownerId, submitterId);
-    if (reason) throw new ForbiddenException(reason);
   }
 
   /**
@@ -959,7 +945,6 @@ export class MiniappsService implements OnApplicationBootstrap {
   async publishRevision(id: string, actorId: string) {
     const app = await this.findOne(id);
     if (!app) throw new BadRequestException('App not found');
-    await this.assertFourEyes(app, actorId);
 
     const isNativeSdk = this.assertNativeSdkReady(app);
     if (isNativeSdk) {
@@ -982,15 +967,31 @@ export class MiniappsService implements OnApplicationBootstrap {
     return published;
   }
 
-  async discardRevision(id: string, actorId: string, reason?: string) {
+  async deleteRevision(id: string, actorId: string, reason?: string) {
     const app = await this.findOne(id);
     if (!app) throw new BadRequestException('App not found');
-    return this.lifecycleHelper.discardRevision(
+    return this.lifecycleHelper.deleteRevision(
       app,
       actorId,
       (mId, aId, aType, t, d, aAction, oVal, nVal) =>
         this.logActivity(mId, aId, aType, t, d, aAction, oVal, nVal),
       reason,
+    );
+  }
+
+  /** Legacy route name (POST :id/discard-revision) until the Backoffice moves. */
+  async discardRevision(id: string, actorId: string, reason?: string) {
+    return this.deleteRevision(id, actorId, reason);
+  }
+
+  async revertToDraft(id: string, actorId: string) {
+    const app = await this.findOne(id);
+    if (!app) throw new BadRequestException('App not found');
+    return this.lifecycleHelper.revertToDraft(
+      app,
+      actorId,
+      (mId, aId, aType, t, d, aAction, oVal, nVal) =>
+        this.logActivity(mId, aId, aType, t, d, aAction, oVal, nVal),
     );
   }
 
@@ -1196,7 +1197,6 @@ export class MiniappsService implements OnApplicationBootstrap {
   async approve(id: string, actorId: string) {
     const app = await this.findOne(id);
     if (!app) throw new BadRequestException('App not found');
-    await this.assertFourEyes(app, actorId);
 
     const rawCaps = (app as any).capabilities || (app as any).permissions;
     if (
@@ -1240,18 +1240,6 @@ export class MiniappsService implements OnApplicationBootstrap {
     return approved;
   }
 
-  async reject(id: string, reason: string | StructuredReviewDecisionDto | any, actorId: string) {
-    const app = await this.findOne(id);
-    if (!app) throw new BadRequestException('App not found');
-    return this.lifecycleHelper.reject(
-      app,
-      reason,
-      actorId,
-      (mId, aId, aType, t, d, aAction, oVal, nVal) =>
-        this.logActivity(mId, aId, aType, t, d, aAction, oVal, nVal),
-    );
-  }
-
   async requestChanges(id: string, reason: string | StructuredReviewDecisionDto | any, actorId: string) {
     const app = await this.findOne(id);
     if (!app) throw new BadRequestException('App not found');
@@ -1267,9 +1255,6 @@ export class MiniappsService implements OnApplicationBootstrap {
   async startTesting(id: string, actorId: string) {
     const app = await this.findOne(id);
     if (!app) throw new BadRequestException('App not found');
-    // Approving for testing is an approval too (four-eyes.ts): the owner or
-    // submitter may not do it themselves. Found on prod: it was only on approve.
-    await this.assertFourEyes(app, actorId);
     return this.lifecycleHelper.startTesting(
       app,
       actorId,
@@ -1289,7 +1274,6 @@ export class MiniappsService implements OnApplicationBootstrap {
   async activate(id: string, actorId: string) {
     const app = await this.findOne(id);
     if (!app) throw new BadRequestException('App not found');
-    await this.assertFourEyes(app, actorId);
     return this.lifecycleHelper.activate(
       app,
       actorId,
@@ -1703,6 +1687,7 @@ export class MiniappsService implements OnApplicationBootstrap {
     targetVersion: string,
     actorId: string,
     reason?: string,
+    options: { rollbackOnly?: boolean } = {},
   ) {
     const app = await this.findOne(id);
     if (!app) throw new NotFoundException('MiniApp not found');
@@ -1722,6 +1707,52 @@ export class MiniappsService implements OnApplicationBootstrap {
           newV,
         ),
       reason,
+      options,
+    );
+  }
+
+  async requestRollback(
+    id: string,
+    actor: RetirementActor,
+    input: { targetVersionId?: string; targetVersion?: string; reason?: string },
+  ) {
+    const app = await this.findOrThrow(id);
+    return this.retirement().requestRollback(app, actor, input, this.retirementLog);
+  }
+
+  async cancelRollbackRequest(
+    id: string,
+    actor: RetirementActor,
+    note?: string,
+  ) {
+    const app = await this.findOrThrow(id);
+    return this.retirement().cancelRollbackRequest(app, actor, note, this.retirementLog);
+  }
+
+  async decideRollback(
+    id: string,
+    actor: RetirementActor,
+    decision: { decision?: string; approve?: boolean; note?: string; reason?: string },
+  ) {
+    const app = await this.findOrThrow(id);
+    const note = decision?.note ?? decision?.reason;
+    const approve =
+      decision?.approve === true ||
+      String(decision?.decision || '').toLowerCase() === 'approve';
+    if (!approve) {
+      return this.retirement().declineRollback(app, actor, note, this.retirementLog);
+    }
+    const request = app.rollbackRequest;
+    if (!request) {
+      throw new BadRequestException('There is no open rollback request for this mini app.');
+    }
+    return this.lifecycleHelper.rollbackToVersion(
+      app,
+      request.targetVersionId,
+      actor.id,
+      this.retirementLog,
+      note || request.reason,
+      {},
     );
   }
 

@@ -232,11 +232,12 @@ function MiniAppReviewPageContent() {
     diffData?.differences?.security?.validationStatus?.target === 'FAILED';
 
   const canApprove = can('miniapp:approve') && !scanFailed;
-  const canReject = can('miniapp:reject');
+  const canPublish = can('miniapp:publish') && !scanFailed;
+  const canRequestChanges = can('miniapp:approve');
 
   // Reviewer Decision Actions
   const handleAction = async (
-    action: 'publish-revision' | 'start-testing' | 'request-changes' | 'discard-revision',
+    action: 'approve' | 'publish-revision' | 'start-testing' | 'request-changes' | 'discard-revision',
     explicitReason?: string | Record<string, unknown>,
   ) => {
     if (action === 'request-changes' && explicitReason === undefined) {
@@ -257,20 +258,27 @@ function MiniAppReviewPageContent() {
       return;
     }
 
-    // Both start a Jenkins build or change what users see: ask first.
-    if (action === 'start-testing' || action === 'publish-revision') {
+    // Review decisions and builds ask first.
+    if (action === 'start-testing' || action === 'publish-revision' || action === 'approve') {
       const ok = await confirm(
         action === 'start-testing'
           ? {
-              title: 'Approve for test build',
+              title: 'Rebuild test build',
               message: `This triggers a SuperApp test build with "${miniApp?.name}" and moves it to sandbox testing.`,
-              confirmText: 'Approve for Test',
+              confirmText: 'Trigger Test Build',
+              cancelText: 'Cancel',
+            }
+          : action === 'approve'
+          ? {
+              title: 'Approve version',
+              message: `This finishes review for "${miniApp?.name}". Publishing stays with a Super Admin.`,
+              confirmText: 'Approve',
               cancelText: 'Cancel',
             }
           : {
-              title: 'Publish revision live',
+              title: 'Publish revision',
               message: `This publishes the pending revision of "${miniApp?.name}" to SuperApp users.`,
-              confirmText: 'Publish Live',
+              confirmText: 'Publish',
               cancelText: 'Cancel',
             },
       );
@@ -283,10 +291,11 @@ function MiniAppReviewPageContent() {
       await miniappsApi.triggerAction(id, action, reason);
 
       const actionLabels: Record<string, string> = {
-        'publish-revision': 'Revision approved and published live to SuperApp!',
+        approve: 'Version approved. A Super Admin can publish it now.',
+        'publish-revision': 'Revision published to the SuperApp catalog.',
         'start-testing': 'Test build triggered and revision advanced to sandbox testing!',
         'request-changes': 'Change request sent to MiniApp developer.',
-        'discard-revision': 'Revision rejected and discarded successfully.',
+        'discard-revision': 'Pending revision deleted.',
       };
       toast.success(actionLabels[action] || 'Action completed successfully!', 'Review Updated');
       await fetchMiniAppAndVersions();
@@ -429,28 +438,12 @@ function MiniAppReviewPageContent() {
         securityScore={securityScore}
         scanFailed={scanFailed}
         canApprove={canApprove}
-        canPublish={
-          // publish-revision only exists for a LIVE app with a pending revision.
-          // A first submission goes Approve for Test -> Pass testing -> Activate
-          // on the app page; offering it here only produced a 400.
-          miniApp.status === 'ACTIVE' &&
-          Boolean(miniApp.pendingRevision) &&
-          String(miniApp.pendingRevision?.revisionStatus || '').toUpperCase() !== 'CHANGES_REQUESTED' &&
-          !(isFlutter && !['TESTING', 'TEST_PASSED'].includes(String(miniApp.pendingRevision?.revisionStatus || '').toUpperCase()))
-        }
-        canReject={canReject}
+        canPublish={canPublish && Boolean(miniApp.pendingRevision)}
+        canReject={canRequestChanges}
         actionLoading={actionLoading}
         onRequestChanges={() => handleAction('request-changes')}
         onRejectRevision={() => handleAction('discard-revision')}
-        onApproveTest={
-          miniApp.status === 'IN_REVIEW' ||
-            miniApp.status === 'SUBMITTED' ||
-            (miniApp.status === 'ACTIVE' &&
-              Boolean(miniApp.pendingRevision) &&
-              miniApp.pendingRevision?.revisionStatus !== 'TESTING')
-            ? () => handleAction('start-testing')
-            : undefined
-        }
+        onApproveTest={() => handleAction('approve')}
         onApprovePublish={() => handleAction('publish-revision')}
         tabs={auditTabs}
         activeTab={activeTab === 'NETWORK' && isWebview ? 'WEBVIEW' : activeTab}

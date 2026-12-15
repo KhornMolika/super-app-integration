@@ -1,113 +1,102 @@
 # MiniApp Actions Allowed (QA Reference)
 
-> * **App Status** (`Draft`, `Live`, `Suspended`, `Archived`) = Is the MiniApp visible to users on phones?
-> * **App Version Status** (`Draft`, `Pending review`, `Changes requested`, `Testing`, `Ready to publish` → `Active`, `Previous`, `Deprecated`) = Where is each version in the pipeline?
+> - **App Status** (`Draft`, `Live`, `Suspended`, `Archived`) = Is the MiniApp visible to users on phones?
+> - **App Version Status** (`Draft`, `Pending review`, `Changes requested`, `Testing`, `Ready to publish` → `Active`, `Previous`, `Deprecated`) = Where is each version in the pipeline?
 
 ---
 
 ## MiniApp Actions Allowed for Requester (`MA Developer` / `Org Admin`)
 
 ### App Status
-* **Draft** *(Never released; controlled by Version Status below)*
-  * View
-  * Edit (Info & Configuration)
-  * Submit for Review
-  * Delete *(Owner / Org Admin, when version is `Draft` or `Changes requested`)*
-* **Live** *(Available to users on phones)*
-  * View, Sandbox Preview, Download Test APK
-  * Edit Info *(starts new pending version for review; no scan)*
-  * Edit Configuration *(starts new pending version for scan, review & test build)*
-  * Discard Pending Version
-  * Rollback *(to a `Previous` version)*
-  * Suspend *(`Org Admin`)*
-* **Suspended** *(Hidden from users)*
-  * View
-  * Edit Info / Configuration *(updates pending version while app stays hidden)*
-  * Rollback
-  * Resume *(`Org Admin`)*
-  * Request Archive *(`Org Admin`)*
-* **Archived** *(Retired & read-only)*
-  * View
+
+- **Draft** _(Never released; controlled by Version Status below)_
+  - View
+  - Edit
+  - Delete app _(Owner / Org Admin; only while the app is `Draft` and no version ever passed `Draft`)_
+- **Live** _(Available to users on phones)_
+  - View, Sandbox Preview
+  - Edit _(stages a new `Draft` revision; no scan until Submit)_
+  - Delete revision _(only when the revision row is `Draft` and no build is in flight)_
+  - Request rollback _(to a `Previous` version that has a passed scan)_
+  - Cancel rollback request _(own open request)_
+  - Version History (if more than 1 version)
+- **Suspended** _(Hidden from users)_
+  - View, Edit _(stages a new `Draft` revision while hidden)_
+  - Request rollback, Cancel rollback request
+  - _(Resume is a platform reviewer action)_
 
 ### App Version Status
-* **Draft**
-  * View
-  * Edit (Info & Configuration)
-  * Save as Draft / Save & Submit for Scan
-  * Submit for Review
-  * Delete *(Owner / Org Admin, unreleased apps)*
-* **Pending review** *(Security scan status shown on scan badge)*
-  * View
-  * Edit Info *(saved directly; no re-scan)*
-  * Edit Configuration *(re-runs security scan & restarts review)*
-  * Discard Version *(only if App Status is `Live`)*
-* **Changes requested**
-  * View *(including reviewer feedback & checklist)*
-  * Edit (Info & Configuration)
-  * Resubmit for Review
-  * Delete *(Owner / Org Admin, unreleased apps)*
-* **Testing** *(Compiled apps only)*
-  * View, Sandbox Preview, Download Test APK
-  * Edit Info *(saved directly)*
-  * Edit Configuration *(resets back to `Pending review` + scan)*
-* **Ready to publish**
-  * View, Sandbox Preview, Download Test APK
-  * Edit Info *(saved directly)*
-  * Edit Configuration *(resets back to `Pending review` + scan)*
-* **Active / Previous / Deprecated** *(Released versions)*
-  * View Version History
-  * Rollback *(to a `Previous` version)*
+
+- **Draft**
+  - View
+  - Edit
+  - Delete
+- **Pending review** _(Security scan status shown on scan badge)_
+  - View
+  - Revert to Draft
+- **Changes requested**
+  - View _(including reviewer feedback & checklist)_
+  - Revert to Draft
+- **Testing** _(Compiled apps only)_
+  - View
+  - Sandbox Preview
+  - Download Test APK
+  - Pass Testing
+- **Ready to publish** (lated version will be built into new SuperApp version)
+  - View, Sandbox Preview
+- **Active / Previous / Deprecated** _(Released versions)_
+  - View
+  - Sandbox Preview
 
 ---
 
-## MiniApp Actions Allowed for Reviewer (`Super Admin`)
+## MiniApp Actions Allowed for Platform Reviewer (`Platform Admin` / `Super Admin`)
 
 ### App Status
-* **Draft** *(Controlled by Version Status below)*
-  * View
-* **Live**
-  * View, Sandbox Preview, Download Test APK
-  * Review / Test / Publish pending version
-  * Rollback
-  * Suspend
-  * Archive
-* **Suspended**
-  * View
-  * Rollback
-  * Resume *(back to `Live`)*
-  * Archive / Decide Archive *(when archive is requested)*
-* **Archived**
-  * View
-  * Restore *(back to `Draft`)*
-  * Delete Permanently *(requires typing App ID)*
+
+- **Draft** _(Controlled by Version Status below)_
+  - Platform Admin: view only (lacks `miniapp:update`); cannot edit or delete drafts
+  - Super Admin: View, Edit, Delete app _(only while `Draft` and no version ever passed `Draft`; no running scan/build)_
+- **Live**
+  - View, Sandbox Preview, Request Archive
+  - Suspend _(Platform Admin or Super Admin)_
+  - Archive _(Super Admin only)_
+- **Suspended**
+  - View
+  - Resume _(back to `Live`; needs serving scan `passedAt > suspendedAt`; compiled apps also need `shippedReleaseVersion`) — Platform Admin or Super Admin_
+  - Request Archive, Decide Archive _(Super Admin)_
+  - Rollback _(Super Admin only; allowed while suspended and keeps `SUSPENDED`; rollback-and-resume rescans a stale target and resumes on `PASS`)_
+  - Decide rollback request _(Super Admin only)_
+- **Archived**
+  - View; Super Admin: Restore to `Draft`, Delete permanently _(App ID typed to confirm)_
 
 ### App Version Status
-* **Draft**
-  * View *(+ Edit / Delete if app access)*
-* **Pending review**
-  * View
-  * Approve *(blocked if scan is `Running` or `Failed`; compiled → `Testing`, non-compiled → `Ready to publish`)*
-  * Request Changes *(unreleased → `Changes requested`; `Live` pending version → `Draft`)*
-  * Archive *(if not deletable)*
-* **Changes requested**
-  * View *(waits for Requester to edit & resubmit)*
-* **Testing** *(Compiled apps only)*
-  * View, Sandbox Preview, Download Test APK
-  * Pass Testing *(`Testing` → `Ready to publish`)*
-  * Retry / Rebuild Test Build
-  * Suspend / Archive
-* **Ready to publish**
-  * View, Sandbox Preview, Download Test APK
-  * Activate *(unreleased app → `Live` + version becomes `Active`)*
-  * Publish Revision *(`Live` app → new version becomes `Active`, old becomes `Previous`)*
-  * Suspend / Archive
-* **Active / Previous / Deprecated** *(Released versions)*
-  * View Version History
-  * Rollback *(to a `Previous` version)*
+
+- **Draft**
+  - View, Edit, Delete revision _(live/suspended app's draft revision; no release build in flight)_
+- **Pending review**
+  - View
+  - Approve _(blocked unless scan `PASSED`; compiled → `Testing`, non-compiled → `Ready to publish`; **never publishes**; audits `selfApproved: true`)_
+  - Request Changes _(sets the version to `Changes requested`; the requester reverts to `Draft` to edit)_
+- **Changes requested**
+  - View _(feedback + checklist; requester must revert to `Draft` to edit — no edit or resubmit in this status)_
+- **Testing** _(Compiled apps only)_
+  - View, Sandbox Preview, Download Test APK
+  - Rebuild Test Build _(Platform Admin or Super Admin; `Pass Testing` is a developer/editor action)_
+- **Ready to publish**
+  - View, Sandbox Preview
+  - Activate _(Super Admin only; unreleased app → `Live` + version becomes `Active`)_
+  - Publish Revision _(Super Admin only; live app → new version becomes `Active`, old becomes `Previous`; suspended app stays `Suspended`)_
+- **Active / Previous / Deprecated** _(Released versions)_
+  - View, Sandbox Preview
+  - Rollback _(Super Admin only, target `Previous` + `PASSED` scan; displaced `Active` becomes `Deprecated`)_
 
 ---
 
 **Notes:**
-* **Draft:** Saved as draft by the Requester (`MA Developer`).
-* **Request Changes:** Triggered by a Reviewer (`Super Admin`) to send a submitted version back to the Requester with feedback.
-* **Approved / Test passed / Rejected** were removed in the simplified flow (`Approve` moves compiled apps to `Testing` and non-compiled apps to `Ready to publish`).
+
+- **Draft:** Saved by the Requester (`MA Developer` / `Org Admin`). Editing and submit exist only in `Draft`; every save stays `Draft`.
+- **Request Changes:** Sent by `miniapp:approve` (approve covers both approve and request-changes). `CHANGES_REQUESTED` is view feedback + **Revert to Draft** only.
+- **Delete revision** replaces "Discard"; it is only allowed when the revision row itself is `Draft` (error `DELETE_REVISION_BLOCKED_RELEASE_IN_FLIGHT` while a build is running). `APP_REVIEWER` and `miniapp:reject` are removed; `PLATFORM_ADMIN` never gets `miniapp:publish`/`miniapp:rollback`.
+- **Buttons and actions are driven by `GET /miniapps/:id/allowed-actions`** — the UI never re-derives them or reads legacy status shims.
+

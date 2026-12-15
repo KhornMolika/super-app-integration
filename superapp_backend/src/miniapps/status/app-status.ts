@@ -206,6 +206,29 @@ export function phoneSees(appStatus: unknown, stage: unknown, build: PhoneBuild)
   return build === 'debug' && status === AppStatus.DRAFT && TEST_BUILD_STAGES.includes(up(stage));
 }
 
+/**
+ * Stage of the version being worked on, straight from the row state:
+ * `pendingRevision.revisionStatus` (live app), else `versionStage`, else the
+ * serving state. Never reads the `lifecycleStatus` shim.
+ */
+export function appVersionStage(app: {
+  appStatus?: string | null;
+  versionStage?: string | null;
+  pendingRevision?: any;
+} | null | undefined): string {
+  const rev = app?.pendingRevision;
+  if (rev && typeof rev === 'object') {
+    const stage = up(rev.revisionStatus);
+    if (stage) return stage;
+  }
+  const stage = up(app?.versionStage);
+  if (stage) return stage;
+  const status = up(app?.appStatus);
+  return status === AppStatus.LIVE || status === AppStatus.SUSPENDED
+    ? 'ACTIVE'
+    : VersionStage.DRAFT;
+}
+
 /** Live on phones (not suspended or archived). */
 export function isLiveStatus(appStatus: unknown): boolean {
   return up(appStatus) === AppStatus.LIVE;

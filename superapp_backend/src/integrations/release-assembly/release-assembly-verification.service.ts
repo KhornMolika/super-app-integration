@@ -13,6 +13,7 @@ import {
   MiniApp,
   MiniAppAvailabilityStatus,
 } from '../../miniapps/entities/miniapp.entity';
+import { MiniAppVersion, MiniAppVersionStatus } from '../../miniapps/entities/miniapp-version.entity';
 import { Identity } from '../../identities/entities/identity.entity';
 import { SuperAppCapability } from '../../super-app/entities/super-app-capability.entity';
 import { JenkinsService } from '../jenkins/jenkins.service';
@@ -972,24 +973,53 @@ export class ReleaseAssemblyVerificationService {
         }
         const candidates = await this.miniappRepository.find({
           where: {
-            appStatus: In([AppStatus.DRAFT, AppStatus.LIVE]),
+            appStatus: In([AppStatus.DRAFT, AppStatus.LIVE, AppStatus.SUSPENDED]),
             integrationMethod: In(['FLUTTER_PACKAGE', 'NATIVE_SDK']),
           },
           relations: { versions: true, owner: true },
         });
         for (const candidate of candidates) {
+          const activeRow = Array.isArray(candidate.versions)
+            ? candidate.versions.find((v) => v.status === MiniAppVersionStatus.ACTIVE)
+            : undefined;
+          const liveId = candidate.liveVersionId ?? activeRow?.id ?? null;
           const hasActiveVersion =
             candidate.appStatus === AppStatus.LIVE ||
-            Boolean(candidate.liveVersionId) ||
-            (Array.isArray(candidate.versions) &&
-              candidate.versions.some((v) => v.status === 'ACTIVE'));
+            Boolean(liveId) ||
+            Boolean(activeRow);
           if (!hasActiveVersion) continue;
-          candidate.appStatus = AppStatus.LIVE;
-          candidate.availabilityStatus = MiniAppAvailabilityStatus.PRODUCTION;
+
+          // Record the shipped release on the ACTIVE version row: the resume
+          // gate for compiled apps requires it after a suspension.
+          const versionRepo = (this.miniappRepository as any)?.manager?.getRepository?.(
+            MiniAppVersion,
+          );
+          if (versionRepo && body.releaseVersion) {
+            if (liveId) {
+              await versionRepo.update(
+                { id: liveId },
+                { shippedReleaseVersion: body.releaseVersion },
+              );
+            } else {
+              await versionRepo.update(
+                { miniAppId: candidate.id, status: MiniAppVersionStatus.ACTIVE },
+                { shippedReleaseVersion: body.releaseVersion },
+              );
+            }
+          }
+
+          const isSuspended =
+            String(candidate.appStatus || '').toUpperCase() === AppStatus.SUSPENDED;
           candidate.integrationConfig = {
             ...(candidate.integrationConfig || {}),
             superAppReleaseVersion: body.releaseVersion,
           };
+          // A suspended app stays hidden until Resume; the release only ships
+          // its ACTIVE version.
+          if (!isSuspended) {
+            candidate.appStatus = AppStatus.LIVE;
+            candidate.availabilityStatus = MiniAppAvailabilityStatus.PRODUCTION;
+          }
           await this.miniappRepository.save(candidate);
           releasedApps.push(candidate);
         }

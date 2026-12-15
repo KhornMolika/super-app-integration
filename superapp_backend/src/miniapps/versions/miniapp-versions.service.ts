@@ -2,6 +2,8 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Not, Repository } from 'typeorm';
 import { MiniAppVersion, MiniAppVersionStatus } from '../entities/miniapp-version.entity';
+import { MiniAppScan } from '../entities/miniapp-scan.entity';
+import { MiniAppBuild } from '../entities/miniapp-build.entity';
 import { MiniApp, writtenLifecycle } from '../entities/miniapp.entity';
 import {
   MiniAppVersionCapability,
@@ -422,11 +424,92 @@ export class MiniAppVersionsService {
     };
   }
 
-  /** Makes an earlier release live again; the current live row becomes PREVIOUS. */
+  /** The ACTIVE release row of an app (the version phones get), or null. */
+  async activeReleaseRow(miniAppId: string): Promise<MiniAppVersion | null> {
+    return this.versions.findOne({
+      where: { miniAppId, status: MiniAppVersionStatus.ACTIVE },
+      order: { createdAt: 'DESC' },
+    });
+  }
+
+  /**
+   * Deletes the working (revision) row and everything keyed to it, in one
+   * transaction: capabilities, scans (by versionId, or the legacy REVISION
+   * scope only — never every scan of the app), builds (by versionId), row.
+   * Returns the deleted row's id/version, or null when there is no working row.
+   */
+  async deleteRevisionRow(
+    app: VersionSyncSource,
+    guard?: () => Promise<void>,
+  ): Promise<{ id: string; version: string } | null> {
+    const rows = await this.rowsOf(app.id);
+    const row = revisionRowOf(rows);
+    if (!row) return null;
+    const manager =
+      (this.versions as any).manager ?? (this.apps as any)?.manager;
+    if (!manager || typeof manager.transaction !== 'function') {
+      await this.versions.delete({ id: row.id });
+      return { id: row.id, version: row.version };
+    }
+    return manager.transaction(async (tx: any) => {
+      if (guard) await guard();
+      await tx
+        .getRepository(MiniAppVersionCapability)
+        .createQueryBuilder()
+        .delete()
+        .where('"versionId" = :vid', { vid: row.id })
+        .execute();
+      await tx
+        .getRepository(MiniAppScan)
+        .createQueryBuilder()
+        .delete()
+        .where('"miniAppId" = :appId', { appId: app.id })
+        .andWhere(
+          '("versionId" = :vid OR ("versionId" IS NULL AND scope = :scope))',
+          { vid: row.id, scope: 'REVISION' },
+        )
+        .execute();
+      await tx
+        .getRepository(MiniAppBuild)
+        .createQueryBuilder()
+        .delete()
+        .where('"miniAppId" = :appId', { appId: app.id })
+        .andWhere('"versionId" = :vid', { vid: row.id })
+        .execute();
+      await tx.getRepository(MiniAppVersion).delete({ id: row.id });
+      return { id: row.id, version: row.version };
+    });
+  }
+
+  /**
+   * The rollback target for a version id or version string: only a row in
+   * PREVIOUS (the plan's rule: never the ACTIVE row or a DEPRECATED one).
+   */
+  async findRollbackTarget(
+    miniAppId: string,
+    target: string,
+  ): Promise<{ row: MiniAppVersion; capabilities: unknown[] } | null> {
+    if (!target) return null;
+    const where = UUID.test(String(target))
+      ? { miniAppId, id: target, status: MiniAppVersionStatus.PREVIOUS }
+      : { miniAppId, version: target, status: MiniAppVersionStatus.PREVIOUS };
+    const row = await this.versions.findOne({
+      where,
+      order: { createdAt: 'DESC' },
+    });
+    if (!row) return null;
+    const caps = await this.caps.find({ where: { versionId: row.id }, order: { position: 'ASC' } });
+    return { row, capabilities: caps.map((c) => c.declaration) };
+  }
+
+  /**
+   * Makes an earlier release live again. The displaced ACTIVE row becomes
+   * DEPRECATED (never PREVIOUS again), and the app's liveVersionId follows.
+   */
   async rollbackTo(miniAppId: string, versionId: string): Promise<void> {
     await this.versions.update(
       { miniAppId, status: MiniAppVersionStatus.ACTIVE, id: Not(versionId) },
-      { status: MiniAppVersionStatus.PREVIOUS },
+      { status: MiniAppVersionStatus.DEPRECATED },
     );
     await this.versions.update({ id: versionId }, { status: MiniAppVersionStatus.ACTIVE });
     if (typeof this.apps?.update === 'function') await this.apps.update({ id: miniAppId }, { liveVersionId: versionId });

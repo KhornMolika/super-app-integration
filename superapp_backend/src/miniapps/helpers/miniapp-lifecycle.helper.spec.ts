@@ -70,6 +70,8 @@ describe('MiniappLifecycleHelper - Revision & Approval Lifecycle', () => {
         id: 'app-1',
         appId: 'com.test.app',
         name: 'Test App',
+        appStatus: 'DRAFT',
+        versionStage: 'DRAFT',
         status: 'DRAFT',
         integrationMethod: 'WEBVIEW',
         securityChecks: [],
@@ -91,6 +93,9 @@ describe('MiniappLifecycleHelper - Revision & Approval Lifecycle', () => {
         id: 'app-1',
         appId: 'com.test.app',
         name: 'Test App',
+        appStatus: 'DRAFT',
+        versionStage: 'PENDING_REVIEW',
+        validationStatus: 'PASSED',
         status: 'PENDING_REVIEW',
         ownerId: 'user-1',
         ownerEmail: 'owner@test.com',
@@ -112,16 +117,20 @@ describe('MiniappLifecycleHelper - Revision & Approval Lifecycle', () => {
   });
 
   describe('2. Active App Revision: Approval & Publish', () => {
-    it('should automatically publish staged revision on an ACTIVE app and clear pendingRevision', async () => {
+    it('approving a live revision moves it to READY_TO_PUBLISH and never publishes it', async () => {
       const app: MiniApp = {
         id: 'app-active-1',
         appId: 'com.test.ss',
         name: 'SS Banking (Original)',
+        appStatus: 'LIVE',
+        versionStage: 'ACTIVE',
         lifecycleStatus: 'ACTIVE',
         status: 'ACTIVE',
+        integrationMethod: 'WEBVIEW',
         currentReleaseVersion: '1.0.0',
         version: '1.0.0',
         permissions: ['camera'],
+        ownerId: 'user-1',
         versionHistory: [
           {
             version: '1.0.0',
@@ -132,38 +141,39 @@ describe('MiniappLifecycleHelper - Revision & Approval Lifecycle', () => {
         ],
         pendingRevision: {
           name: 'SS Banking (Updated)',
+          integrationMethod: 'WEBVIEW',
           permissions: ['camera', 'biometrics'],
           changelog: 'Added biometric authentication capability',
-          revisionStatus: 'IN_REVIEW',
+          revisionStatus: 'PENDING_REVIEW',
           validationStatus: 'PASSED',
         },
       } as any;
 
       const result = await helper.approve(app, 'admin-1', mockLogActivityFn);
 
-      // Verify that status remains ACTIVE
-      expect(result.lifecycleStatus).toBe('ACTIVE');
-      // Verify pendingRevision is completely cleared
-      expect(result.pendingRevision).toBeNull();
-      // Verify proposed revision fields are merged into live entity
-      expect(result.name).toBe('SS Banking (Updated)');
-      expect(result.capabilities).toEqual(['camera', 'biometrics']);
-      // Verify version bump
-      expect(result.currentReleaseVersion).toBe('1.1.0');
-      // Verify versionHistory has new active release and previous superseded
-      expect((result as any).versionHistory?.length).toBe(2);
-      expect((result as any).versionHistory?.[0].version).toBe('1.1.0');
-      expect((result as any).versionHistory?.[0].status).toBe('ACTIVE');
-      expect((result as any).versionHistory?.[1].status).toBe('PREVIOUS');
+      // Live app and version are untouched: approve only finishes review
+      expect(result.name).toBe('SS Banking (Original)');
+      expect(result.currentReleaseVersion).toBe('1.0.0');
+      expect((result as any).versionHistory?.length).toBe(1);
+      // The revision moves to READY_TO_PUBLISH for a Super Admin to publish
+      expect(result.pendingRevision?.revisionStatus).toBe('READY_TO_PUBLISH');
+      expect(mockNotificationsService.createNotification).toHaveBeenCalledWith(
+        'user-1',
+        'MiniApp Approved',
+        expect.any(String),
+        'MINIAPP_APPROVED',
+        'app-active-1',
+      );
     });
   });
 
-  describe('3. Active App Revision: Reject & Discard', () => {
-    it('should reject & discard staged revision while keeping the live app ACTIVE', async () => {
+  describe('3. Active App Revision: Delete revision', () => {
+    it('deletes a DRAFT revision while keeping the live app ACTIVE and its permissions', async () => {
       const app: MiniApp = {
         id: 'app-active-2',
         appId: 'com.test.ss',
         name: 'SS Banking Live',
+        appStatus: 'LIVE',
         lifecycleStatus: 'ACTIVE',
         status: 'ACTIVE',
         currentReleaseVersion: '1.0.0',
@@ -172,34 +182,61 @@ describe('MiniappLifecycleHelper - Revision & Approval Lifecycle', () => {
         ownerId: 'user-1',
         ownerEmail: 'owner@test.com',
         pendingRevision: {
-          name: 'SS Banking Malicious Update',
+          name: 'SS Banking Update',
           permissions: ['camera', 'contacts_access_all'],
-          revisionStatus: 'IN_REVIEW',
+          revisionStatus: 'DRAFT',
           validationStatus: 'PASSED',
         },
       } as any;
 
-      const result = await helper.reject(
+      const result = await helper.deleteRevision(
         app,
-        'High-risk contacts permission rejected',
         'admin-1',
         mockLogActivityFn,
+        'No longer needed',
       );
 
       // Status MUST stay ACTIVE
       expect(result.lifecycleStatus).toBe('ACTIVE');
-      // Pending revision must be discarded
+      // Pending revision is deleted
       expect(result.pendingRevision).toBeNull();
       // Live permissions must NOT be modified
       expect(result.capabilities).toEqual(['camera']);
-      // Discard notification must be dispatched
       expect(mockNotificationsService.createNotification).toHaveBeenCalledWith(
         'user-1',
-        'Revision Rejected & Discarded',
-        expect.stringContaining('High-risk contacts permission rejected'),
-        'REVISION_DISCARDED',
+        'Revision Deleted',
+        expect.stringContaining('No longer needed'),
+        'REVISION_DELETED',
         'app-active-2',
       );
+      expect(mockLogActivityFn).toHaveBeenCalledWith(
+        'app-active-2',
+        'admin-1',
+        'STATUS_CHANGE',
+        expect.stringContaining('Revision Deleted'),
+        'No longer needed',
+        'DELETE_REVISION',
+        expect.objectContaining({ revisionStatus: 'DRAFT' }),
+        null,
+      );
+    });
+
+    it('refuses to delete a revision that is not DRAFT', async () => {
+      for (const revisionStatus of ['PENDING_REVIEW', 'CHANGES_REQUESTED', 'TESTING', 'READY_TO_PUBLISH']) {
+        const app: MiniApp = {
+          id: 'app-active-3',
+          appId: 'com.test.ss',
+          name: 'SS Banking Live',
+          appStatus: 'LIVE',
+          lifecycleStatus: 'ACTIVE',
+          ownerId: 'user-1',
+          pendingRevision: { revisionStatus, validationStatus: 'PASSED' },
+        } as any;
+        await expect(
+          helper.deleteRevision(app, 'admin-1', mockLogActivityFn),
+        ).rejects.toThrow(/Only a revision in DRAFT can be deleted/);
+        expect(app.pendingRevision).toBeDefined();
+      }
     });
   });
 
@@ -231,9 +268,9 @@ describe('MiniappLifecycleHelper - Revision & Approval Lifecycle', () => {
 
       // Status MUST stay ACTIVE
       expect(result.lifecycleStatus).toBe('ACTIVE');
-      // Staged revision remains but moved to DRAFT for developer remediation
+      // Staged revision remains, marked CHANGES_REQUESTED (view-only until reverted)
       expect(result.pendingRevision).toBeDefined();
-      expect(result.pendingRevision!.revisionStatus).toBe('DRAFT');
+      expect(result.pendingRevision!.revisionStatus).toBe('CHANGES_REQUESTED');
       expect(result.pendingRevision!.changesRequestedReason).toBe(
         'Please clarify storage permission use-case',
       );
@@ -264,7 +301,7 @@ describe('MiniappLifecycleHelper - Revision & Approval Lifecycle', () => {
 
       expect(result.lifecycleStatus).toBe('TESTING');
       expect(result.availabilityStatus).toBe('TESTING');
-      expect(result.buildStatus).toBe('SUCCESS');
+      expect(result.buildStatus).toBe('COMPLETED');
       expect(result.activeTestVersion).toBe('v1.1.1');
       expect(mockJenkinsService.triggerSuperAppBuild).not.toHaveBeenCalled();
       expect(mockNotificationsService.createNotification).toHaveBeenCalledWith(

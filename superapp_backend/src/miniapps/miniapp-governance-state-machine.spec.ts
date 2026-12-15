@@ -1,7 +1,7 @@
 import { MiniappLifecycleHelper } from './helpers/miniapp-lifecycle.helper';
 import { MiniappMutationHelper } from './helpers/miniapp-mutation.helper';
 import { MiniApp, MiniAppLifecycleStatus, MiniAppAvailabilityStatus } from './entities/miniapp.entity';
-import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 
 describe('Phase 3: Lifecycle & Governance State Machine Testing', () => {
   let helper: MiniappLifecycleHelper;
@@ -78,6 +78,8 @@ describe('Phase 3: Lifecycle & Governance State Machine Testing', () => {
         id: 'app-draft-1',
         appId: 'com.gov.kh.tax',
         name: 'Cambodia E-Tax',
+        appStatus: 'DRAFT',
+        versionStage: 'DRAFT',
         lifecycleStatus: MiniAppLifecycleStatus.DRAFT,
         integrationMethod: 'DEEP_LINK',
         securityChecks: ['scheme_audit', 'store_url_audit'],
@@ -94,12 +96,14 @@ describe('Phase 3: Lifecycle & Governance State Machine Testing', () => {
     it('rejects submission if app is already IN_REVIEW or APPROVED', async () => {
       const appInReview = {
         id: 'app-in-review',
+        appStatus: 'DRAFT',
+        versionStage: 'PENDING_REVIEW',
         lifecycleStatus: MiniAppLifecycleStatus.IN_REVIEW,
       } as any;
 
       await expect(
         helper.submitForReview(appInReview, 'user-1', mockLogActivityFn),
-      ).rejects.toThrow(BadRequestException);
+      ).rejects.toThrow(ConflictException);
     });
   });
 
@@ -150,6 +154,9 @@ describe('Phase 3: Lifecycle & Governance State Machine Testing', () => {
         id: 'app-review-1',
         appId: 'com.transit.metro',
         name: 'Metro Commuter Pass',
+        appStatus: 'DRAFT',
+        versionStage: 'PENDING_REVIEW',
+        validationStatus: 'PASSED',
         lifecycleStatus: MiniAppLifecycleStatus.IN_REVIEW,
         ownerId: 'partner-usr-2',
         ownerEmail: 'transit@gov.kh',
@@ -196,29 +203,27 @@ describe('Phase 3: Lifecycle & Governance State Machine Testing', () => {
       );
     });
 
-    it('supports terminal REJECTED from IN_REVIEW with reason', async () => {
-      const app = {
+    it('request changes marks the version CHANGES_REQUESTED and revert brings it back to DRAFT', async () => {
+      const app = Object.assign(new MiniApp(), {
         id: 'app-review-3',
         name: 'Gambling App',
-        lifecycleStatus: MiniAppLifecycleStatus.IN_REVIEW,
+        appStatus: 'DRAFT',
+        versionStage: 'PENDING_REVIEW',
         ownerId: 'partner-usr-4',
-      } as any;
+      });
 
-      const result = await helper.reject(
+      const changed = await helper.requestChanges(
         app,
         'Violates platform terms of service',
         'sa-admin-1',
         mockLogActivityFn,
       );
+      expect(changed.lifecycleStatus).toBe(MiniAppLifecycleStatus.CHANGES_REQUESTED);
+      expect(changed.versionStage).toBe('CHANGES_REQUESTED');
 
-      expect(result.lifecycleStatus).toBe(MiniAppLifecycleStatus.REJECTED);
-      expect(mockNotificationsService.createNotification).toHaveBeenCalledWith(
-        'partner-usr-4',
-        'MiniApp Rejected',
-        expect.stringContaining('Violates platform terms of service'),
-        'MINIAPP_REJECTED',
-        'app-review-3',
-      );
+      const reverted = await helper.revertToDraft(changed, 'dev-1', mockLogActivityFn);
+      expect(reverted.lifecycleStatus).toBe(MiniAppLifecycleStatus.DRAFT);
+      expect(reverted.versionStage).toBe('DRAFT');
     });
   });
 
@@ -368,6 +373,7 @@ describe('Phase 3: Lifecycle & Governance State Machine Testing', () => {
         appId: 'com.partner.draft',
         name: 'Partner Draft App',
         ownerId: 'user-partner-123',
+        appStatus: 'DRAFT',
         lifecycleStatus: MiniAppLifecycleStatus.DRAFT,
         integrationConfig: {
           packageStoragePath: 'packages/partner-draft.zip',
@@ -403,24 +409,26 @@ describe('Phase 3: Lifecycle & Governance State Machine Testing', () => {
       );
     });
 
-    it('allows SuperAdmin to permanently delete a REJECTED mini-app and purges MinIO assets', async () => {
-      const rejectedApp = {
-        id: 'rejected-app-1',
-        appId: 'com.partner.rejected',
-        name: 'Rejected Partner App',
+    it('rejects deleting a draft that has been submitted before, even for a SuperAdmin', async () => {
+      const submittedApp = {
+        id: 'submitted-app-1',
+        appId: 'com.partner.submitted',
+        name: 'Submitted Partner App',
         ownerId: 'user-partner-999',
-        lifecycleStatus: MiniAppLifecycleStatus.REJECTED,
+        appStatus: 'DRAFT',
+        versionStage: 'PENDING_REVIEW',
       };
-      mockMiniappRepo.findOne.mockResolvedValue(rejectedApp);
+      mockMiniappRepo.findOne.mockResolvedValue(submittedApp);
 
-      await mutationHelper.remove(
-        'rejected-app-1',
-        'admin-user',
-        { sub: 'admin-user', roles: ['SUPER_ADMIN'] },
-        mockLogActivityFn,
-      );
-
-      expect(mockMiniappRepo.delete).toHaveBeenCalledWith('rejected-app-1');
+      await expect(
+        mutationHelper.remove(
+          'submitted-app-1',
+          'admin-user',
+          { sub: 'admin-user', roles: ['SUPER_ADMIN'] },
+          mockLogActivityFn,
+        ),
+      ).rejects.toThrow(BadRequestException);
+      expect(mockMiniappRepo.delete).not.toHaveBeenCalled();
     });
 
     it('forbids non-owner and non-admin from deleting another user mini-app', async () => {
@@ -428,6 +436,7 @@ describe('Phase 3: Lifecycle & Governance State Machine Testing', () => {
         id: 'draft-app-2',
         name: 'Protected App',
         ownerId: 'user-creator-123',
+        appStatus: 'DRAFT',
         lifecycleStatus: MiniAppLifecycleStatus.DRAFT,
       };
       mockMiniappRepo.findOne.mockResolvedValue(draftApp);
@@ -447,6 +456,7 @@ describe('Phase 3: Lifecycle & Governance State Machine Testing', () => {
         id: 'active-app-1',
         name: 'Active Live App',
         ownerId: 'user-creator-123',
+        appStatus: 'LIVE',
         lifecycleStatus: MiniAppLifecycleStatus.ACTIVE,
       };
       mockMiniappRepo.findOne.mockResolvedValue(activeApp);

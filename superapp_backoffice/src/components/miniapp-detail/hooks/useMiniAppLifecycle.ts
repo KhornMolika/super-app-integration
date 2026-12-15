@@ -127,21 +127,17 @@ export function useMiniAppLifecycle({
       return;
     }
 
-    if (action === 'discard-revision' && explicitReason === undefined) {
+    if (action === 'discard-revision' || action === 'delete-revision') {
       setLifecycleReasonModal({
         isOpen: true,
-        action: 'discard-revision',
-        title: 'Reject & Discard Staged Revision',
-        description: 'Are you sure you want to reject this revision? All proposed changes will be discarded while the live version remains active in the SuperApp catalog.',
-        confirmText: 'Reject Revision',
+        action: 'delete-revision',
+        title: 'Delete Revision',
+        description: 'Delete the pending DRAFT revision? Its changes are removed; the live version and the app stay as they are.',
+        confirmText: 'Delete Revision',
         confirmVariant: 'danger',
-        placeholder: 'Explain why this revision cannot be accepted...',
-        quickSuggestions: [
-          'Violates SuperApp platform capability and security policies',
-          'High-risk capabilities requested without required partner certification',
-          'Duplicate or conflicting capability with existing SuperApp core features',
-          'Incompatible technical architecture or failed automated security baseline',
-        ],
+        placeholder: 'Optional note for the activity log...',
+        required: false,
+        quickSuggestions: [],
       });
       return;
     }
@@ -166,13 +162,17 @@ export function useMiniAppLifecycle({
     if (!explicitReason) {
       const isTestBuild = action === 'start-testing';
       const isPublishRev = action === 'publish-revision';
-      const isDiscardRev = action === 'discard-revision';
+      const isDiscardRev =
+        (action as string) === 'discard-revision' ||
+        (action as string) === 'delete-revision';
       const actionLabel = isTestBuild
         ? 'build test package and advance to testing'
         : isPublishRev
         ? 'publish the staged revision live to production'
         : isDiscardRev
-        ? 'discard the pending revision'
+        ? 'delete the pending revision'
+        : action === 'revert-to-draft'
+        ? 'revert this version to DRAFT'
         : action === 'pass-testing'
         ? 'mark the test build as passed for'
         : action === 'activate'
@@ -189,31 +189,33 @@ export function useMiniAppLifecycle({
         activate: 'Activate MiniApp',
         submit: 'Submit for Review',
         restore: 'Restore MiniApp',
+        'revert-to-draft': 'Revert to Draft',
       };
       const namedMessages: Record<string, string> = {
         'pass-testing': 'Are you sure the test build works? The MiniApp can then be activated for production.',
         activate: 'Are you sure you want to activate this MiniApp? This starts the production release build.',
         restore: 'Are you sure you want to restore this MiniApp? It comes back as a DRAFT and must be submitted again.',
+        'revert-to-draft': 'Revert this version to DRAFT? Its content and review feedback are kept; a new scan runs after you submit it again.',
       };
       const isConfirmed = await confirm({
         title: isPublishRev
           ? 'Publish Staged Revision to Live'
           : isDiscardRev
-          ? 'Discard Staged Revision'
+          ? 'Delete Revision'
           : isTestBuild
           ? 'Trigger SuperApp Test Build'
           : namedTitles[action] || `Confirm ${actionLabel}`,
         message: isPublishRev
           ? 'Are you sure you want to publish the staged revision to production? This will update the live MiniApp in the SuperApp catalog immediately.'
           : isDiscardRev
-          ? 'Are you sure you want to discard this pending draft revision? Any unmerged changes will be lost.'
+          ? 'Are you sure you want to delete this pending DRAFT revision? Its changes will be lost; the live version stays active.'
           : isTestBuild
           ? 'Are you sure you want to trigger the Jenkins test build? It checks the scanned package in MinIO, publishes it to Nexus if needed, compiles a release-mode test APK, uploads it to Nexus and sends it to Telegram for manual testing.'
           : namedMessages[action] || `Are you sure you want to ${actionLabel} this MiniApp?`,
         confirmText: isPublishRev
           ? 'Publish Live'
           : isDiscardRev
-          ? 'Discard Changes'
+          ? 'Delete Revision'
           : isTestBuild
           ? 'Trigger Test Build'
           : `Yes, proceed`,
@@ -274,9 +276,12 @@ export function useMiniAppLifecycle({
         action === 'start-testing'
           ? 'SuperApp test build pipeline triggered in Jenkins! Packaging test APK for Nexus store...'
           : action === 'publish-revision'
-          ? 'Staged revision published live to SuperApp successfully!'
-          : action === 'discard-revision'
-          ? 'Pending draft revision has been discarded.'
+          ? 'Staged revision published to the SuperApp catalog.'
+          : (action as string) === 'discard-revision' ||
+            (action as string) === 'delete-revision'
+          ? 'Pending DRAFT revision deleted. The live version is unchanged.'
+          : action === 'revert-to-draft'
+          ? 'Version reverted to DRAFT. Edit it, then submit it for review again.'
           : action === 'approve'
           ? 'MiniApp approved successfully! Redirecting to Security & Compliance scan...'
           : action === 'suspend'

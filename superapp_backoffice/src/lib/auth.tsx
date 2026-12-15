@@ -8,14 +8,13 @@ import { resetSessionExpiredState } from '@/api/client';
 export type Role =
   | 'SUPER_ADMIN'
   | 'PLATFORM_ADMIN'
-  | 'APP_REVIEWER'
   | 'ORG_ADMIN'
   | 'MA_DEVELOPER'
   | 'STAFF';
 
 const ROLE_PERMISSIONS: Record<Role, string[]> = {
   SUPER_ADMIN: [
-    'miniapp:create', 'miniapp:read', 'miniapp:update', 'miniapp:submit', 'miniapp:delete', 'miniapp:approve', 'miniapp:reject', 'miniapp:suspend',
+    'miniapp:create', 'miniapp:read', 'miniapp:update', 'miniapp:submit', 'miniapp:delete', 'miniapp:approve', 'miniapp:publish', 'miniapp:rollback', 'miniapp:suspend',
     'miniapp_permission:approve', 'issue:resolve',
     'permission_proposal:read', 'permission_proposal:create', 'permission_proposal:review', 'permission_proposal:approve',
     'super_app:read', 'super_app:manage',
@@ -26,7 +25,7 @@ const ROLE_PERMISSIONS: Record<Role, string[]> = {
     'audit_log:read', 'settings:manage'
   ],
   PLATFORM_ADMIN: [
-    'miniapp:read', 'miniapp:approve', 'miniapp:reject', 'miniapp:suspend',
+    'miniapp:read', 'miniapp:approve', 'miniapp:suspend',
     'miniapp_permission:approve', 'issue:resolve',
     'permission_proposal:read', 'permission_proposal:review', 'permission_proposal:approve',
     'super_app:read', 'super_app:manage',
@@ -36,14 +35,8 @@ const ROLE_PERMISSIONS: Record<Role, string[]> = {
     'organization:read', 'organization:manage',
     'audit_log:read', 'settings:manage'
   ],
-  APP_REVIEWER: [
-    'miniapp:read', 'miniapp:approve', 'miniapp:reject', 'miniapp:suspend',
-    'miniapp_permission:approve', 'issue:resolve',
-    'permission_proposal:read', 'permission_proposal:review',
-    'super_app:read', 'permission:read', 'organization:read', 'audit_log:read'
-  ],
   ORG_ADMIN: [
-    'miniapp:create', 'miniapp:read', 'miniapp:update', 'miniapp:submit', 'miniapp:delete', 'miniapp:suspend',
+    'miniapp:create', 'miniapp:read', 'miniapp:update', 'miniapp:submit', 'miniapp:delete',
     'miniapp_permission:approve', 'issue:resolve',
     'permission_proposal:read',
     'super_app:read',
@@ -70,8 +63,8 @@ const ROLE_ALIASES: Record<string, Role> = {
   SUPERADMIN: 'SUPER_ADMIN',
   PLATFORM_ADMIN: 'PLATFORM_ADMIN',
   PLATFORM_ADMINISTRATOR: 'PLATFORM_ADMIN',
-  APP_REVIEWER: 'APP_REVIEWER',
-  REVIEWER: 'APP_REVIEWER',
+  APP_REVIEWER: 'PLATFORM_ADMIN',
+  REVIEWER: 'PLATFORM_ADMIN',
   ORG_ADMIN: 'ORG_ADMIN',
   MA_DEVELOPER: 'MA_DEVELOPER',
   MINI_APP_DEVELOPER: 'MA_DEVELOPER',
@@ -81,7 +74,6 @@ const ROLE_ALIASES: Record<string, Role> = {
 const ROLE_PRIORITY: Role[] = [
   'SUPER_ADMIN',
   'PLATFORM_ADMIN',
-  'APP_REVIEWER',
   'ORG_ADMIN',
   'MA_DEVELOPER',
   'STAFF',

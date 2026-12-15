@@ -90,6 +90,36 @@ export default function MiniAppLifecycleBanners({
 
   return (
     <>
+      {/* Unreleased version in review/testing/ready: the only way back is Revert to Draft */}
+      {actions.revertToDraft && !pendingRevision && actions.phase !== 'suspended' && (
+        <div className="mb-6 p-4 rounded-2xl border border-amber-200/90 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/35 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm animate-in fade-in">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-amber-100/90 dark:bg-amber-900/50 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0 border border-amber-200 dark:border-amber-800">
+              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6" />
+              </svg>
+            </div>
+            <div>
+              <h3 className="font-bold text-slate-900 dark:text-white text-sm">Version in progress</h3>
+              <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+                Edit and submit are available only in DRAFT. Revert keeps the content and review feedback, then a new scan runs after submit.
+              </p>
+            </div>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => onLifecycleAction('revert-to-draft')}
+            disabled={isSubmitting}
+            className="border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-200 hover:bg-amber-100/70 dark:hover:bg-amber-950/50 text-xs sm:text-sm h-9 px-3.5 font-semibold rounded-xl shadow-sm inline-flex items-center gap-1.5 whitespace-nowrap"
+          >
+            <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6" />
+            </svg>
+            <span>Revert to Draft</span>
+          </Button>
+        </div>
+      )}
       {/* Archived: stopped for good, kept on record */}
       {actions.phase === 'archived' && (
         <div className="mb-6 p-4 rounded-2xl border border-slate-300 dark:border-slate-700 bg-slate-100/80 dark:bg-slate-900/60 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm animate-in fade-in">
@@ -313,14 +343,28 @@ export default function MiniAppLifecycleBanners({
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => onLifecycleAction('discard-revision')}
+                onClick={() => onLifecycleAction('delete-revision')}
                 disabled={isSubmitting}
                 className="border-rose-300/80 dark:border-rose-800/70 text-rose-700 dark:text-rose-300 hover:bg-rose-100/70 dark:hover:bg-rose-950/50 text-xs sm:text-sm h-9 px-3 font-semibold rounded-xl inline-flex items-center gap-1.5 whitespace-nowrap"
               >
                 <svg className="w-4 h-4 text-rose-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
                 </svg>
-                <span>Discard</span>
+                <span>Delete revision</span>
+              </Button>
+            )}
+            {actions.revertToDraft && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => onLifecycleAction('revert-to-draft')}
+                disabled={isSubmitting}
+                className="border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-200 hover:bg-amber-100/70 dark:hover:bg-amber-950/50 text-xs sm:text-sm h-9 px-3 font-semibold rounded-xl inline-flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6" />
+                </svg>
+                <span>Revert to Draft</span>
               </Button>
             )}
           </div>

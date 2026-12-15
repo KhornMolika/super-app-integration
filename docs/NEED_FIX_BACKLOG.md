@@ -93,30 +93,8 @@ The following pages are queued for UI/UX redesign because the current layout and
 - **Current Behavior:** `canUpdate` only checks global role permission (`can('miniapp:update') && status !== 'ARCHIVED'`) without checking `app.myAccess`, so **Edit info** and **Edit configuration** appear on other developers' apps in the `Organization` tab even when the user only has `VIEW` access.
 - **Expected Fix:** Gate `canUpdate` (and other per-app actions) in `miniapps/page.tsx` using `app.myAccess` (`hasAccess(app.myAccess, 'EDIT')`), matching `miniappActions.ts`.
 
-### 7.2 Align 6-Role Authority & Edit Boundaries
-- **Where:**
-  - `superapp_backend/src/miniapps/access/miniapp-access.policy.ts` (lines 95, 99, 107)
-  - `superapp_backoffice/src/components/miniapp-detail/miniappActions.ts` (lines 133, 210)
-- **Current Behavior:** `resolveMiniAppAccess` returns `MiniAppAccess.ADMIN` for `SUPER_ADMIN` (all apps), `APP_REVIEWER` (all apps), and `ORG_ADMIN` (all org apps), blurring global visibility, review authority, platform operations, and edit ownership.
-- **Expected Policy:**
-  - **`SUPER_ADMIN`:** Global platform authority across all orgs (approve, build, test, activate, suspend, archive, ownership transfer, and emergency edit with immutable audit logging + optional audited self-approval check for production).
-  - **`PLATFORM_ADMIN`:** Global platform operations (build, test, activate, suspend, archive, policies) without unrestricted cross-org editing unless explicitly granted.
-  - **`APP_REVIEWER`:** Global read + review/approve/reject/request-changes only — **never** direct edit access on submitted/other org apps (use **Request Changes**).
-  - **`ORG_ADMIN`:** Scoped to own organization's MiniApps, users, and collaborators (no platform-level approve/activate).
-  - **`MA_DEVELOPER`:** Scoped to owned or collaborator-assigned (`VIEWER` / `DEVELOPER` / `MAINTAINER`) MiniApps.
-  - **`STAFF`:** Read/use authorized internal & public MiniApps only.
+### 7.2 Align 6-Role Authority & Edit Boundaries — **CLOSED (status/action model)**
+- Resolved by the status/action model (`docs/miniapp-status-actions-implementation-plan.md`, Phase 2/6): `APP_REVIEWER` is removed and folded into `PLATFORM_ADMIN`; `miniapp:reject` is deleted; `PLATFORM_ADMIN` resolves to per-app `ADMIN`, holds `miniapp:approve` + `miniapp:suspend`, lacks `miniapp:update` (drafts view-only); `ORG_ADMIN` loses `miniapp:suspend`; four-eyes is removed; `miniappActions.ts` is now a thin adapter over `GET /miniapps/:id/allowed-actions` with no client-side rules.
 
-### 7.3 Separate Approval (`APP_REVIEWER`) from Build / Test / Activation (`PLATFORM_ADMIN`)
-- **Where:**
-  - `superapp_backend/src/miniapps/miniapps.controller.ts` (lines 564–581)
-  - `superapp_backend/src/miniapps/access/miniapp-access.policy.ts` (line 99)
-  - `superapp_backend/src/access-control/seeder.service.ts` (lines 114–158)
-  - `superapp_backoffice/src/components/miniapp-detail/miniappActions.ts` (lines 125, 135–136, 156–168)
-- **Current Behavior:**
-  1. Backend `POST :id/start-testing`, `POST :id/pass-testing`, and `POST :id/activate` all check `@RequirePermissions('miniapp:approve')` — the same permission as `POST :id/approve`, so an `APP_REVIEWER` with `miniapp:approve` is not blocked by the API from triggering builds or activating apps.
-  2. `miniapp-access.policy.ts` returns `MiniAppAccess.ADMIN` for `APP_REVIEWER`.
-  3. Frontend `miniappActions.ts` gates `canApprove` and `canReject` behind `isSuper` (`SUPER_ADMIN || PLATFORM_ADMIN`), which blocks `APP_REVIEWER` from seeing **Approve** and **Request Changes** buttons in the UI.
-- **Expected Fix:**
-  1. Introduce/assign dedicated operational permissions (e.g., `miniapp:build`, `miniapp:test`, `miniapp:activate` or `super_app:manage`) for `start-testing`, `pass-testing`, and `activate`, granted to `SUPER_ADMIN` and `PLATFORM_ADMIN` (removing default `miniapp:approve` / `miniapp:reject` from `PLATFORM_ADMIN` if strict separation is desired).
-  2. Tighten `APP_REVIEWER` in `miniapp-access.policy.ts` so reviewers get global read/review access without `EDIT`/`OWN` privileges.
-  3. Update `miniappActions.ts` so `APP_REVIEWER` sees **Approve** and **Request Changes** (`canApprove` / `canReject`), while **Build (`startTesting`)**, **Pass Testing (`passTesting`)**, and **Activate (`activate`)** remain gated to `PLATFORM_ADMIN` and `SUPER_ADMIN`.
+### 7.3 Separate Approval (`APP_REVIEWER`) from Build / Test / Activation (`PLATFORM_ADMIN`) — **CLOSED (status/action model)**
+- Resolved differently than first proposed: `APP_REVIEWER` is removed; `miniapp:publish` (activate/publish-revision) and `miniapp:rollback` are SUPER_ADMIN-only; `pass-testing` moved to `miniapp:update` + `EDIT` (developer/editor); rebuild test build stays `miniapp:approve` + `ADMIN`; activate/publish/rollback check `miniapp:publish`/`miniapp:rollback` + `ADMIN`. No `miniapp:build`/`miniapp:test` permissions were added.

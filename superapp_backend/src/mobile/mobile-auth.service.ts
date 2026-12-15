@@ -34,10 +34,9 @@ import {
   RateLimitedException,
 } from './auth-rate-limiter';
 import {
-  appStatusOf,
+  AppStatus,
   PhoneBuild,
   phoneSees,
-  stageOfLifecycle,
 } from '../miniapps/status/app-status';
 
 export { sha256Hex } from './crypto-util';
@@ -747,24 +746,27 @@ export class MobileAuthService {
         { appId: miniAppIdentifier },
         { slug: miniAppIdentifier },
       ],
-      relations: { organizationRelation: true },
+      relations: { organizationRelation: true, versions: true },
     });
 
     if (!miniApp) {
       throw new BadRequestException(`MiniApp '${miniAppIdentifier}' not found`);
     }
 
-    // Suspended or archived (availability SUSPENDED for both)
-    if (miniApp.availabilityStatus === 'SUSPENDED') {
-      throw new ForbiddenException(
-        'MiniApp is currently suspended by regulatory authority',
-      );
+    const appStatus = String(
+      miniApp.appStatus ?? AppStatus.DRAFT,
+    ).toUpperCase();
+    if (appStatus === AppStatus.SUSPENDED) {
+      throw new ForbiddenException({
+        statusCode: 403,
+        error: 'MINIAPP_UNAVAILABLE_SUSPENDED',
+        message: 'MiniApp is currently suspended by regulatory authority',
+      });
     }
 
     // Same rule as the catalog: the official build opens live apps only, a
     // test build also apps in testing (a deep link cannot get around it)
-    const appStatus = miniApp.appStatus ?? appStatusOf(miniApp.lifecycleStatus, miniApp.availabilityStatus);
-    const stage = miniApp.versionStage ?? stageOfLifecycle(miniApp.lifecycleStatus);
+    const stage = miniApp.versionStage ?? 'DRAFT';
     if (!phoneSees(appStatus, stage, build)) {
       throw new ForbiddenException(
         build === 'release'

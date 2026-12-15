@@ -57,14 +57,15 @@ export class SeederService implements OnApplicationBootstrap {
       );
     }
 
-    // 1. Standardized platform permissions (25 RBAC permissions)
+    // 1. Standardized platform permissions
     const allPerms = [
       'miniapp:create',
       'miniapp:read',
       'miniapp:update',
       'miniapp:delete',
       'miniapp:approve',
-      'miniapp:reject',
+      'miniapp:publish',
+      'miniapp:rollback',
       'miniapp:suspend',
       'miniapp:submit',
       'miniapp_permission:approve',
@@ -116,7 +117,6 @@ export class SeederService implements OnApplicationBootstrap {
         perms: [
           'miniapp:read',
           'miniapp:approve',
-          'miniapp:reject',
           'miniapp:suspend',
           'miniapp_permission:approve',
           'issue:resolve',
@@ -137,25 +137,6 @@ export class SeederService implements OnApplicationBootstrap {
         ],
       },
       {
-        name: 'APP_REVIEWER',
-        description:
-          'Ecosystem Reviewer & Security Auditor: evaluates submissions on Review & Diff Deck, inspects CVEs/SBOMs, and issues verdicts',
-        perms: [
-          'miniapp:read',
-          'miniapp:approve',
-          'miniapp:reject',
-          'miniapp:suspend',
-          'miniapp_permission:approve',
-          'issue:resolve',
-          'permission_proposal:read',
-          'permission_proposal:review',
-          'super_app:read',
-          'permission:read',
-          'organization:read',
-          'audit_log:read',
-        ],
-      },
-      {
         name: 'ORG_ADMIN',
         description:
           'Organization Administrator: supervises the mini apps, users, banners and audit trail of their own organization',
@@ -164,7 +145,6 @@ export class SeederService implements OnApplicationBootstrap {
           'miniapp:read',
           'miniapp:update',
           'miniapp:delete',
-          'miniapp:suspend',
           'miniapp:submit',
           'miniapp_permission:approve',
           'issue:resolve',

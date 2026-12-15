@@ -210,7 +210,7 @@ describe('AccessControlService - User Organization Updates & Creation', () => {
     });
 
     it('should update user role when roleId is provided', async () => {
-      const reviewerRole = { id: 'role-reviewer-id', name: 'APP_REVIEWER', permissions: [] };
+      const reviewerRole = { id: 'role-reviewer-id', name: 'PLATFORM_ADMIN', permissions: [] };
       mockRoleRepo.findOne.mockResolvedValueOnce(reviewerRole);
 
       await service.updateUser('user-uuid-1', {
@@ -226,12 +226,12 @@ describe('AccessControlService - User Organization Updates & Creation', () => {
     });
 
     it('should fall back to roleNames if roleId is empty string', async () => {
-      const reviewerRole = { id: 'role-reviewer-id', name: 'APP_REVIEWER', permissions: [] };
+      const reviewerRole = { id: 'role-reviewer-id', name: 'PLATFORM_ADMIN', permissions: [] };
       mockRoleRepo.findBy.mockResolvedValueOnce([reviewerRole]);
 
       await service.updateUser('user-uuid-1', {
         roleId: '',
-        roleNames: ['APP_REVIEWER'],
+        roleNames: ['PLATFORM_ADMIN'],
       });
 
       expect(mockStaffProfileRepo.save).toHaveBeenCalledWith(

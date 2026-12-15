@@ -165,9 +165,25 @@ export default function VersionHistoryTab({
   integrationMethod,
   integrationConfig,
 }: VersionHistoryTabProps) {
-  // Rolling back changes what users get: admins only, and never on an archived app
-  const { role, can } = useAuth();
-  const canRollback = (role === 'SUPER_ADMIN' || can?.('miniapp:approve')) && currentStatus !== 'ARCHIVED';
+  // What this caller may do comes from the server (allowed-actions), never re-derived here
+  const [allowed, setAllowed] = useState<any>(null);
+  const fetchAllowed = useCallback(async () => {
+    if (!miniAppId) return;
+    try {
+      setAllowed(await miniappsApi.getAllowedActions(miniAppId));
+    } catch {
+      setAllowed(null);
+    }
+  }, [miniAppId]);
+  useEffect(() => {
+    fetchAllowed();
+  }, [fetchAllowed]);
+  const rollbackTargets: Array<{ versionId: string; version: string; passedAt: string }> =
+    allowed?.targets?.rollback || [];
+  const canRollback = Boolean(allowed?.actions?.rollback);
+  const canRequestRollback = Boolean(allowed?.actions?.requestRollback);
+  const canCancelRollbackRequest = Boolean(allowed?.actions?.cancelRollbackRequest);
+  const canDecideRollback = Boolean(allowed?.actions?.decideRollback);
   const [data, setData] = useState<VersionHistoryData | null>(null);
   const [loading, setLoading] = useState(true);
   const [mounted, setMounted] = useState(false);
@@ -201,6 +217,8 @@ export default function VersionHistoryTab({
   const [rollbackModalState, setRollbackModalState] = useState<{
     isOpen: boolean;
     targetVersion?: string;
+    targetVersionId?: string;
+    mode?: 'rollback' | 'request';
     reason: string;
   }>({
     isOpen: false,
@@ -212,21 +230,49 @@ export default function VersionHistoryTab({
     if (!rollbackModalState.targetVersion) return;
     setIsRollingBack(true);
     try {
-      await miniappsApi.rollback(
-        miniAppId,
-        rollbackModalState.targetVersion,
-        rollbackModalState.reason || `Rolled back to ${rollbackModalState.targetVersion} by Super Admin`,
-      );
-      toast.success(
-        `Successfully rolled back ${miniAppName} to version ${rollbackModalState.targetVersion}`,
-        'Rollback Completed',
-      );
+      const target = rollbackModalState.targetVersionId || rollbackModalState.targetVersion;
+      const reason =
+        rollbackModalState.reason ||
+        `${rollbackModalState.mode === 'request' ? 'Requested' : 'Performed'} rollback to ${rollbackModalState.targetVersion}`;
+      if (rollbackModalState.mode === 'request') {
+        await miniappsApi.requestRollback(miniAppId, target, reason);
+        toast.success(`Rollback to ${rollbackModalState.targetVersion} requested for Super Admin review.`, 'Rollback Requested');
+      } else {
+        const res: any = await miniappsApi.rollback(miniAppId, target, reason);
+        const message = res?.rescanStarted
+          ? `Rolled back to ${rollbackModalState.targetVersion}. Rescan started; the app will resume on PASS.`
+          : `Successfully rolled back ${miniAppName} to version ${rollbackModalState.targetVersion}`;
+        toast.success(message, 'Rollback Completed');
+      }
       setRollbackModalState({ isOpen: false, reason: '' });
-      await fetchVersions();
+      await Promise.all([fetchVersions(), fetchAllowed()]);
     } catch (err: any) {
       toast.error(err.message || 'Failed to execute rollback', 'Rollback Failed');
     } finally {
       setIsRollingBack(false);
+    }
+  };
+
+  const handleCancelRollbackRequest = async () => {
+    try {
+      await miniappsApi.cancelRollbackRequest(miniAppId);
+      toast.success('Rollback request cancelled.', 'Rollback Request');
+      await Promise.all([fetchVersions(), fetchAllowed()]);
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to cancel rollback request', 'Action Failed');
+    }
+  };
+
+  const handleDecideRollback = async (decision: 'approve' | 'decline') => {
+    try {
+      await miniappsApi.decideRollback(miniAppId, decision);
+      toast.success(
+        decision === 'approve' ? 'Rollback request approved.' : 'Rollback request declined.',
+        'Rollback Request',
+      );
+      await Promise.all([fetchVersions(), fetchAllowed()]);
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to decide rollback request', 'Action Failed');
     }
   };
 
@@ -406,6 +452,45 @@ export default function VersionHistoryTab({
 
   return (
     <div className="space-y-6">
+      {(canCancelRollbackRequest || canDecideRollback) && (
+        <div className="rounded-2xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/30 p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-sm font-semibold text-amber-900 dark:text-amber-200">
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+            <span>A rollback request is open</span>
+          </div>
+          <div className="flex items-center gap-2">
+            {canCancelRollbackRequest && (
+              <button
+                type="button"
+                onClick={handleCancelRollbackRequest}
+                className="px-3 py-1.5 rounded-xl text-xs font-semibold border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                Cancel request
+              </button>
+            )}
+            {canDecideRollback && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => handleDecideRollback('decline')}
+                  className="px-3 py-1.5 rounded-xl text-xs font-semibold border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                >
+                  Decline
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDecideRollback('approve')}
+                  className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white"
+                >
+                  Approve rollback
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
       {/* 1. Header Overview Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
         {/* Card A: Current Active MiniApp Version */}
@@ -1022,16 +1107,17 @@ export default function VersionHistoryTab({
                             </svg>
                           </button>
 
-                          {/* Rollback button if applicable */}
+                          {/* Rollback / request rollback: only PREVIOUS versions with a PASSED scan, from the server payload */}
                           {canRollback &&
-                            rec.version !== data?.currentReleaseVersion &&
-                            (rec.status === 'PREVIOUS' || rec.status === 'DEPRECATED') && (
+                            rollbackTargets.some((t) => t.version === rec.version) && (
                             <button
                               type="button"
                               onClick={() =>
                                 setRollbackModalState({
                                   isOpen: true,
                                   targetVersion: rec.version,
+                                  targetVersionId: rollbackTargets.find((t) => t.version === rec.version)?.versionId || rec.id,
+                                  mode: 'rollback',
                                   reason: '',
                                 })
                               }
@@ -1040,6 +1126,27 @@ export default function VersionHistoryTab({
                             >
                               <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6" />
+                              </svg>
+                            </button>
+                          )}
+                          {canRequestRollback &&
+                            rollbackTargets.some((t) => t.version === rec.version) && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setRollbackModalState({
+                                  isOpen: true,
+                                  targetVersion: rec.version,
+                                  targetVersionId: rollbackTargets.find((t) => t.version === rec.version)?.versionId || rec.id,
+                                  mode: 'request',
+                                  reason: '',
+                                })
+                              }
+                              className="inline-flex items-center justify-center w-7.5 h-7.5 rounded-lg bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/50 dark:hover:bg-amber-900/60 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/60 transition-colors shadow-2xs cursor-pointer"
+                              title={`Request rollback to ${rec.version}`}
+                            >
+                              <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
                               </svg>
                             </button>
                           )}
@@ -1155,21 +1262,27 @@ export default function VersionHistoryTab({
               </div>
               <div>
                 <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                  Rollback to Version {rollbackModalState.targetVersion}?
+                  {rollbackModalState.mode === 'request'
+                    ? `Request rollback to ${rollbackModalState.targetVersion}?`
+                    : `Rollback to Version ${rollbackModalState.targetVersion}?`}
                 </h3>
                 <p className="text-xs text-slate-500">
-                  This will restore historical configuration and re-inject dependencies.
+                  {rollbackModalState.mode === 'request'
+                    ? 'A Super Admin reviews and applies the rollback.'
+                    : 'Restores the historical configuration; a suspended app stays hidden until its rescan passes.'}
                 </p>
               </div>
             </div>
 
             <div className="p-3 bg-amber-50 dark:bg-amber-950/40 rounded-xl border border-amber-200 dark:border-amber-900/50 text-xs text-amber-800 dark:text-amber-200">
-              Active production version will be rolled back from <strong>{data?.currentReleaseVersion}</strong> to <strong>{rollbackModalState.targetVersion}</strong>.
+              {rollbackModalState.mode === 'request'
+                ? <>Ask a Super Admin to serve <strong>{rollbackModalState.targetVersion}</strong> again instead of <strong>{data?.currentReleaseVersion}</strong>.</>
+                : <>The current version will switch from <strong>{data?.currentReleaseVersion}</strong> to <strong>{rollbackModalState.targetVersion}</strong>.</>}
             </div>
 
             <div>
               <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 block mb-1">
-                Rollback Justification / Audit Reason
+                {rollbackModalState.mode === 'request' ? 'Reason for the request' : 'Rollback Justification / Audit Reason'}
               </label>
               <textarea
                 value={rollbackModalState.reason}

@@ -15,6 +15,7 @@ import {
   MiniAppAvailabilityStatus,
   isMiniAppLive,
 } from '../entities/miniapp.entity';
+import { appVersionStage } from '../status/app-status';
 import { MiniAppLegal } from '../entities/miniapp-legal.entity';
 import { Organization } from '../../organizations/entities/organization.entity';
 import { StaffProfile } from '../../staff/entities/staff-profile.entity';
@@ -33,6 +34,7 @@ import {
   DEFAULT_MAVEN_GROUP_ID,
 } from '../../sdk-artifacts/sdk-artifact-upload.service';
 import { PubspecPrecheckService } from '../../integrations/flutter/pubspec-precheck.service';
+import { MiniAppRunsService } from '../miniapp-runs.service';
 import {
   buildFlutterCompatibilityChecks,
   checkMiniAppDependenciesAgainstHost,
@@ -96,11 +98,10 @@ function copyVersionFields(target: any, data: any): void {
   for (const k of VERSION_FIELDS) if (data?.[k] !== undefined) target[k] = data[k];
 }
 
-/** Lifecycles where a mini app is still a draft (saving does not scan). */
-const DRAFT_LIFECYCLES = ['DRAFT', 'CHANGES_REQUESTED', 'REJECTED'];
-
 /** Live, or live and suspended: changes go through a new version. */
 function isLiveOrSuspended(app: MiniApp): boolean {
+  const status = String(app.appStatus || '').toUpperCase();
+  if (status) return status === 'LIVE' || status === 'SUSPENDED';
   return (
     isMiniAppLive(app) ||
     (app as any).status === 'ACTIVE' ||
@@ -180,6 +181,8 @@ export class MiniappMutationHelper {
     private nexusService?: NexusIntegrationService,
     @Optional()
     private pubspecPrecheckService?: PubspecPrecheckService,
+    @Optional()
+    private runs?: MiniAppRunsService,
   ) {}
 
   /**
@@ -743,6 +746,37 @@ export class MiniappMutationHelper {
    * PATCH /:id/info: listing info only. Any other key is refused, so a change
    * that needs review can never go live through here.
    */
+  /**
+   * Editing (and submit) happen only on a DRAFT version. A live or suspended
+   * app with nothing in progress may edit: the change becomes a new DRAFT
+   * revision. Anything else (in review, changes requested, testing, ready to
+   * publish) is 409: revert it to draft first.
+   */
+  private assertVersionEditable(existing: MiniApp): void {
+    const status = String(existing.appStatus || '').toUpperCase();
+    if (status === 'ARCHIVED' || existing.lifecycleStatus === 'ARCHIVED') {
+      throw new BadRequestException(
+        'This mini app is archived. A Super Admin must restore it before it can be edited.',
+      );
+    }
+    const stage = appVersionStage(existing);
+    if (stage === 'DRAFT') return;
+    if (
+      (status === 'LIVE' || status === 'SUSPENDED') &&
+      !existing.pendingRevision
+    ) {
+      return; // nothing in progress: the edit stages a new DRAFT revision
+    }
+    throw new ConflictException({
+      statusCode: 409,
+      error: 'MINIAPP_VERSION_NOT_EDITABLE',
+      message:
+        stage === 'CHANGES_REQUESTED'
+          ? 'This version has changes requested. Revert it to draft before editing.'
+          : `Only a DRAFT version can be edited (current stage: ${stage || 'unknown'}).`,
+    });
+  }
+
   async updateInfo(
     existing: MiniApp,
     body: Record<string, any>,
@@ -764,12 +798,7 @@ export class MiniappMutationHelper {
         `These fields can't be changed here: ${extra.join(', ')}. Use Update environment, which starts a new version.`,
       );
     }
-    const appStatus = String((existing as any).appStatus || '').toUpperCase();
-    if (existing.lifecycleStatus === 'ARCHIVED' || appStatus === 'ARCHIVED') {
-      throw new BadRequestException(
-        'This mini app is archived. A Super Admin must restore it before it can be edited.',
-      );
-    }
+    this.assertVersionEditable(existing);
     const d: any = { ...body };
     if (d.shortDescription !== undefined && d.tagline === undefined)
       d.tagline = d.shortDescription;
@@ -841,7 +870,6 @@ export class MiniappMutationHelper {
     // A version already in review keeps its scan unless the setup changes now
     const revInfoOnly =
       infoOnly && (!existing.pendingRevision || existingRev.infoOnly === true);
-    const rescan = !infoOnly;
     const resolvedRevConfig =
       data.integrationMethod === 'FLUTTER_PACKAGE' ||
       existing.integrationMethod === 'FLUTTER_PACKAGE'
@@ -982,29 +1010,18 @@ export class MiniappMutationHelper {
       // infoOnly: nothing that runs on phones changed, so no scan or test
       // build; a Super Admin still reviews it before it is published
       infoOnly: revInfoOnly,
-      revisionStatus: 'PENDING_REVIEW',
-      validationStatus: rescan
-        ? 'RUNNING'
-        : existingRev.validationStatus || 'PASSED',
-      submittedAt: existingRev.submittedAt || new Date().toISOString(),
+      // Editing never submits: the revision stays a draft until Submit.
+      revisionStatus: 'DRAFT',
+      validationStatus: revInfoOnly
+        ? existingRev.validationStatus || 'PASSED'
+        : null,
+      submittedAt: null,
       updatedAt: new Date().toISOString(),
     };
 
     existing.pendingRevision = revisionData;
     await this.miniappRepository.save(existing);
     await persistAppVersions(this.miniappRepository, existing);
-
-    // Kick off async validation on the staged revision (setup changes only)
-    if (rescan) {
-      this.validationHelper
-        .validateMiniAppAsync(existing, logActivityFn)
-        .catch((err) => {
-          this.logger.error(
-            `Error in async validation for app revision ${existing.id}:`,
-            err,
-          );
-        });
-    }
 
     const updated = await this.miniappRepository.findOne({
       where: { id: existing.id },
@@ -1016,10 +1033,10 @@ export class MiniappMutationHelper {
         existing.id,
         actorId || 'system',
         'UPDATE_REVISION',
-        `Revision Staged for ${existing.name}`,
+        `Revision Saved for ${existing.name}`,
         revInfoOnly
-          ? `Listing changes staged as version ${revisionData.version ?? ''} for Super Admin review (no security scan)`
-          : 'Draft revision updated with security/build changes and submitted for Super Admin review',
+          ? `Listing changes saved as draft version ${revisionData.version ?? ''} (no security scan)`
+          : 'Draft revision updated with security/build changes; submit it for review',
         'UPDATE_MINI_APP_REVISION',
         existing,
         updated,
@@ -1028,11 +1045,11 @@ export class MiniappMutationHelper {
 
     await this.notificationsService.createNotification(
       existing.ownerId || '',
-      'Revision Submitted for Review',
+      'Revision Saved as Draft',
       revInfoOnly
-        ? `Listing changes for "${existing.name}" were submitted as a new version for Super Admin review.`
-        : `Staged revision for "${existing.name}" has been submitted for automated security scanning and Super Admin approval.`,
-      'REVISION_SUBMITTED',
+        ? `Listing changes for "${existing.name}" were saved as a draft version. Submit it for Super Admin review.`
+        : `The draft revision for "${existing.name}" was updated. Submit it for security scanning and Super Admin approval.`,
+      'REVISION_SAVED',
       existing.id,
       {
         id: existing.id,
@@ -1126,14 +1143,8 @@ export class MiniappMutationHelper {
       }
     }
     this.assertIdentityUnchanged(existing, data);
-    // Save as draft: keep working on a draft without starting the scan
-    const saveAsDraft = data.saveAsDraft === true;
+    // Every save edits a DRAFT; the scan starts on the explicit submit.
     delete data.saveAsDraft;
-    if (saveAsDraft && !DRAFT_LIFECYCLES.includes(String(existing.lifecycleStatus))) {
-      throw new BadRequestException(
-        'Only a draft can be saved as a draft. Saving here sends the change to the security scan.',
-      );
-    }
     const effectiveMethod = data.integrationMethod ?? existing.integrationMethod;
     const effectiveConfig =
       data.integrationConfig ??
@@ -1208,11 +1219,7 @@ export class MiniappMutationHelper {
       );
     }
 
-    if (existing.lifecycleStatus === 'ARCHIVED') {
-      throw new BadRequestException(
-        'This mini app is archived. A Super Admin must restore it before it can be edited.',
-      );
-    }
+    this.assertVersionEditable(existing);
 
     // A running test build would come back for a setup that no longer
     // exists: configuration waits for it (listing info does not).
@@ -1247,8 +1254,7 @@ export class MiniappMutationHelper {
       return this.stageRevision(existing, data, { infoOnly }, actorId, logActivityFn);
     }
 
-    // Submit (or re-submit): back to the security scan. Save as draft: saved only.
-    if (!saveAsDraft) data.lifecycleStatus = 'PENDING_REVIEW';
+    // A draft edit stays a draft: submitting for review is its own action.
     data.pendingRevision = null;
 
     const merged = this.miniappRepository.merge(existing, data);
@@ -1361,20 +1367,6 @@ export class MiniappMutationHelper {
 
     await this.miniappRepository.save(merged);
     await persistAppVersions(this.miniappRepository, merged);
-
-    // Every save but Save as draft goes to the security scan
-    const isDraft = saveAsDraft;
-
-    if (!isDraft) {
-      this.validationHelper
-        .validateMiniAppAsync(merged, logActivityFn)
-        .catch((err) => {
-          this.logger.error(
-            `Error in async validation for app ${existing.id}:`,
-            err,
-          );
-        });
-    }
 
     const updated = await this.miniappRepository.findOne({
       where: { id: existing.id },
@@ -1664,10 +1656,14 @@ export class MiniappMutationHelper {
       }
     }
 
-    // 2. Status guard: DRAFT/REJECTED (owner or admin), or ARCHIVED (Super Admin,
-    // typing the App ID to confirm). Anything else must be archived first.
-    const status = String(existing.lifecycleStatus || 'DRAFT');
-    if (status === MiniAppLifecycleStatus.ARCHIVED) {
+    // 2. Status guard: a DRAFT app that never went past DRAFT may be deleted by
+    // its owner or admin. An ARCHIVED app needs a Super Admin typing the App ID
+    // (purge). Anything else must be archived first.
+    const appStatus = String(
+      (existing as any).appStatus || 'DRAFT',
+    ).toUpperCase();
+    let isPurge = false;
+    if (appStatus === MiniAppLifecycleStatus.ARCHIVED) {
       const roles: string[] = Array.isArray(user?.roles) ? user.roles : user?.role ? [user.role] : [];
       if (!roles.includes('SUPER_ADMIN')) {
         throw new ForbiddenException(
@@ -1679,10 +1675,37 @@ export class MiniappMutationHelper {
           `Type the App ID (${existing.appId}) to confirm the permanent delete.`,
         );
       }
-    } else if (status !== 'DRAFT' && status !== 'REJECTED') {
+      isPurge = true;
+    } else if (appStatus !== 'DRAFT') {
       throw new BadRequestException(
-        `A mini app in ${status} cannot be deleted. A Super Admin must archive it first, then delete it permanently.`,
+        `A mini app in ${appStatus} cannot be deleted. A Super Admin must archive it first, then delete it permanently.`,
       );
+    } else {
+      const versions: any[] = Array.isArray((existing as any).versions)
+        ? (existing as any).versions
+        : [];
+      const pastDraft =
+        Boolean(existing.liveVersionId) ||
+        versions.some((v) => String(v?.status || '').toUpperCase() !== 'DRAFT') ||
+        (existing.versionStage &&
+          String(existing.versionStage).toUpperCase() !== 'DRAFT') ||
+        appVersionStage(existing) !== 'DRAFT';
+      if (pastDraft) {
+        throw new BadRequestException(
+          'This mini app has been submitted or released before and can no longer be deleted as a draft. Archive it first to delete it permanently.',
+        );
+      }
+      if (this.runs) {
+        const [scanRunning, buildSince] = await Promise.all([
+          this.runs.hasScanInProgress(existing.id),
+          this.runs.buildInProgressSince(existing.id),
+        ]);
+        if (scanRunning || buildSince) {
+          throw new BadRequestException(
+            'A scan or build is running for this mini app. Wait for it to finish before deleting the app.',
+          );
+        }
+      }
     }
 
     // 3-5. MinIO: the package archive, SDK files and logo, of the live app AND of a
@@ -1717,7 +1740,7 @@ export class MiniappMutationHelper {
         'DELETE',
         `App ${existing.name || existing.appId} Deleted`,
         `App removed. ${minioNote}${nexusNote ? `. ${nexusNote}` : ''}`,
-        'DELETE_MINI_APP',
+        isPurge ? 'PURGE_MINI_APP' : 'DELETE_MINI_APP',
         existing,
         null,
       );

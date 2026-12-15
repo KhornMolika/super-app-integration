@@ -1295,7 +1295,6 @@ export class AccessControlService {
     const systemRoles = [
       'SUPER_ADMIN',
       'PLATFORM_ADMIN',
-      'APP_REVIEWER',
       'ORG_ADMIN',
       'MA_DEVELOPER',
       'STAFF',
@@ -1331,7 +1330,6 @@ export class AccessControlService {
     const systemRoles = [
       'SUPER_ADMIN',
       'PLATFORM_ADMIN',
-      'APP_REVIEWER',
       'ORG_ADMIN',
       'MA_DEVELOPER',
       'STAFF',

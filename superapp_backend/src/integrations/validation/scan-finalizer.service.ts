@@ -8,6 +8,13 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { MiniApp } from '../../miniapps/entities/miniapp.entity';
+import { AppStatus } from '../../miniapps/entities/miniapp.entity';
+import { MiniAppVersion } from '../../miniapps/entities/miniapp-version.entity';
+import {
+  MiniAppStatusEvent,
+  MiniAppStatusEventType,
+} from '../../miniapps/entities/miniapp-status-event.entity';
+import { rollbackResumePending } from '../../miniapps/status/status-events';
 import { MiniAppIssue } from '../../miniapps/entities/miniapp-issue.entity';
 import {
   NotificationsService,
@@ -50,6 +57,77 @@ export class ScanFinalizerService {
     @Optional()
     private readonly pubspecService?: PubspecInjectorService,
   ) {}
+
+  /**
+   * Resumes a suspended app automatically when a rollback-and-resume was
+   * armed, the ACTIVE (rolled-back) version's scan passed after the suspension
+   * and, for compiled apps, that version is already in a shipped release.
+   */
+  private async maybeAutoResumeAfterRollback(app: MiniApp): Promise<void> {
+    try {
+      if (String(app.appStatus || '').toUpperCase() !== AppStatus.SUSPENDED) return;
+      if (!rollbackResumePending(app.statusEvents)) return;
+      const suspendedAt = app.suspension?.suspendedAt;
+      if (!suspendedAt) return;
+      const activeId = app.liveVersionId ?? null;
+      const passedAt = activeId
+        ? await this.runs?.passedScanAtForVersion(app.id, activeId)
+        : null;
+      if (!passedAt || passedAt.getTime() <= new Date(suspendedAt).getTime()) return;
+
+      const method = String(app.integrationMethod || '').toUpperCase();
+      const compiled = method === 'FLUTTER_PACKAGE' || method === 'NATIVE_SDK';
+      if (compiled) {
+        const manager = (this.miniappRepository as any)?.manager;
+        const versionRepo = manager?.getRepository?.(MiniAppVersion);
+        const activeRow =
+          versionRepo && activeId
+            ? await versionRepo.findOne({ where: { id: activeId } })
+            : null;
+        if (!activeRow?.shippedReleaseVersion) return;
+      }
+
+      const before = { appStatus: app.appStatus };
+      app.appStatus = AppStatus.LIVE;
+      app.suspension = null;
+      app.archiveRequest = null;
+      await this.miniappRepository.save(app);
+      const eventRepo = (this.miniappRepository as any)?.manager?.getRepository?.(
+        MiniAppStatusEvent,
+      );
+      if (eventRepo) {
+        await eventRepo.save(
+          eventRepo.create({
+            miniAppId: app.id,
+            type: MiniAppStatusEventType.RESUMED,
+            actorId: 'system',
+            actorName: 'Rollback auto-resume',
+            reason: 'Rollback target passed its security scan',
+            targetVersionId: activeId,
+          }),
+        );
+      }
+      await this.notificationsService.createNotification(
+        app.ownerId || '',
+        'MiniApp Resumed',
+        `"${app.name}" resumed automatically after the rollback target passed its security scan.`,
+        'MINIAPP_RESUMED',
+        app.id,
+      );
+      await this.auditService.log({
+        actorId: 'system:rollback-resume',
+        action: 'RESUME_MINI_APP',
+        resourceType: 'MiniApp',
+        resourceId: app.id,
+        oldValue: before,
+        newValue: { appStatus: app.appStatus, liveVersionId: activeId },
+      });
+    } catch (err: any) {
+      this.logger.warn(
+        `Auto-resume after rollback failed for ${app.id}: ${err?.message || err}`,
+      );
+    }
+  }
 
   async finalizeScan(
     app: MiniApp,
@@ -139,6 +217,10 @@ export class ScanFinalizerService {
       await this.miniappRepository.save(app);
       await persistAppVersions(this.miniappRepository, app);
       await this.runs?.syncScan(app);
+
+      // Rollback-and-resume: a suspended app whose rollback target just passed
+      // its rescan becomes live again on the ACTIVE (rolled-back) version.
+      await this.maybeAutoResumeAfterRollback(app);
 
       this.notificationsService.emitStageUpdate({
         miniAppId: app.id,

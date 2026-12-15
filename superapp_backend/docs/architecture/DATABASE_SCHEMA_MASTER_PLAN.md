@@ -406,14 +406,18 @@ To guarantee **zero downtime** and ensure that broken builds or pending reviews 
 > | Question | Column | Values |
 > | :--- | :--- | :--- |
 > | Can users get the app? | `mini_apps.status` | `DRAFT` (never released), `LIVE`, `SUSPENDED`, `ARCHIVED` |
-> | Where is this version in review and release? | `mini_app_versions.status` | `DRAFT`, `SUBMITTED`, `IN_REVIEW`, `CHANGES_REQUESTED`, `REJECTED`, `APPROVED`, `TESTING`, `TEST_PASSED`, `ACTIVE`, `PREVIOUS`, `DEPRECATED` |
-> | Is a build or scan running? | `mini_app_builds.buildStatus`, `mini_app_scans.status` | unchanged |
-> | What happened to its availability? | `mini_app_status_events` | `SUSPENDED`, `RESUMED`, `ARCHIVE_REQUESTED`, `ARCHIVE_DECLINED`, `ARCHIVED`, `RESTORED` |
+> | Where is this version in review and release? | `mini_app_versions.status` | `DRAFT`, `PENDING_REVIEW`, `CHANGES_REQUESTED`, `TESTING`, `READY_TO_PUBLISH`, `ACTIVE`, `PREVIOUS`, `DEPRECATED` (`REJECTED` is never written; legacy values are read-mapped) |
+> | Is a build or scan running? | `mini_app_builds.buildStatus`, `mini_app_scans.status` | unchanged; scans carry `versionId` and `passedAt` (set only on `PASSED`) |
+> | What happened to its availability? | `mini_app_status_events` | `SUSPENDED`, `RESUMED`, `ARCHIVE_REQUESTED`, `ARCHIVE_DECLINED`, `ARCHIVED`, `RESTORED`, `ROLLBACK_REQUESTED`, `ROLLBACK_DECLINED`, `ROLLBACK_CANCELLED`, `ROLLBACK_APPLIED`, `ROLLBACK_RESUME_PENDING`; `targetVersionId` carries rollback targets |
+> | Was this version shipped in a Super App release? | `mini_app_versions.shippedReleaseVersion` | set on the `ACTIVE` row when a release ships (also for suspended compiled apps) |
 >
 > A live app with a new version in review stays `LIVE` while that version moves through review on its own row.
 > There are no `BUILDING*` or `APPROVED_FOR_TESTING` stages: "building" is read from the latest build run.
 > API responses still carry `lifecycleStatus` and `availabilityStatus`, worked out from these columns, so the
-> flows drawn below read the same.
+> flows drawn below read the same. **The legacy flow diagram below predates the status/action model** (see
+> `docs/miniapp-status-actions-implementation-plan.md`): `SUBMITTED`/`IN_REVIEW` collapse to `PENDING_REVIEW`,
+> `REJECTED` is removed (`CHANGES_REQUESTED` is view feedback + revert only), `APPROVED_FOR_TESTING`/`TEST_PASSED`
+> collapse into `TESTING`/`READY_TO_PUBLISH`, and suspend requires `LIVE`.
 
 ---
 

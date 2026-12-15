@@ -86,8 +86,20 @@ export const miniappsApi = {
 
   getById: async (id: string): Promise<MiniApp> => {
     const res = await apiClient<any>(`/api/mini-apps/${id}`);
-    return unwrapItem<MiniApp>(res);
+    const app = unwrapItem<MiniApp>(res);
+    if (!app?.id) return app;
+    try {
+      // The single source of truth for what the caller may do with this app.
+      const allowed = await apiClient<any>(`/api/mini-apps/${app.id}/allowed-actions`);
+      return { ...app, allowedActions: unwrapItem<any>(allowed) };
+    } catch {
+      return app;
+    }
   },
+
+  /** What the caller may do with this app (actions, phase, edit scopes, rollback targets). */
+  getAllowedActions: (id: string) =>
+    apiClient<any>(`/api/mini-apps/${id}/allowed-actions`).then((res) => unwrapItem<any>(res)),
 
   createDraft: async (data: any): Promise<MiniApp> => {
     const res = await apiClient<any>('/api/mini-apps/draft', { method: 'POST', body: data });
@@ -166,7 +178,17 @@ export const miniappsApi = {
       typeof reason === 'object' && reason !== null
         ? { ...reason, ...(extra || {}) }
         : { reason, ...(extra || {}) };
-    return apiClient<{ success: boolean; message?: string }>(`/api/mini-apps/${id}/${action}`, {
+    // UI action names that differ from the backend route
+    const routes: Record<string, string> = {
+      'discard-revision': 'revision/delete',
+      'delete-revision': 'revision/delete',
+      'revert-to-draft': 'revert-to-draft',
+      'request-rollback': 'rollback-request',
+      'cancel-rollback-request': 'rollback-request/cancel',
+      'decide-rollback': 'decide-rollback',
+    };
+    const route = routes[action] || action;
+    return apiClient<{ success: boolean; message?: string }>(`/api/mini-apps/${id}/${route}`, {
       method: 'POST',
       body: payload,
     });
@@ -204,10 +226,44 @@ export const miniappsApi = {
   getVersionReport: (id: string, version: string) =>
     apiClient<any>(`/api/mini-apps/${id}/versions/${encodeURIComponent(version)}/report`),
 
-  rollback: (id: string, targetVersion: string, reason?: string) =>
-    apiClient<{ success: boolean; message?: string }>(`/api/mini-apps/${id}/rollback`, {
+  rollback: (
+    id: string,
+    target: string,
+    reason?: string,
+    options?: { rollbackOnly?: boolean },
+  ) =>
+    apiClient<{
+      success?: boolean;
+      message?: string;
+      rollbackApplied?: boolean;
+      rescanStarted?: boolean;
+      resumePending?: boolean;
+    }>(`/api/mini-apps/${id}/rollback`, {
       method: 'POST',
-      body: { targetVersion, reason },
+      body: {
+        targetVersion: target,
+        targetVersionId: target,
+        reason,
+        ...(options?.rollbackOnly ? { rollbackOnly: true } : {}),
+      },
+    }),
+
+  requestRollback: (id: string, targetVersionId: string, reason: string) =>
+    apiClient<any>(`/api/mini-apps/${id}/rollback-request`, {
+      method: 'POST',
+      body: { targetVersionId, reason },
+    }),
+
+  cancelRollbackRequest: (id: string, note?: string) =>
+    apiClient<any>(`/api/mini-apps/${id}/rollback-request/cancel`, {
+      method: 'POST',
+      body: { note },
+    }),
+
+  decideRollback: (id: string, decision: 'approve' | 'decline', note?: string) =>
+    apiClient<any>(`/api/mini-apps/${id}/decide-rollback`, {
+      method: 'POST',
+      body: { decision, note },
     }),
 
   rescan: (id: string, securityChecks?: string[], failedOnly?: boolean) =>

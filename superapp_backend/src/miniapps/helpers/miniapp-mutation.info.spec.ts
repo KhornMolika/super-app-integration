@@ -11,7 +11,9 @@ const nova = (over: Record<string, any> = {}): MiniApp =>
     slug: 'nova-insurance-fsa',
     name: 'Nova Insurance FSA',
     tagline: 'Insurance for FSA staff',
-    status: 'ACTIVE',
+    appStatus: 'LIVE',
+    versionStage: 'ACTIVE',
+    lifecycleStatus: 'ACTIVE',
     ownerId: 'owner-1',
     targetAudience: 'ORGANIZATION_ONLY',
     integrationMethod: 'WEBVIEW',
@@ -74,7 +76,7 @@ function setup() {
 }
 
 describe('Edit info (PATCH /mini-apps/:id/info)', () => {
-  it('on a live app, stages listing info as a new version: review, no scan', async () => {
+  it('on a live app, stages listing info as a new DRAFT version: no scan', async () => {
     const { helper, validationHelper, log } = setup();
     const app = nova({ currentReleaseVersion: '1.2.0' });
     await helper.updateInfo(
@@ -96,7 +98,7 @@ describe('Edit info (PATCH /mini-apps/:id/info)', () => {
         termsUrl: 'https://nova.kh/terms',
         infoOnly: true,
         version: '1.2.1',
-        revisionStatus: 'PENDING_REVIEW',
+        revisionStatus: 'DRAFT',
         validationStatus: 'PASSED',
       }),
     );
@@ -107,20 +109,35 @@ describe('Edit info (PATCH /mini-apps/:id/info)', () => {
     expect(app.slug).toBe('nova-insurance-fsa');
   });
 
-  it('before release (draft, in review, testing), applies listing info directly', async () => {
-    for (const stage of [
-      { status: 'DRAFT', lifecycleStatus: 'DRAFT' },
-      { status: 'IN_REVIEW', lifecycleStatus: 'SUBMITTED' },
-      { status: 'TESTING', lifecycleStatus: 'TESTING' },
-    ]) {
+  it('before release, applies listing info directly only in DRAFT; other stages are 409', async () => {
+    {
       const { helper, validationHelper, log } = setup();
-      const app = nova({ ...stage, availabilityStatus: 'TESTING' });
+      const app = nova({
+        appStatus: 'DRAFT',
+        versionStage: 'DRAFT',
+        lifecycleStatus: 'DRAFT',
+      });
       const res: any = await helper.updateInfo(app, { name: 'Nova Insurance' }, 'owner-1', log);
       expect(app.name).toBe('Nova Insurance');
       expect(app.pendingRevision).toBeNull();
       expect(res.isFastTrack).toBe(true);
       expect(validationHelper.validateMiniAppAsync).not.toHaveBeenCalled();
       expect(log.mock.calls[0][5]).toBe('UPDATE_MINI_APP_METADATA');
+    }
+    for (const stage of ['PENDING_REVIEW', 'CHANGES_REQUESTED', 'TESTING', 'READY_TO_PUBLISH']) {
+      const { helper } = setup();
+      const app = nova({
+        appStatus: 'DRAFT',
+        versionStage: stage,
+        lifecycleStatus: 'DRAFT',
+      });
+      await expect(
+        helper.updateInfo(app, { name: 'Nova Insurance' }, 'owner-1'),
+      ).rejects.toThrow(
+        stage === 'CHANGES_REQUESTED'
+          ? /Revert it to draft before editing/
+          : /Only a DRAFT version can be edited/,
+      );
     }
   });
 
@@ -163,15 +180,16 @@ describe('Edit info (PATCH /mini-apps/:id/info)', () => {
   it('refuses an archived app and an empty name; a suspended app gets a new version', async () => {
     const { helper } = setup();
     await expect(
-      helper.updateInfo(nova({ lifecycleStatus: 'ARCHIVED' }), { name: 'X' }),
+      helper.updateInfo(nova({ appStatus: 'ARCHIVED', lifecycleStatus: 'ARCHIVED' }), { name: 'X' }),
     ).rejects.toThrow(/archived/);
     await expect(helper.updateInfo(nova(), { name: '  ' })).rejects.toThrow(
       BadRequestException,
     );
-    const suspended = nova({ availabilityStatus: 'SUSPENDED' });
+    const suspended = nova({ appStatus: 'SUSPENDED' });
     await helper.updateInfo(suspended, { name: 'Nova Insurance' });
     expect(suspended.name).toBe('Nova Insurance FSA');
     expect(suspended.pendingRevision?.name).toBe('Nova Insurance');
+    expect(suspended.pendingRevision?.revisionStatus).toBe('DRAFT');
   });
 
   it('stores a logo sent as image data and keeps its URL', async () => {
@@ -188,61 +206,78 @@ describe('Edit info (PATCH /mini-apps/:id/info)', () => {
 
 describe('Edit configuration by stage (PATCH /mini-apps/:id)', () => {
   const draft = () =>
-    nova({ status: 'DRAFT', lifecycleStatus: 'DRAFT', availabilityStatus: 'TESTING' });
+    nova({
+      appStatus: 'DRAFT',
+      versionStage: 'DRAFT',
+      lifecycleStatus: 'DRAFT',
+      availabilityStatus: 'TESTING',
+    });
   const newUrl = { integrationMethod: 'WEBVIEW', integrationConfig: { productionUrl: 'https://nova-v2.vercel.app' } };
 
-  it('draft: Save as draft keeps it a draft and does not scan', async () => {
+  it('draft: an edit keeps it DRAFT and does not scan (the scan starts on submit)', async () => {
     const { helper, validationHelper } = setup();
     const app = draft();
-    await helper.update(app, { ...newUrl, saveAsDraft: true });
+    await helper.update(app, { ...newUrl });
     expect(app.lifecycleStatus).toBe('DRAFT');
     expect(validationHelper.validateMiniAppAsync).not.toHaveBeenCalled();
   });
 
-  it('draft: submitting sends it to the scan', async () => {
-    const { helper, validationHelper } = setup();
-    const app = draft();
-    await helper.update(app, { ...newUrl });
-    expect(app.lifecycleStatus).toBe('PENDING_REVIEW');
-    expect(validationHelper.validateMiniAppAsync).toHaveBeenCalled();
-  });
-
-  it('in review or testing: the change goes back through the scan', async () => {
-    for (const stage of [
-      { status: 'IN_REVIEW', lifecycleStatus: 'SUBMITTED' },
-      { status: 'TESTING', lifecycleStatus: 'TESTING' },
-    ]) {
+  it('in review, changes requested, testing or ready to publish: edit is 409 and does not scan', async () => {
+    for (const stage of ['PENDING_REVIEW', 'CHANGES_REQUESTED', 'TESTING', 'READY_TO_PUBLISH']) {
       const { helper, validationHelper } = setup();
-      const app = nova({ ...stage, availabilityStatus: 'TESTING' });
-      await helper.update(app, { ...newUrl });
-      expect(app.lifecycleStatus).toBe('PENDING_REVIEW');
-      expect(validationHelper.validateMiniAppAsync).toHaveBeenCalled();
+      const app = nova({
+        appStatus: 'DRAFT',
+        versionStage: stage,
+        lifecycleStatus: stage,
+        availabilityStatus: 'TESTING',
+      });
+      await expect(helper.update(app, { ...newUrl })).rejects.toThrow(
+        stage === 'CHANGES_REQUESTED'
+          ? /Revert it to draft before editing/
+          : /Only a DRAFT version can be edited/,
+      );
+      expect(validationHelper.validateMiniAppAsync).not.toHaveBeenCalled();
     }
   });
 
-  it('only a draft can be saved as a draft', async () => {
-    const { helper } = setup();
-    await expect(helper.update(nova(), { ...newUrl, saveAsDraft: true })).rejects.toThrow(/Only a draft/);
+  it('a live app with a revision in review refuses edits until it is reverted to draft', async () => {
+    for (const revisionStatus of ['PENDING_REVIEW', 'CHANGES_REQUESTED']) {
+      const { helper } = setup();
+      const app = nova({ pendingRevision: { revisionStatus } });
+      await expect(helper.update(app, { ...newUrl })).rejects.toThrow(
+        revisionStatus === 'CHANGES_REQUESTED'
+          ? /Revert it to draft before editing/
+          : /Only a DRAFT version can be edited/,
+      );
+      await expect(helper.updateInfo(app, { name: 'Nova' })).rejects.toThrow(
+        /DRAFT version can be edited|Revert it to draft before editing/,
+      );
+    }
   });
 
   it('waits while a test build runs; listing info still saves', async () => {
     const { helper } = setup();
-    const building = nova({ status: 'APPROVED', lifecycleStatus: 'APPROVED', availabilityStatus: 'TESTING', buildStatus: 'BUILDING' });
+    const building = nova({
+      buildStatus: 'BUILDING',
+    });
     await expect(helper.update(building, { ...newUrl })).rejects.toThrow(/test build is running/);
     await helper.updateInfo(building, { name: 'Nova Insurance' });
-    expect(building.name).toBe('Nova Insurance');
+    expect(building.name).toBe('Nova Insurance FSA');
+    expect(building.pendingRevision?.name).toBe('Nova Insurance');
+    expect(building.pendingRevision?.revisionStatus).toBe('DRAFT');
   });
 
-  it('live: a setup change on top of a listing version makes it a scanned version', async () => {
+  it('live: a setup change on top of a listing draft makes it a scanned version on submit', async () => {
     const { helper, validationHelper } = setup();
     const app = nova({ currentReleaseVersion: '1.2.0' });
     await helper.updateInfo(app, { name: 'Nova Insurance' });
     expect(app.pendingRevision?.infoOnly).toBe(true);
+    expect(app.pendingRevision?.revisionStatus).toBe('DRAFT');
     await helper.update(app, { ...newUrl });
     expect(app.pendingRevision).toEqual(
-      expect.objectContaining({ name: 'Nova Insurance', infoOnly: false, validationStatus: 'RUNNING' }),
+      expect.objectContaining({ name: 'Nova Insurance', infoOnly: false, revisionStatus: 'DRAFT', validationStatus: null }),
     );
-    expect(validationHelper.validateMiniAppAsync).toHaveBeenCalled();
+    expect(validationHelper.validateMiniAppAsync).not.toHaveBeenCalled();
   });
 });
 
@@ -273,7 +308,8 @@ describe('App ID and slug are fixed after registration', () => {
   it('a draft that was never released may still adjust them (register wizard)', async () => {
     const { helper } = setup();
     const draft = nova({
-      status: 'DRAFT',
+      appStatus: 'DRAFT',
+      versionStage: 'DRAFT',
       lifecycleStatus: 'DRAFT',
       availabilityStatus: 'TESTING',
     });
@@ -296,9 +332,9 @@ describe('App ID and slug are fixed after registration', () => {
     });
     expect(app.targetAudience).toBe('ORGANIZATION_ONLY');
     expect(app.pendingRevision).toEqual(
-      expect.objectContaining({ revisionStatus: 'PENDING_REVIEW' }),
+      expect.objectContaining({ revisionStatus: 'DRAFT', validationStatus: null }),
     );
-    expect(validationHelper.validateMiniAppAsync).toHaveBeenCalled();
+    expect(validationHelper.validateMiniAppAsync).not.toHaveBeenCalled();
   });
 });
 
@@ -329,7 +365,7 @@ describe('audience changes with the version', () => {
         },
         permissions: [],
         targetAudience: 'PUBLIC',
-        revisionStatus: 'PENDING_REVIEW',
+        revisionStatus: 'READY_TO_PUBLISH',
         validationStatus: 'PASSED',
       },
     });

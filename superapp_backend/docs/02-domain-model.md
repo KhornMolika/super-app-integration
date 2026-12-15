@@ -320,7 +320,7 @@ erDiagram
 | `reason` | `text` | Nullable |
 | `actorId` | `varchar(64)` | Nullable (no FK; preserved if user is deleted) |
 | `actorName` | `varchar` | Nullable |
-| `previousAvailability` | `varchar(20)` | Nullable; restored on `RESUMED` |
+| `previousAvailability` | `varchar(20)` | Legacy only: kept on old `SUSPENDED`/`ARCHIVED` rows for read-back; never read for a decision (`Resume` always targets `LIVE`; `previousAppStatus` is derived as `everLive ? LIVE : null`, nothing stored). |
 | `createdAt` | `timestamptz` | Auto-managed |
 
 ### `MiniAppIssue` (`mini_app_issues`) & `MiniAppLegal` (`mini_app_legal`)

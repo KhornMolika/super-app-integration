@@ -1,6 +1,11 @@
 import { MiniAppRunsService } from '../miniapp-runs.service';
 import { MiniAppVersionsService, applyLifecycle, persistAppVersions } from '../versions/miniapp-versions.service';
 import { revisionVersionOf } from '../versions/version-capabilities';
+import { appVersionStage } from '../status/app-status';
+import {
+  MiniAppStatusEvent,
+  MiniAppStatusEventType,
+} from '../entities/miniapp-status-event.entity';
 import { scanConfigOf, scanScopeOf } from '../../integrations/validation/scan-source-ticket';
 import { gitRefOf, gitSourceUrlOf, isGitSource, scanSourceOf } from '../../integrations/flutter/git-source.util';
 import { testApkBuildMode } from '../../common/utils/build-mode.util';
@@ -372,13 +377,21 @@ export class MiniappLifecycleHelper {
     ) => Promise<void>,
     resolutionData?: { checklistResolutions?: Array<{ id: string; resolved: boolean; resolutionNote?: string }> },
   ) {
-    const currentStatus = (
-      app.lifecycleStatus || (app as any).status
-    )?.toUpperCase();
-    if (!['DRAFT', 'REJECTED', 'CHANGES_REQUESTED'].includes(currentStatus)) {
+    const appStatus = String(app.appStatus || '').toUpperCase();
+    if (appStatus === 'ARCHIVED') {
       throw new BadRequestException(
-        'Only DRAFT, REJECTED or CHANGES_REQUESTED mini apps can be submitted',
+        'This mini app is archived. A Super Admin must restore it before it can be submitted.',
       );
+    }
+    // DRAFT -> PENDING_REVIEW is the only transition into review. A version in
+    // CHANGES_REQUESTED is view-only: it must be reverted to DRAFT first.
+    if (appVersionStage(app) !== 'DRAFT') {
+      throw new ConflictException({
+        statusCode: 409,
+        error: 'MINIAPP_VERSION_NOT_EDITABLE',
+        message:
+          'Only a DRAFT version can be submitted for review. Revert the version to draft first.',
+      });
     }
 
     const id = app.id;
@@ -402,24 +415,26 @@ export class MiniappLifecycleHelper {
         }
         return item;
       });
-      if (['CHANGES_REQUESTED', 'REJECTED'].includes(currentStatus)) {
-        const missingNote = app.structuredFeedback.checklist.some(
-          (item: any) => !item.resolved || String(item.resolutionNote || '').trim().length < 5,
-        );
-        if (missingNote) {
-          throw new BadRequestException(
-            'Every checklist item must be marked resolved with a resolution note (at least 5 characters) before resubmitting.',
-          );
-        }
-      }
       if (app.pendingRevision?.structuredFeedback?.checklist) {
         app.pendingRevision.structuredFeedback.checklist = app.structuredFeedback.checklist;
       }
     }
 
+    const submittedAt = new Date().toISOString();
     app.validationStages = initialStages;
-    app.lifecycleStatus = 'PENDING_REVIEW';
-    (app as any).status = 'PENDING_REVIEW';
+    if (app.pendingRevision && typeof app.pendingRevision === 'object') {
+      // A live or suspended app's revision moves on its own row; the app keeps
+      // serving the ACTIVE version.
+      app.pendingRevision = {
+        ...app.pendingRevision,
+        revisionStatus: 'PENDING_REVIEW',
+        validationStatus: 'RUNNING',
+        submittedAt,
+      };
+    } else {
+      app.lifecycleStatus = 'PENDING_REVIEW';
+      (app as any).status = 'PENDING_REVIEW';
+    }
     app.validationStatus = 'RUNNING';
     await this.miniappRepository.save(app);
     await persistAppVersions(this.miniappRepository, app);
@@ -1241,112 +1256,123 @@ export class MiniappLifecycleHelper {
       newVal?: any,
     ) => Promise<void>,
   ) {
-    const currentStatus = (
-      app.lifecycleStatus ||
-      (app as any).status ||
-      ''
-    ).toUpperCase();
-    if (
-      (currentStatus === 'ACTIVE' ||
-        app.availabilityStatus === MiniAppAvailabilityStatus.PRODUCTION) &&
-      app.pendingRevision
-    ) {
-      return this.publishRevision(app, actorId, logActivityFn);
+    const stage = appVersionStage(app);
+    if (stage !== 'PENDING_REVIEW') {
+      throw new BadRequestException(
+        stage === 'DRAFT'
+          ? 'This version has not been submitted for review. Submit it first.'
+          : `Only a version in review can be approved (current stage: ${stage || 'unknown'}).`,
+      );
     }
     assertSecurityScanNotFailed(app);
 
-    const scanStatus = String(app.validationStatus || '').toUpperCase();
-    // Only after a passed scan (or when no scan is currently running): not while
-    // it runs, not for a draft that was never submitted
-    if (currentStatus === 'SUBMITTED' || scanStatus === 'RUNNING' || scanStatus === 'QUEUED') {
+    const rev =
+      app.pendingRevision && typeof app.pendingRevision === 'object'
+        ? app.pendingRevision
+        : null;
+    const scanStatus = String(
+      rev?.validationStatus ?? app.validationStatus ?? '',
+    ).toUpperCase();
+    if (scanStatus !== 'PASSED') {
       throw new BadRequestException(
-        'The security scan is still running. It can be approved once the scan has passed.',
-      );
-    }
-    if (currentStatus === 'DRAFT') {
-      throw new BadRequestException(
-        'This app has not been submitted. The developer must submit it for review first.',
-      );
-    }
-    if (currentStatus !== 'PENDING_REVIEW' && currentStatus !== 'IN_REVIEW') {
-      throw new BadRequestException(
-        `App is not in review (current status: ${app.lifecycleStatus || currentStatus})`,
+        scanStatus === 'RUNNING' || scanStatus === 'QUEUED'
+          ? 'The security scan is still running. It can be approved once the scan has passed.'
+          : 'This version has not passed a security scan. Run the scan before approving it.',
       );
     }
 
-    let sourceChanged = false;
-    if (app.pendingRevision) {
-      const rev = app.pendingRevision;
-      const liveConfig = app.integrationConfig;
-      app.name = rev.name ?? app.name;
-      app.tagline = rev.tagline ?? rev.shortDescription ?? app.tagline;
-      app.description =
-        rev.description ?? rev.fullDescription ?? app.description;
-      app.logo = rev.logo ?? app.logo;
-      if (
-        rev.termsUrl ||
-        rev.termsDescription ||
-        rev.privacyPolicyUrl ||
-        rev.privacyPolicyDescription
-      ) {
-        if (!app.legal) {
-          app.legal = new MiniAppLegal();
-          app.legal.miniApp = app;
-          app.legal.miniAppId = app.id;
-        }
-        if (rev.termsUrl !== undefined) app.legal.termsUrl = rev.termsUrl;
-        if (rev.termsDescription !== undefined)
-          app.legal.termsDescription = rev.termsDescription;
-        if (rev.privacyPolicyUrl !== undefined)
-          app.legal.privacyPolicyUrl = rev.privacyPolicyUrl;
-        if (rev.privacyPolicyDescription !== undefined)
-          app.legal.privacyPolicyDescription = rev.privacyPolicyDescription;
-      }
-      app.supportEmail = rev.supportEmail ?? app.supportEmail;
-      // Audience changes with the version (miniapp-field-registry)
-      if (rev.targetAudience !== undefined)
-        app.targetAudience = rev.targetAudience;
-      if (
-        rev.alertTelegramChatId !== undefined ||
-        rev.teamTelegramChatId !== undefined
-      ) {
-        app.alertTelegramChatId =
-          rev.alertTelegramChatId ??
-          rev.teamTelegramChatId ??
-          app.alertTelegramChatId;
-      }
-      app.integrationMethod = rev.integrationMethod ?? app.integrationMethod;
-      app.integrationConfig = keepLifecycleConfigKeys(
-        rev.integrationConfig ?? app.integrationConfig,
-        app.integrationConfig,
-      );
-      if (rev.capabilities || rev.permissions) {
-        app.capabilities =
-          rev.capabilities ?? rev.permissions ?? app.capabilities;
-      }
-      if (rev.homeWidget !== undefined) {
-        app.homeWidget = nextHomeWidget(rev.homeWidget, app.homeWidget);
-      }
-      sourceChanged = packageSourceChanged(liveConfig, app.integrationConfig);
-      if (sourceChanged && app.homeWidget) {
-        app.homeWidget = withVerification(app.homeWidget, false) ?? null;
-      }
-      app.pendingRevision = null;
-    }
+    const appStatus = String((app as any).appStatus || '').toUpperCase();
+    // A revision of a live or suspended app moves on its own row; the app keeps
+    // serving the ACTIVE version until a Super Admin publishes the revision.
+    const isRevision =
+      Boolean(rev) && (appStatus === 'LIVE' || appStatus === 'SUSPENDED');
 
-    // Before saving APPROVED: the scanned archive must be in MinIO. Nexus is
-    // checked when a build needs the package (test build, production release).
-    const approvedArchive = await this.assertPackageInMinio(app, 'approve', false);
-
-    const method = (app.integrationMethod || '').toUpperCase();
+    const method = String(
+      rev?.integrationMethod ?? app.integrationMethod ?? '',
+    ).toUpperCase();
     const isCompiled = method === 'FLUTTER_PACKAGE' || method === 'NATIVE_SDK';
     const nextApprovedStatus = isCompiled ? 'TESTING' : 'READY_TO_PUBLISH';
 
-    app.lifecycleStatus = nextApprovedStatus;
-    (app as any).status = nextApprovedStatus;
-    await this.miniappRepository.save(app);
-    await persistAppVersions(this.miniappRepository, app);
-    await this.versions?.approveWorking(app, actorId);
+    let sourceChanged = false;
+    let approvedArchive: any = null;
+
+    if (isRevision) {
+      app.pendingRevision = { ...rev, revisionStatus: nextApprovedStatus };
+      await this.miniappRepository.save(app);
+      await persistAppVersions(this.miniappRepository, app);
+    } else {
+      if (rev) {
+        const liveConfig = app.integrationConfig;
+        app.name = rev.name ?? app.name;
+        app.tagline = rev.tagline ?? rev.shortDescription ?? app.tagline;
+        app.description =
+          rev.description ?? rev.fullDescription ?? app.description;
+        app.logo = rev.logo ?? app.logo;
+        if (
+          rev.termsUrl ||
+          rev.termsDescription ||
+          rev.privacyPolicyUrl ||
+          rev.privacyPolicyDescription
+        ) {
+          if (!app.legal) {
+            app.legal = new MiniAppLegal();
+            app.legal.miniApp = app;
+            app.legal.miniAppId = app.id;
+          }
+          if (rev.termsUrl !== undefined) app.legal.termsUrl = rev.termsUrl;
+          if (rev.termsDescription !== undefined)
+            app.legal.termsDescription = rev.termsDescription;
+          if (rev.privacyPolicyUrl !== undefined)
+            app.legal.privacyPolicyUrl = rev.privacyPolicyUrl;
+          if (rev.privacyPolicyDescription !== undefined)
+            app.legal.privacyPolicyDescription = rev.privacyPolicyDescription;
+        }
+        app.supportEmail = rev.supportEmail ?? app.supportEmail;
+        // Audience changes with the version (miniapp-field-registry)
+        if (rev.targetAudience !== undefined)
+          app.targetAudience = rev.targetAudience;
+        if (
+          rev.alertTelegramChatId !== undefined ||
+          rev.teamTelegramChatId !== undefined
+        ) {
+          app.alertTelegramChatId =
+            rev.alertTelegramChatId ??
+            rev.teamTelegramChatId ??
+            app.alertTelegramChatId;
+        }
+        app.integrationMethod = rev.integrationMethod ?? app.integrationMethod;
+        app.integrationConfig = keepLifecycleConfigKeys(
+          rev.integrationConfig ?? app.integrationConfig,
+          app.integrationConfig,
+        );
+        if (rev.capabilities || rev.permissions) {
+          app.capabilities =
+            rev.capabilities ?? rev.permissions ?? app.capabilities;
+        }
+        if (rev.homeWidget !== undefined) {
+          app.homeWidget = nextHomeWidget(rev.homeWidget, app.homeWidget);
+        }
+        sourceChanged = packageSourceChanged(liveConfig, app.integrationConfig);
+        if (sourceChanged && app.homeWidget) {
+          app.homeWidget = withVerification(app.homeWidget, false) ?? null;
+        }
+        app.pendingRevision = null;
+      }
+
+      // Before saving APPROVED: the scanned archive must be in MinIO. Nexus is
+      // checked when a build needs the package (test build, production release).
+      approvedArchive = await this.assertPackageInMinio(
+        app,
+        'approve',
+        false,
+      );
+
+      app.lifecycleStatus = nextApprovedStatus;
+      (app as any).status = nextApprovedStatus;
+      await this.miniappRepository.save(app);
+      await persistAppVersions(this.miniappRepository, app);
+      await this.versions?.approveWorking(app, actorId);
+    }
 
     // Auto-inject Flutter package dependency into SuperApp pubspec.yaml if applicable
     if ((app.integrationMethod || '').toUpperCase() === 'FLUTTER_PACKAGE') {
@@ -1404,104 +1430,13 @@ export class MiniappLifecycleHelper {
       'App approved by SA Admin',
       'APPROVE_MINI_APP',
       null,
-      app,
+      // Four-eyes is removed: the approval is audited as a self-approval when
+      // the approver is the owner/submitter, and publishing stays SUPER_ADMIN.
+      { ...app, selfApproved: true },
     );
     return app;
   }
 
-  async reject(
-    app: MiniApp,
-    decision: any,
-    actorId: string,
-    logActivityFn: (
-      miniAppId: string,
-      actorId: string,
-      actionType: string,
-      title: string,
-      description: string,
-      auditAction: string,
-      oldVal?: any,
-      newVal?: any,
-    ) => Promise<void>,
-  ) {
-    const reason = typeof decision === 'string' ? decision : (decision?.reason || decision?.notes || 'Administrative review decision.');
-    const category = typeof decision === 'object' ? (decision?.category || 'GENERAL') : 'GENERAL';
-    const checklist = typeof decision === 'object' && Array.isArray(decision?.checklist) ? decision.checklist : [];
-    const targetFiles = typeof decision === 'object' && Array.isArray(decision?.targetFiles) ? decision.targetFiles : [];
-
-    const structuredFeedback = {
-      category,
-      checklist: checklist.map((c: any) => ({
-        id: c.id || String(Date.now() + Math.random()),
-        description: c.description || '',
-        resolved: false,
-        resolutionNote: '',
-      })),
-      notes: reason,
-      reviewerId: actorId,
-      createdAt: new Date().toISOString(),
-      targetFiles,
-    };
-    app.structuredFeedback = structuredFeedback;
-
-    const currentStatus = (
-      app.lifecycleStatus ||
-      (app as any).status ||
-      ''
-    ).toUpperCase();
-    if (
-      (currentStatus === 'ACTIVE' ||
-        app.availabilityStatus === MiniAppAvailabilityStatus.PRODUCTION) &&
-      app.pendingRevision
-    ) {
-      return this.discardRevision(app, actorId, logActivityFn, reason);
-    }
-
-    const validStatuses = ['IN_REVIEW', 'SUBMITTED', 'APPROVED', 'TESTING', 'TEST_PASSED'];
-    if (!validStatuses.includes(currentStatus)) {
-      throw new BadRequestException(
-        `App cannot be rejected from current status: ${app.lifecycleStatus || currentStatus}`,
-      );
-    }
-    app.lifecycleStatus = MiniAppLifecycleStatus.REJECTED;
-    await this.miniappRepository.save(app);
-    await persistAppVersions(this.miniappRepository, app);
-
-    // 1. Dispatch Notification (WebSocket + Telegram to MA Manager, MA Team Group, & SA Admins)
-    if (app.ownerId) {
-      await this.notificationsService.createNotification(
-        app.ownerId,
-        'MiniApp Rejected',
-        `MiniApp "${app.name}" was rejected by SuperApp Administrator. Reason: ${reason || 'Administrative review decision.'}`,
-        'MINIAPP_REJECTED',
-        app.id,
-      );
-    }
-
-    // 2. Dispatch Email to MiniApp Owner
-    const targetEmail =
-      (app as any).ownerEmail || app.supportEmail || app.owner?.email;
-    if (targetEmail) {
-      await this.mailService.sendMiniAppRejectedEmail(
-        targetEmail,
-        app.name || app.appId,
-        reason || 'Administrative review decision.',
-        `${this.backofficeBaseUrl}/miniapps/${app.id}`,
-      );
-    }
-
-    await logActivityFn(
-      app.id,
-      actorId,
-      'STATUS_CHANGE',
-      'MiniApp Rejected',
-      reason || 'App rejected by SA Admin',
-      'REJECT_MINI_APP',
-      null,
-      app,
-    );
-    return app;
-  }
 
   async requestChanges(
     app: MiniApp,
@@ -1551,9 +1486,11 @@ export class MiniappLifecycleHelper {
       if (!app.lifecycleStatus) {
         app.lifecycleStatus = (app as any).status || 'ACTIVE';
       }
+      // The revision stays as it is; only the review verdict moves. Editing is
+      // unlocked by reverting it to DRAFT (revertToDraft), not by this action.
       app.pendingRevision = {
         ...app.pendingRevision,
-        revisionStatus: 'DRAFT',
+        revisionStatus: 'CHANGES_REQUESTED',
         changesRequestedReason:
           reason || 'Please update the configuration and resubmit.',
         changesRequestedAt: new Date().toISOString(),
@@ -1633,6 +1570,75 @@ export class MiniappLifecycleHelper {
       null,
       app,
     );
+    return app;
+  }
+
+  /**
+   * Sends the version being worked on back to DRAFT without losing its content.
+   * It is the only move out of CHANGES_REQUESTED, and the way back from review
+   * or testing. The review feedback stays on the app; the scan of that version
+   * is cancelled, so a fresh one runs after the next submit.
+   */
+  async revertToDraft(
+    app: MiniApp,
+    actorId: string,
+    logActivityFn: (
+      miniAppId: string,
+      actorId: string,
+      actionType: string,
+      title: string,
+      description: string,
+      auditAction: string,
+      oldVal?: any,
+      newVal?: any,
+    ) => Promise<void>,
+  ) {
+    const stage = appVersionStage(app);
+    const revertible = [
+      'PENDING_REVIEW',
+      'CHANGES_REQUESTED',
+      'TESTING',
+      'READY_TO_PUBLISH',
+    ];
+    if (stage === 'DRAFT') {
+      throw new BadRequestException('This version is already a draft.');
+    }
+    if (!revertible.includes(stage)) {
+      throw new BadRequestException(
+        `Only a version in review, with changes requested, in testing or ready to publish can be reverted to draft (current stage: ${stage || 'unknown'}).`,
+      );
+    }
+
+    const oldVal = { stage, revision: app.pendingRevision ?? null };
+    if (app.pendingRevision && typeof app.pendingRevision === 'object') {
+      // The live/suspended app's revision keeps its content on its own row.
+      app.pendingRevision = {
+        ...app.pendingRevision,
+        revisionStatus: 'DRAFT',
+        validationStatus: null,
+        submittedAt: null,
+        updatedAt: new Date().toISOString(),
+      };
+    } else {
+      app.lifecycleStatus = 'DRAFT';
+      app.validationStatus = undefined;
+    }
+    await this.miniappRepository.save(app);
+    await persistAppVersions(this.miniappRepository, app);
+    // Cancel a running scan: the version must be scanned again after submit.
+    await this.runs?.syncScan(app, actorId);
+
+    await logActivityFn(
+      app.id,
+      actorId,
+      'STATUS_CHANGE',
+      `Reverted to Draft for ${app.name}`,
+      'Version returned to DRAFT; content kept and a new scan starts on submit.',
+      'REVERTED_TO_DRAFT',
+      oldVal,
+      app,
+    );
+
     return app;
   }
 
@@ -1840,7 +1846,7 @@ export class MiniappLifecycleHelper {
       app.lifecycleStatus = MiniAppLifecycleStatus.TESTING;
       (app as any).status = MiniAppLifecycleStatus.TESTING;
       app.availabilityStatus = MiniAppAvailabilityStatus.TESTING;
-      app.buildStatus = 'SUCCESS';
+      app.buildStatus = 'COMPLETED';
       app.buildError = null as any;
       app.buildStages = {
         preflight: {
@@ -2050,20 +2056,29 @@ export class MiniappLifecycleHelper {
       newVal?: any,
     ) => Promise<void>,
   ) {
-    const currentStatus = String(app.lifecycleStatus || (app as any).status || '').toUpperCase();
-    if (currentStatus !== 'TESTING') {
+    const stage = appVersionStage(app);
+    if (stage !== 'TESTING') {
       throw new BadRequestException(
-        `Only a mini app in TESTING can pass testing (current status: ${app.lifecycleStatus || currentStatus})`,
+        `Only a version in TESTING can pass testing (current stage: ${stage || 'unknown'})`,
       );
     }
     if (String((app as any).buildStatus || '').toUpperCase() === 'FAILED') {
       throw new BadRequestException('The test build failed: run it again before marking testing as passed.');
     }
-    const oldStatus = app.lifecycleStatus;
-    app.lifecycleStatus = 'READY_TO_PUBLISH';
-    (app as any).status = 'READY_TO_PUBLISH';
-    const saved = await this.miniappRepository.save(app);
-    await persistAppVersions(this.miniappRepository, app);
+    const oldStatus = stage;
+    let saved: MiniApp;
+    if (app.pendingRevision && typeof app.pendingRevision === 'object') {
+      // A live/suspended app's revision moves on its own row.
+      app.pendingRevision = { ...app.pendingRevision, revisionStatus: 'READY_TO_PUBLISH' };
+      await this.miniappRepository.save(app);
+      await persistAppVersions(this.miniappRepository, app);
+      saved = app;
+    } else {
+      app.lifecycleStatus = 'READY_TO_PUBLISH';
+      (app as any).status = 'READY_TO_PUBLISH';
+      saved = await this.miniappRepository.save(app);
+      await persistAppVersions(this.miniappRepository, app);
+    }
 
     if (app.ownerId) {
       await this.notificationsService.createNotification(
@@ -2188,6 +2203,12 @@ export class MiniappLifecycleHelper {
       newVal?: any,
     ) => Promise<void>,
   ) {
+    const stage = appVersionStage(app);
+    if (stage !== 'READY_TO_PUBLISH') {
+      throw new BadRequestException(
+        `Only a READY_TO_PUBLISH version can be published (current stage: ${stage || 'unknown'}).`,
+      );
+    }
     if (!app.pendingRevision) {
       throw new BadRequestException('No pending revision found to publish');
     }
@@ -2307,12 +2328,11 @@ export class MiniappLifecycleHelper {
     (app as any).versionHistory = history;
 
     app.pendingRevision = null;
-    if (app.lifecycleStatus === 'ACTIVE' || (app as any).status === 'ACTIVE') {
-      app.lifecycleStatus = 'ACTIVE';
-    } else {
-      app.lifecycleStatus = MiniAppLifecycleStatus.APPROVED;
+    // Publishing makes an unreleased app live. A live or suspended app keeps
+    // its app status: a suspended app stays hidden until Resume.
+    if (String((app as any).appStatus || '').toUpperCase() === AppStatus.DRAFT) {
+      app.appStatus = AppStatus.LIVE;
     }
-    app.availabilityStatus = MiniAppAvailabilityStatus.PRODUCTION;
 
     await this.miniappRepository.save(app);
     await persistAppVersions(this.miniappRepository, app);
@@ -2367,7 +2387,14 @@ export class MiniappLifecycleHelper {
     return app;
   }
 
-  async discardRevision(
+  /**
+   * Deletes the pending revision of a live or suspended app. It is a delete,
+   * not a review verdict: the revision row must be DRAFT and no build can be
+   * running. The row, its capabilities, scans and builds go in one
+   * transaction (MiniAppVersionsService.deleteRevisionRow); the live version
+   * and the app itself are untouched.
+   */
+  async deleteRevision(
     app: MiniApp,
     actorId: string,
     logActivityFn: (
@@ -2382,42 +2409,52 @@ export class MiniappLifecycleHelper {
     ) => Promise<void>,
     reason?: string,
   ) {
-    if (!app.pendingRevision) {
-      throw new BadRequestException('No pending revision found to discard');
+    const appStatus = String((app as any).appStatus || '').toUpperCase();
+    if (appStatus !== 'LIVE' && appStatus !== 'SUSPENDED') {
+      throw new BadRequestException(
+        'Only the pending revision of a live or suspended mini app can be deleted. Delete a draft app instead.',
+      );
     }
-
-    const oldRev = app.pendingRevision;
-    app.pendingRevision = null;
-    if (!app.capabilities && (app as any).permissions) {
-      app.capabilities = (app as any).permissions;
+    if (!app.pendingRevision || typeof app.pendingRevision !== 'object') {
+      throw new BadRequestException('No pending revision found to delete.');
     }
-    if (!app.lifecycleStatus) {
-      app.lifecycleStatus = (app as any).status || 'ACTIVE';
-    }
-    await this.miniappRepository.save(app);
-    await persistAppVersions(this.miniappRepository, app);
-
-    // 1. Dispatch Notification
-    if (app.ownerId) {
-      await this.notificationsService.createNotification(
-        app.ownerId,
-        'Revision Rejected & Discarded',
-        `Staged revision for MiniApp "${app.name}" was rejected. Live version remains active in SuperApp.${reason ? ` Reason: ${reason}` : ''}`,
-        'REVISION_DISCARDED',
-        app.id,
+    const stage = appVersionStage(app);
+    if (stage !== 'DRAFT') {
+      throw new BadRequestException(
+        `Only a revision in DRAFT can be deleted (current stage: ${stage || 'unknown'}).`,
       );
     }
 
-    // 2. Dispatch Email
-    const targetEmail =
-      (app as any).ownerEmail || app.supportEmail || app.owner?.email;
-    if (targetEmail) {
-      await this.mailService.sendMiniAppRejectedEmail(
-        targetEmail,
-        app.name || app.appId,
-        reason ||
-          'Proposed revision was discarded by administrator. Live version remains active in the SuperApp catalog.',
-        `${this.backofficeBaseUrl}/miniapps/${app.id}`,
+    // Re-checked inside the delete transaction: a release can start between
+    // the guard below and the delete.
+    const assertNoBuildInFlight = async () => {
+      const since = await this.runs?.buildInProgressSince(app.id);
+      if (since) {
+        throw new ConflictException({
+          statusCode: 409,
+          error: 'DELETE_REVISION_BLOCKED_RELEASE_IN_FLIGHT',
+          message:
+            'A release build is in progress for this mini app. Wait for it to finish before deleting the revision.',
+        });
+      }
+    };
+    await assertNoBuildInFlight();
+
+    const oldRev = { ...app.pendingRevision };
+    await this.versions?.deleteRevisionRow(app, assertNoBuildInFlight);
+    app.pendingRevision = null;
+    await this.miniappRepository.save(app);
+    await persistAppVersions(this.miniappRepository, app);
+
+    if (app.ownerId) {
+      await this.notificationsService.createNotification(
+        app.ownerId,
+        'Revision Deleted',
+        `The pending revision for MiniApp "${app.name}" was deleted. The live version remains active.${
+          reason ? ` Reason: ${reason}` : ''
+        }`,
+        'REVISION_DELETED',
+        app.id,
       );
     }
 
@@ -2425,10 +2462,10 @@ export class MiniappLifecycleHelper {
       app.id,
       actorId || 'system',
       'STATUS_CHANGE',
-      `Revision Discarded for ${app.name}`,
+      `Revision Deleted for ${app.name}`,
       reason ||
-        'Pending draft revision was discarded without affecting the live version',
-      'DISCARD_REVISION',
+        'Pending draft revision was deleted; the live version is unaffected.',
+      'DELETE_REVISION',
       oldRev,
       null,
     );
@@ -2436,6 +2473,63 @@ export class MiniappLifecycleHelper {
     return app;
   }
 
+  private async recordStatusEvent(
+    app: MiniApp,
+    type: MiniAppStatusEventType,
+    actorId?: string,
+    extra: {
+      reason?: string | null;
+      targetVersionId?: string | null;
+    } = {},
+  ): Promise<void> {
+    const repo = (this.miniappRepository as any)?.manager?.getRepository?.(
+      MiniAppStatusEvent,
+    );
+    if (!repo) return;
+    await repo.save(
+      repo.create({
+        miniAppId: app.id,
+        type,
+        reason: extra.reason ?? null,
+        actorId: actorId ? String(actorId).slice(0, 64) : null,
+        targetVersionId: extra.targetVersionId ?? null,
+      }),
+    );
+  }
+
+  /** Whether the rolled-back version's source can be scanned again. */
+  private async rollbackTargetScannable(row: any): Promise<boolean> {
+    const method = String(row?.integrationMethod || '').toUpperCase();
+    const cfg: any = row?.integrationConfig || {};
+    if (method === 'FLUTTER_PACKAGE') {
+      const fromGit =
+        String(cfg.sourceType || '').toUpperCase().includes('GIT') ||
+        Boolean(cfg.gitUrl || cfg.repoUrl);
+      if (fromGit) return true;
+      if (!this.storageService) return true;
+      const archive = await this.readStagedArchive(cfg.packageStoragePath);
+      return Boolean(archive);
+    }
+    if (method === 'NATIVE_SDK') {
+      const hasIos = Boolean(cfg.iosNexusZipUrl || cfg.iosMinioKey);
+      const hasAndroid = Boolean(cfg.androidNexusMavenUrl || cfg.androidMinioKey);
+      return hasIos || hasAndroid;
+    }
+    // WEBVIEW / DEEP_LINK scan configuration, no stored artifact needed
+    return true;
+  }
+
+  /**
+   * Rollback switches the served version to a PREVIOUS release with a PASSED
+   * scan. It never touches appStatus: a live app stays LIVE, a suspended app
+   * stays SUSPENDED (hidden). The displaced ACTIVE row becomes DEPRECATED.
+   *
+   * While suspended it is rollback-and-resume: a fresh scan of the target
+   * resumes the app, immediately when the target already passed after the
+   * suspension, otherwise after its rescan passes (response carries
+   * `{ rollbackApplied, rescanStarted, resumePending }`). `rollbackOnly`
+   * skips the resume workflow and keeps the app suspended.
+   */
   async rollbackToVersion(
     app: MiniApp,
     targetVersion: string,
@@ -2451,83 +2545,111 @@ export class MiniappLifecycleHelper {
       newVal?: any,
     ) => Promise<void>,
     reason?: string,
+    options: { rollbackOnly?: boolean } = {},
   ) {
     if (!targetVersion) {
       throw new BadRequestException('Target version is required for rollback');
     }
-    // Rollback switches the version a live app serves. It writes the app back
-    // to production, so on a suspended or archived app it would skip Resume or
-    // Restore (and their events).
     const appStatus = String((app as any).appStatus || '').toUpperCase();
-    if (appStatus === 'SUSPENDED') {
-      throw new BadRequestException('This mini app is suspended. Resume it first, then roll back.');
-    }
     if (appStatus === 'ARCHIVED') {
-      throw new BadRequestException('This mini app is archived. A Super Admin must restore it first.');
-    }
-    if (appStatus !== 'LIVE') {
-      throw new BadRequestException('Only a live mini app can be rolled back to an earlier release.');
-    }
-
-    const history = Array.isArray((app as any).versionHistory)
-      ? [...(app as any).versionHistory]
-      : [];
-    // Released versions live in mini_app_versions (versionHistory is not a column).
-    const released = await this.versions?.findReleased(app.id, targetVersion);
-    const targetRecord: any = released
-      ? {
-          ...released.row,
-          permissions: released.capabilities,
-        }
-      : history.find((h: any) => h.version === targetVersion);
-    if (!targetRecord) {
       throw new BadRequestException(
-        `Version "${targetVersion}" was not found in release history for ${app.name}`,
+        'This mini app is archived. A Super Admin must restore it first.',
+      );
+    }
+    if (appStatus !== 'LIVE' && appStatus !== 'SUSPENDED') {
+      throw new BadRequestException(
+        'Only a live or suspended mini app can be rolled back to an earlier release.',
       );
     }
 
+    // Only a PREVIOUS row is a rollback target, and only with a PASSED scan.
+    const target = await this.versions?.findRollbackTarget(app.id, targetVersion);
+    if (!target) {
+      throw new BadRequestException(
+        `Version "${targetVersion}" is not a PREVIOUS release and cannot be rolled back to.`,
+      );
+    }
+    const targetPassedAt = await this.runs?.passedScanAtForVersion(
+      app.id,
+      target.row.id,
+    );
+    if (!targetPassedAt) {
+      throw new BadRequestException(
+        `Version "${targetVersion}" has no passed security scan and cannot be rolled back to.`,
+      );
+    }
+
+    const isSuspended = appStatus === 'SUSPENDED';
+    const suspendedAt = app.suspension?.suspendedAt;
+    const passedAfterSuspension = Boolean(
+      suspendedAt &&
+        targetPassedAt.getTime() > new Date(suspendedAt).getTime(),
+    );
+    const shouldRescan =
+      isSuspended && !options.rollbackOnly && !passedAfterSuspension;
+    if (shouldRescan && !(await this.rollbackTargetScannable(target.row))) {
+      throw new BadRequestException({
+        statusCode: 400,
+        error: 'ROLLBACK_TARGET_UNSCANNABLE',
+        message:
+          'The target version artifact is not available to scan, so the app cannot be resumed automatically. Roll back only to keep the app suspended.',
+      });
+    }
+
+    const capabilities = target.capabilities;
+    const history = Array.isArray((app as any).versionHistory)
+      ? [...(app as any).versionHistory]
+      : [];
+
     const oldVal = { ...app };
     const prevVersion = app.currentReleaseVersion || (app as any).version;
+    const targetVersionLabel = target.row.version;
 
-    app.currentReleaseVersion = targetVersion;
-    app.lifecycleStatus = MiniAppLifecycleStatus.APPROVED;
-    app.availabilityStatus = MiniAppAvailabilityStatus.PRODUCTION;
-
-    if (targetRecord.integrationConfig) {
+    app.currentReleaseVersion = targetVersionLabel;
+    if (target.row.integrationConfig) {
       app.integrationConfig = {
         ...app.integrationConfig,
-        ...targetRecord.integrationConfig,
+        ...target.row.integrationConfig,
       };
     }
-    if (targetRecord.permissions) {
-      app.capabilities = targetRecord.permissions;
+    if (capabilities) {
+      app.capabilities = capabilities as any;
     }
-    if (targetRecord.packageName && app.integrationConfig) {
-      app.integrationConfig.packageName = targetRecord.packageName;
+    if (target.row.integrationMethod) {
+      app.integrationMethod = target.row.integrationMethod;
     }
-    if (targetRecord.gitRef && app.integrationConfig) {
-      app.integrationConfig.gitRef = targetRecord.gitRef;
-      app.integrationConfig.gitBranch = targetRecord.gitRef;
+    if (target.row.homeWidget !== undefined) {
+      app.homeWidget = nextHomeWidget(target.row.homeWidget as any, app.homeWidget);
+    }
+    const targetHistory = history.find(
+      (h: any) => h.version === targetVersionLabel,
+    );
+    if (targetHistory?.gitRef && app.integrationConfig) {
+      app.integrationConfig.gitRef = targetHistory.gitRef;
+      app.integrationConfig.gitBranch = targetHistory.gitRef;
     }
 
     history.forEach((h: any) => {
-      if (h.version === targetVersion) {
+      if (h.version === targetVersionLabel) {
         h.status = 'ACTIVE';
         h.type = 'PRODUCTION';
       } else if (h.status === 'ACTIVE') {
-        h.status = 'PREVIOUS';
+        h.status = 'DEPRECATED';
       }
     });
     (app as any).versionHistory = history;
 
-    const isFlutterPackage = (app.integrationMethod || '').toUpperCase() === 'FLUTTER_PACKAGE';
+    const isFlutterPackage =
+      (app.integrationMethod || '').toUpperCase() === 'FLUTTER_PACKAGE';
     // The rolled-back package may not export the Home widget class any more:
     // drop the verification before saving so the registry never emits a stale one.
     if (isFlutterPackage && app.homeWidget) {
       app.homeWidget = withVerification(app.homeWidget, false) ?? null;
     }
 
-    if (released) await this.versions?.rollbackTo(app.id, released.row.id);
+    await this.versions?.rollbackTo(app.id, target.row.id);
+    app.liveVersionId = target.row.id;
+    (app as any).rollbackRequest = null;
     await this.miniappRepository.save(app);
     await persistAppVersions(this.miniappRepository, app);
 
@@ -2544,10 +2666,10 @@ export class MiniappLifecycleHelper {
         await this.pubspecService.regenerateRegistry();
         await this.pubspecService.validateDependencies({ dryRun: true });
         this.pubspecService
-          .triggerSandboxRebuild(`Rollback to ${targetVersion} for ${app.name}`)
+          .triggerSandboxRebuild(`Rollback to ${targetVersionLabel} for ${app.name}`)
           .catch(() => {});
         this.logger.log(
-          `Rolled back Flutter package ${app.name} to ${targetVersion} in pubspec.yaml`,
+          `Rolled back Flutter package ${app.name} to ${targetVersionLabel} in pubspec.yaml`,
         );
       } catch (err: any) {
         this.logger.warn(
@@ -2556,11 +2678,18 @@ export class MiniappLifecycleHelper {
       }
     }
 
+    await this.recordStatusEvent(
+      app,
+      MiniAppStatusEventType.ROLLBACK_APPLIED,
+      actorId,
+      { reason: reason ?? null, targetVersionId: target.row.id },
+    );
+
     if (app.ownerId) {
       await this.notificationsService.createNotification(
         app.ownerId,
         'MiniApp Rolled Back',
-        `MiniApp "${app.name}" was rolled back from ${prevVersion} to ${targetVersion}.${
+        `MiniApp "${app.name}" was rolled back from ${prevVersion} to ${targetVersionLabel}.${
           reason ? ` Reason: ${reason}` : ''
         }`,
         'MINIAPP_ROLLED_BACK',
@@ -2572,15 +2701,65 @@ export class MiniappLifecycleHelper {
       app.id,
       actorId || 'system',
       'STATUS_CHANGE',
-      `Rolled back ${app.name} to ${targetVersion}`,
+      `Rolled back ${app.name} to ${targetVersionLabel}`,
       reason ||
-        `Production release rolled back from ${prevVersion} to ${targetVersion}`,
+        `Production release rolled back from ${prevVersion} to ${targetVersionLabel}`,
       'ROLLBACK_VERSION',
       oldVal,
       app,
     );
 
-    return app;
+    let rescanStarted = false;
+    let resumePending = false;
+
+    if (isSuspended && !options.rollbackOnly) {
+      const compiled =
+        String(app.integrationMethod || '').toUpperCase() === 'FLUTTER_PACKAGE' ||
+        String(app.integrationMethod || '').toUpperCase() === 'NATIVE_SDK';
+      const canResumeNow =
+        passedAfterSuspension && (!compiled || Boolean(target.row.shippedReleaseVersion));
+      if (canResumeNow) {
+        app.appStatus = AppStatus.LIVE;
+        app.suspension = null;
+        app.archiveRequest = null;
+        await this.miniappRepository.save(app);
+        await this.recordStatusEvent(
+          app,
+          MiniAppStatusEventType.RESUMED,
+          actorId,
+        );
+        await logActivityFn(
+          app.id,
+          actorId || 'system',
+          'STATUS_CHANGE',
+          `Resumed ${app.name}`,
+          `Rollback to ${targetVersionLabel} resumed the app on its current ACTIVE version.`,
+          'RESUME_MINI_APP',
+          { appStatus: AppStatus.SUSPENDED },
+          { appStatus: app.appStatus, liveVersionId: target.row.id },
+        );
+      } else if (shouldRescan) {
+        // The target scan predates the suspension: rescan it and resume on PASS.
+        await this.recordStatusEvent(
+          app,
+          MiniAppStatusEventType.ROLLBACK_RESUME_PENDING,
+          actorId,
+          { reason: reason ?? null, targetVersionId: target.row.id },
+        );
+        await this.rescan(app, actorId, logActivityFn);
+        rescanStarted = true;
+        resumePending = true;
+      } else {
+        // passedAfterSuspension but compiled app is not shipped yet: stays suspended
+        resumePending = false;
+      }
+    }
+
+    return Object.assign(app, {
+      rollbackApplied: true,
+      rescanStarted,
+      resumePending,
+    });
   }
 
   /**

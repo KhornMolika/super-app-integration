@@ -328,7 +328,7 @@ export function useMiniAppRegister() {
     setLocalErrors({});
     setHasRestoredDraft(false);
     setDraftSavedAt(null);
-    toast.info('Draft discarded. Started with a blank form.', 'Draft Reset');
+    toast.info('Saved form cleared. Started with a blank form.', 'Form Reset');
   };
 
   // Modal and submission state

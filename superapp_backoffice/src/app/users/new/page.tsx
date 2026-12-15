@@ -19,7 +19,6 @@ import { toast } from '@/components/ui/Toast';
 type RoleKey =
   | 'MA_DEVELOPER'
   | 'ORG_ADMIN'
-  | 'APP_REVIEWER'
   | 'PLATFORM_ADMIN'
   | 'SUPER_ADMIN'
   | 'STAFF';
@@ -32,10 +31,6 @@ const ROLE_INFO: Record<RoleKey, { label: string; text: string }> = {
   ORG_ADMIN: {
     label: 'Organization Admin',
     text: 'Manages team users, promotional banners, and mini apps for their organization.',
-  },
-  APP_REVIEWER: {
-    label: 'App Reviewer & Auditor',
-    text: 'Operates Review & Diff Deck, inspects CVE vulnerabilities & SBOMs, and issues verdicts.',
   },
   PLATFORM_ADMIN: {
     label: 'Platform Admin',
@@ -53,7 +48,6 @@ const ROLE_INFO: Record<RoleKey, { label: string; text: string }> = {
 const ROLE_ORDER: RoleKey[] = [
   'MA_DEVELOPER',
   'ORG_ADMIN',
-  'APP_REVIEWER',
   'PLATFORM_ADMIN',
   'SUPER_ADMIN',
   'STAFF',

@@ -72,6 +72,13 @@ export class MiniAppVersion {
   @Column({ nullable: true })
   releasedBy?: string;
 
+  /**
+   * The official Super App release that shipped this ACTIVE row (compiled
+   * apps only). Resume of a suspended compiled app requires it.
+   */
+  @Column({ type: 'varchar', nullable: true })
+  shippedReleaseVersion?: string | null;
+
   /** How this version runs: WEBVIEW, FLUTTER_PACKAGE, NATIVE_SDK, DEEP_LINK. */
   @Column({ type: 'varchar', length: 30, nullable: true })
   integrationMethod?: string | null;

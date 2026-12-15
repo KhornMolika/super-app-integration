@@ -60,6 +60,9 @@ import { CapabilityGateService } from '../capabilities/capability-gate.service';
 import { QueryMiniAppsDto } from './dto/query-miniapps.dto';
 import { QueryIssuesDto } from './dto/query-issues.dto';
 import { PaginationQueryDto } from '../common/dto/pagination-query.dto';
+import { AppStatus, appVersionStage, revisionRowOf } from './status/app-status';
+import { computeAllowedActions } from './status/allowed-actions';
+import { effectivePermissions } from '../access-control/guards/rbac.guard';
 
 function retirementActor(req: any): RetirementActor {
   const user = req?.user ?? {};
@@ -189,12 +192,11 @@ export class MiniappsController {
     dataToSave: any,
     req: any,
   ) {
-    const editable = ['DRAFT', 'REJECTED', 'CHANGES_REQUESTED', 'SUBMITTED'];
     const userId = req.user?.sub || req.user?.id;
-    if (
-      !editable.includes(existing.lifecycleStatus) ||
-      existing.ownerId !== userId
-    ) {
+    const editable =
+      String(existing.appStatus || '').toUpperCase() === AppStatus.DRAFT &&
+      appVersionStage(existing) === 'DRAFT';
+    if (!editable || existing.ownerId !== userId) {
       throw new ConflictException('An app with this App ID already exists.');
     }
     await this.require(existing.id, req, MiniAppAccess.EDIT);
@@ -513,8 +515,8 @@ export class MiniappsController {
     const actualBody: SubmitReviewDto | undefined = req?.user
       ? body
       : ((body as any)?.user ? req : body);
-    // Owner, MAINTAINER collaborator, organization admin or Super Admin
-    await this.require(id, actualReq, MiniAppAccess.MAINTAIN);
+    // Owner, EDITOR collaborator, organization admin or Super Admin; DRAFT only
+    await this.require(id, actualReq, MiniAppAccess.EDIT);
     return this.miniappService.submitForReview(id, actualReq?.user?.sub, actualBody);
   }
 
@@ -569,20 +571,8 @@ export class MiniappsController {
     return this.miniappService.rerunNativeSdkCodegen(id, req.user.sub);
   }
 
-  @Post(':id/reject')
-  @RequirePermissions('miniapp:reject')
-  async reject(
-    @Param('id', ParseUUIDPipe) id: string,
-    @Body() body: StructuredReviewDecisionDto | ReasonDto | any,
-    @Req() req: any,
-  ) {
-    await this.require(id, req, MiniAppAccess.ADMIN);
-    const payload = body?.notes || body?.reason || body?.category ? body : (body?.reason || body || '');
-    return this.miniappService.reject(id, payload, req.user.sub);
-  }
-
   @Post(':id/request-changes')
-  @RequirePermissions('miniapp:reject')
+  @RequirePermissions('miniapp:approve')
   async requestChanges(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() body: StructuredReviewDecisionDto | ReasonDto | any,
@@ -600,23 +590,32 @@ export class MiniappsController {
     return this.miniappService.startTesting(id, req.user.sub);
   }
 
-  /** TESTING -> TEST_PASSED: the test build works; the app can then be activated. */
+  /** TESTING -> READY_TO_PUBLISH: the test build works; the app can then be activated/published. */
   @Post(':id/pass-testing')
-  @RequirePermissions('miniapp:approve')
+  @RequirePermissions('miniapp:update')
   async passTesting(@Param('id', ParseUUIDPipe) id: string, @Req() req: any) {
-    await this.require(id, req, MiniAppAccess.ADMIN);
+    await this.require(id, req, MiniAppAccess.EDIT);
     return this.miniappService.passTesting(id, req.user.sub);
   }
 
+  /** Takes a version back to DRAFT (from review, changes requested, testing or ready to publish). */
+  @Post(':id/revert-to-draft')
+  @RequirePermissions('miniapp:update')
+  async revertToDraft(@Param('id', ParseUUIDPipe) id: string, @Req() req: any) {
+    await this.require(id, req, MiniAppAccess.EDIT);
+    return this.miniappService.revertToDraft(id, req.user?.sub);
+  }
+
+  // Production switch: SUPER_ADMIN only (miniapp:publish / miniapp:rollback).
   @Post(':id/activate')
-  @RequirePermissions('miniapp:approve')
+  @RequirePermissions('miniapp:publish')
   async activate(@Param('id', ParseUUIDPipe) id: string, @Req() req: any) {
     await this.require(id, req, MiniAppAccess.ADMIN);
     return this.miniappService.activate(id, req.user.sub);
   }
 
   @Post(':id/publish-revision')
-  @RequirePermissions('miniapp:approve')
+  @RequirePermissions('miniapp:publish')
   async publishRevision(
     @Param('id', ParseUUIDPipe) id: string,
     @Req() req: any,
@@ -625,6 +624,19 @@ export class MiniappsController {
     return this.miniappService.publishRevision(id, req.user.sub);
   }
 
+  /** Deletes the pending revision (DRAFT only). */
+  @Post(':id/revision/delete')
+  @RequirePermissions('miniapp:update')
+  async deleteRevision(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body('reason') reason: string,
+    @Req() req: any,
+  ) {
+    await this.require(id, req, MiniAppAccess.MAINTAIN);
+    return this.miniappService.deleteRevision(id, req.user.sub, reason);
+  }
+
+  /** Legacy name for POST :id/revision/delete; remove once the Backoffice moves. */
   @Post(':id/discard-revision')
   @RequirePermissions('miniapp:update')
   async discardRevision(
@@ -633,7 +645,7 @@ export class MiniappsController {
     @Req() req: any,
   ) {
     await this.require(id, req, MiniAppAccess.MAINTAIN);
-    return this.miniappService.discardRevision(id, req.user.sub, reason);
+    return this.miniappService.deleteRevision(id, req.user.sub, reason);
   }
 
   // Suspend / resume: ADMIN and SUPER_ADMIN (miniapp:suspend). Archive, decline
@@ -701,6 +713,113 @@ export class MiniappsController {
   async getActivities(@Param('id', ParseUUIDPipe) id: string, @Req() req: any) {
     await this.require(id, req, MiniAppAccess.VIEW);
     return this.miniappService.getActivities(id);
+  }
+
+  /**
+   * The only source of what the UI may show for this app. Gates read
+   * `appStatus` and the version stage, never the legacy status shims.
+   *
+   * Accepts the row UUID or the public appId.
+   */
+  @Get(':id/allowed-actions')
+  @RequirePermissions('miniapp:read')
+  async getAllowedActions(@Param('id') id: string, @Req() req: any) {
+    const { app, level } = await this.require(id, req, MiniAppAccess.VIEW);
+    const loaded = (await this.miniappService.findOne(app.id)) ?? app;
+    return this.allowedActionsFor(loaded, level, req.user);
+  }
+
+  private async allowedActionsFor(
+    app: any,
+    level: MiniAppAccess,
+    user: any,
+  ) {
+    const versions: any[] = Array.isArray(app?.versions) ? app.versions : [];
+    const working = revisionRowOf(versions);
+    const active = versions.find((v) => v?.status === 'ACTIVE') ?? null;
+    const appStatus = app?.appStatus ?? AppStatus.DRAFT;
+    const stage =
+      working?.status ??
+      app?.versionStage ??
+      (appStatus === AppStatus.DRAFT ? 'DRAFT' : null);
+
+    // The version being worked on (a live app's revision, or an unreleased
+    // app's working row) is judged by its own scan. Fail closed when it is
+    // not PASSED or the scan carries no passedAt.
+    const pending = app?.pendingRevision;
+    const scanPassed = Boolean(
+      this.runs && working?.id
+        ? await this.runs.passedScanAtForVersion(app.id, working.id)
+        : pending && typeof pending === 'object'
+          ? pending.validationStatus === 'PASSED'
+          : app?.validationStatus === 'PASSED',
+    );
+
+    const everLive =
+      Boolean(app?.liveVersionId) ||
+      versions.some((v) => v?.status === 'ACTIVE');
+
+    // Resume needs a scan of the ACTIVE version that passed *after* the
+    // suspension (suspendedAt is the SUSPENDED event's timestamp).
+    let scanPassedAfterSuspension = false;
+    const suspendedAt = app?.suspension?.suspendedAt;
+    if (appStatus === AppStatus.SUSPENDED && active?.id && suspendedAt && this.runs) {
+      const passedAt = await this.runs.passedScanAtForVersion(app.id, active.id);
+      scanPassedAfterSuspension = Boolean(
+        passedAt &&
+          new Date(passedAt).getTime() > new Date(suspendedAt).getTime(),
+      );
+    }
+
+    // PREVIOUS + PASSED scan, filtered server-side. The client never re-filters.
+    const rollbackTargets: Array<{
+      versionId: string;
+      version: string;
+      passedAt: string;
+    }> = [];
+    if (this.runs) {
+      for (const v of versions) {
+        if (String(v?.status || '').toUpperCase() !== 'PREVIOUS' || !v?.id) continue;
+        const passedAt = await this.runs.passedScanAtForVersion(app.id, v.id);
+        if (passedAt) {
+          rollbackTargets.push({
+            versionId: v.id,
+            version: v.version,
+            passedAt: passedAt.toISOString(),
+          });
+        }
+      }
+    }
+
+    const hasRunningJob =
+      ['QUEUED', 'RUNNING'].includes(
+        String(app?.validationStatus ?? '').toUpperCase(),
+      ) ||
+      ['QUEUED', 'BUILDING', 'RUNNING'].includes(
+        String(app?.buildStatus ?? '').toUpperCase(),
+      );
+
+    return computeAllowedActions({
+      appStatus,
+      stage,
+      integrationMethod: app?.integrationMethod,
+      everLive,
+      hasActiveVersion: Boolean(active),
+      hasWorkingRow: Boolean(working),
+      hasVersionPastDraft: versions.some((v) => v?.status !== 'DRAFT'),
+      archiveRequested: Boolean(app?.archiveRequest),
+      rollbackRequested: Boolean(app?.rollbackRequest),
+      scanPassed,
+      scanPassedAfterSuspension,
+      shippedReleaseVersion: active?.shippedReleaseVersion ?? null,
+      buildStatus: app?.buildStatus,
+      assemblyInFlight: false,
+      hasRunningJob,
+      rollbackTargets,
+      accessLevel: level,
+      permissions: effectivePermissions(user),
+      isSuperAdmin: isSuperAdmin(user),
+    });
   }
 
   @Get(':id/collaborators')
@@ -957,22 +1076,69 @@ export class MiniappsController {
     return this.miniappService.getDiff(id, baseVersion, targetVersion);
   }
 
-  // Changes the version phones get: a review decision (Super Admin), like activate
+  // Changes the version phones get: Super Admin only (miniapp:rollback)
   @Post(':id/rollback')
-  @RequirePermissions('miniapp:approve')
+  @RequirePermissions('miniapp:rollback')
   async rollback(
     @Param('id', ParseUUIDPipe) id: string,
-    @Body('targetVersion') targetVersion: string,
-    @Body('reason') reason: string,
+    @Body()
+    body: {
+      targetVersion?: string;
+      targetVersionId?: string;
+      reason?: string;
+      rollbackOnly?: boolean;
+    },
+    @Req() req: any,
+  ) {
+    await this.require(id, req, MiniAppAccess.ADMIN);
+    return this.miniappService.rollback(
+      id,
+      body?.targetVersionId || body?.targetVersion || '',
+      req.user?.sub,
+      body?.reason,
+      { rollbackOnly: body?.rollbackOnly === true },
+    );
+  }
+
+  /** ORG_ADMIN / maintainer asks for a PREVIOUS version to be served again. */
+  @Post(':id/rollback-request')
+  @RequirePermissions('miniapp:update')
+  async requestRollback(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body()
+    body: { targetVersionId?: string; targetVersion?: string; reason?: string },
     @Req() req: any,
   ) {
     await this.require(id, req, MiniAppAccess.MAINTAIN);
-    return this.miniappService.rollback(
+    return this.miniappService.requestRollback(id, retirementActor(req), body ?? {});
+  }
+
+  @Post(':id/rollback-request/cancel')
+  @RequirePermissions('miniapp:update')
+  async cancelRollbackRequest(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: { note?: string; reason?: string },
+    @Req() req: any,
+  ) {
+    await this.require(id, req, MiniAppAccess.MAINTAIN);
+    return this.miniappService.cancelRollbackRequest(
       id,
-      targetVersion,
-      req.user?.sub,
-      reason,
+      retirementActor(req),
+      body?.note ?? body?.reason,
     );
+  }
+
+  /** Super Admin decides an open rollback request (approve applies rollback-and-resume). */
+  @Post(':id/decide-rollback')
+  @RequirePermissions('miniapp:rollback')
+  async decideRollback(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body()
+    body: { decision?: string; approve?: boolean; note?: string; reason?: string },
+    @Req() req: any,
+  ) {
+    await this.require(id, req, MiniAppAccess.ADMIN);
+    return this.miniappService.decideRollback(id, retirementActor(req), body ?? {});
   }
 
   @Post(':id/notify-developer')

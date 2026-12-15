@@ -71,7 +71,7 @@ function RegisterMiniAppContent() {
             <div className="flex items-center gap-2">
               <span className="w-1.5 h-1.5 rounded-full bg-sky-500" />
               <span>
-                Restored draft
+                Restored form
                 {draftSavedAt ? ` · saved ${new Date(draftSavedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}
               </span>
             </div>
@@ -80,7 +80,7 @@ function RegisterMiniAppContent() {
               onClick={handleDiscardDraft}
               className="text-xs font-medium text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400 transition-colors cursor-pointer ml-3"
             >
-              Discard draft
+              Clear saved form
             </button>
           </div>
         )}

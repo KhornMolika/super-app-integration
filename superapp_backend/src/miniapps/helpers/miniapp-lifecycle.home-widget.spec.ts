@@ -20,6 +20,8 @@ function setup(deps: Record<string, any> = {}) {
     undefined,
     undefined,
     deps.artifactPublisher,
+    deps.runs,
+    deps.versions,
   );
   return { helper, repo, notifications, log: jest.fn().mockResolvedValue(undefined) };
 }
@@ -65,7 +67,7 @@ const revision = (
   integrationConfig: { urlScheme: 'amsattendance://login' },
   permissions: [],
   homeWidget: { widgetClass: 'HrHomeWidget' },
-  revisionStatus: 'IN_REVIEW',
+  revisionStatus: 'READY_TO_PUBLISH',
   validationStatus: 'PASSED',
   ...over,
 });
@@ -176,11 +178,16 @@ describe('MiniappLifecycleHelper and homeWidget', () => {
   describe('approve (an app in review that still holds a revision)', () => {
     it('applies the widget and keeps the lifecycle keys', async () => {
       const { helper, log } = setup();
-      const app = ams({ status: 'IN_REVIEW', pendingRevision: revision() });
+      const app = ams({
+        appStatus: 'DRAFT',
+        versionStage: 'PENDING_REVIEW',
+        lifecycleStatus: 'IN_REVIEW',
+        pendingRevision: revision({ revisionStatus: 'PENDING_REVIEW' }),
+      });
 
       const result = await helper.approve(app, 'super-admin', log);
 
-      expect(result.status).toBe('READY_TO_PUBLISH');
+      expect(result.lifecycleStatus).toBe('READY_TO_PUBLISH');
       expect(result.homeWidget).toEqual({ widgetClass: 'HrHomeWidget' });
       expect(result.integrationConfig).toEqual({
         urlScheme: 'amsattendance://login',
@@ -192,9 +199,11 @@ describe('MiniappLifecycleHelper and homeWidget', () => {
     it('keeps the live verifiedClass when the revision widget is unchanged', async () => {
       const { helper, log } = setup();
       const app = ams({
-        status: 'IN_REVIEW',
+        appStatus: 'DRAFT',
+        versionStage: 'PENDING_REVIEW',
+        lifecycleStatus: 'IN_REVIEW',
         homeWidget: { widgetClass: 'HrHomeWidget', verifiedClass: 'HrHomeWidget' },
-        pendingRevision: revision(),
+        pendingRevision: revision({ revisionStatus: 'PENDING_REVIEW' }),
       });
 
       const result = await helper.approve(app, 'super-admin', log);
@@ -208,9 +217,11 @@ describe('MiniappLifecycleHelper and homeWidget', () => {
     it('drops verifiedClass when the widget changed', async () => {
       const { helper, log } = setup();
       const app = ams({
-        status: 'IN_REVIEW',
+        appStatus: 'DRAFT',
+        versionStage: 'PENDING_REVIEW',
+        lifecycleStatus: 'IN_REVIEW',
         homeWidget: { widgetClass: 'HrHomeWidget', verifiedClass: 'HrHomeWidget' },
-        pendingRevision: revision({ homeWidget: { widgetClass: 'OtherWidget' } }),
+        pendingRevision: revision({ revisionStatus: 'PENDING_REVIEW', homeWidget: { widgetClass: 'OtherWidget' } }),
       });
 
       const result = await helper.approve(app, 'super-admin', log);
@@ -220,10 +231,12 @@ describe('MiniappLifecycleHelper and homeWidget', () => {
 
     it('leaves the live value when the revision does not carry the field', async () => {
       const { helper, log } = setup();
-      const older = revision();
+      const older = revision({ revisionStatus: 'PENDING_REVIEW' });
       delete older.homeWidget;
       const app = ams({
-        status: 'IN_REVIEW',
+        appStatus: 'DRAFT',
+        versionStage: 'PENDING_REVIEW',
+        lifecycleStatus: 'IN_REVIEW',
         homeWidget: { widgetClass: 'HrHomeWidget', verifiedClass: 'HrHomeWidget' },
         pendingRevision: older,
       });
@@ -285,7 +298,26 @@ describe('MiniappLifecycleHelper and homeWidget', () => {
         validateDependencies: jest.fn().mockResolvedValue({}),
         triggerSandboxRebuild: jest.fn().mockResolvedValue(undefined),
       };
-      const ctx = setup({ storageService, nexusService, gitService, pubspecService });
+      const runs = {
+        passedScanAtForVersion: jest.fn().mockResolvedValue(new Date('2026-01-01T00:00:00.000Z')),
+        promoteRevisionScan: jest.fn().mockResolvedValue(undefined),
+        syncScan: jest.fn().mockResolvedValue(undefined),
+      };
+      const versions = {
+        findRollbackTarget: jest.fn(async (_id: string, target: string) => ({
+          row: {
+            id: 'ver-100',
+            version: target,
+            integrationMethod: 'FLUTTER_PACKAGE',
+            integrationConfig: { packageName: PKG },
+          },
+          capabilities: [],
+        })),
+        rollbackTo: jest.fn().mockResolvedValue(undefined),
+        approveWorking: jest.fn().mockResolvedValue(undefined),
+        publishDraft: jest.fn().mockResolvedValue(undefined),
+      };
+      const ctx = setup({ storageService, nexusService, gitService, pubspecService, runs, versions });
       const saves: Array<unknown> = [];
       const lastSaved = () => saves[saves.length - 1];
       ctx.repo.save.mockImplementation((e: MiniApp) => {
@@ -296,14 +328,23 @@ describe('MiniappLifecycleHelper and homeWidget', () => {
       return { ...ctx, storageService, nexusService, gitService, pubspecService, order, saves, registryWidgets };
     }
 
-    const pkgApp = (over: any = {}): MiniApp =>
-      ams({
+    const pkgApp = (over: any = {}): MiniApp => {
+      const live = over.status === 'ACTIVE';
+      return ams({
         status: 'IN_REVIEW',
+        appStatus: 'DRAFT',
+        versionStage: 'PENDING_REVIEW',
+        lifecycleStatus: 'IN_REVIEW',
+        validationStatus: 'PASSED',
         integrationMethod: 'FLUTTER_PACKAGE',
         integrationConfig: { packageStoragePath: 'pkgs/hr.zip', packageName: PKG },
         homeWidget: { widgetClass: 'HrHomeWidget' },
+        ...(live
+          ? { appStatus: 'LIVE', versionStage: 'ACTIVE', lifecycleStatus: 'ACTIVE' }
+          : {}),
         ...over,
       });
+    };
 
     const goodZip = () =>
       zipOf({
@@ -793,6 +834,8 @@ describe('MiniappLifecycleHelper: package checks (MinIO to approve, Nexus to bui
       id: 'app-hr',
       appId: 'fsa_hr_miniapp',
       name: 'HR',
+      appStatus: 'DRAFT',
+      versionStage: 'PENDING_REVIEW',
       status: 'IN_REVIEW',
       lifecycleStatus: 'IN_REVIEW',
       validationStatus: 'PASSED',
@@ -894,7 +937,13 @@ describe('MiniappLifecycleHelper: package checks (MinIO to approve, Nexus to bui
 
   it('pass testing: TESTING -> READY_TO_PUBLISH, testers keep the app, owner notified', async () => {
     const { helper, repo, notifications, log } = setup({ pubspecService });
-    const app = flutterApp({ status: 'TESTING', lifecycleStatus: 'TESTING', availabilityStatus: 'TESTING', ownerId: 'dev-1' });
+    const app = flutterApp({
+      status: 'TESTING',
+      versionStage: 'TESTING',
+      lifecycleStatus: 'TESTING',
+      availabilityStatus: 'TESTING',
+      ownerId: 'dev-1',
+    });
 
     const result: any = await helper.passTesting(app, 'super-admin', log);
 
@@ -909,9 +958,9 @@ describe('MiniappLifecycleHelper: package checks (MinIO to approve, Nexus to bui
 
   it('pass testing is refused outside TESTING or after a failed build', async () => {
     const { helper, repo, log } = setup({ pubspecService });
-    await expect(helper.passTesting(flutterApp(), 'super-admin', log)).rejects.toThrow(/Only a mini app in TESTING/);
+    await expect(helper.passTesting(flutterApp(), 'super-admin', log)).rejects.toThrow(/Only a version in TESTING/);
     await expect(
-      helper.passTesting(flutterApp({ lifecycleStatus: 'TESTING', buildStatus: 'FAILED' }), 'super-admin', log),
+      helper.passTesting(flutterApp({ versionStage: 'TESTING', lifecycleStatus: 'TESTING', buildStatus: 'FAILED' }), 'super-admin', log),
     ).rejects.toThrow(/The test build failed/);
     expect(repo.save).not.toHaveBeenCalled();
   });
