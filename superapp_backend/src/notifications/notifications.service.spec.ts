@@ -99,6 +99,53 @@ describe('NotificationsService (user-scoped isolation)', () => {
       userId: 'user-123',
     });
   });
+
+  it('delivers once to the owner and each team chat without duplicate chat IDs', async () => {
+    const notificationRepository = {
+      create: jest.fn((data) => data),
+      save: jest.fn(async (data) => ({ id: 'n-team', ...data })),
+    };
+    const userRepository = {
+      findOne: jest.fn(async () => ({
+        id: 'u-owner',
+        telegramChatId: 'owner-chat',
+        staffProfile: { role: { name: 'STAFF' } },
+      })),
+      find: jest.fn(async () => []),
+    };
+    const miniAppRepository = {
+      findOne: jest.fn(async () => ({
+        id: 'app-1',
+        appId: 'team_app',
+        name: 'Team App',
+        alertTelegramChatId: 'team-chat, owner-chat, team-chat',
+        owner: { telegramChatId: 'owner-chat' },
+      })),
+    };
+    const telegramService = { notifyNotificationCreated: jest.fn() };
+    const service = new NotificationsService(
+      notificationRepository as any,
+      userRepository as any,
+      miniAppRepository as any,
+      { emitNotification: jest.fn() } as any,
+      telegramService as any,
+      {} as any,
+    );
+
+    await service.createNotification(
+      'u-owner',
+      'Test build failed',
+      'Build stopped before producing the app.',
+      'BUILD_FAILED',
+      'app-1',
+      { appName: 'Team App', teamTelegramChatId: 'ops-chat, team-chat' },
+    );
+
+    expect(telegramService.notifyNotificationCreated).toHaveBeenCalledTimes(1);
+    expect(
+      telegramService.notifyNotificationCreated.mock.calls[0][4],
+    ).toEqual(['owner-chat', 'team-chat', 'ops-chat']);
+  });
 });
 
 describe('NotificationGateway', () => {

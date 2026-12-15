@@ -36,6 +36,11 @@ export interface StatusSubject {
   status?: string;
   appStatus?: string;
   versionStage?: string | null;
+  pendingRevision?: {
+    version?: string | null;
+    revisionStatus?: string | null;
+    [key: string]: unknown;
+  } | null;
   lifecycleStatus?: string;
   availabilityStatus?: string;
   validationStatus?: string;
@@ -129,7 +134,13 @@ const OLD_LIFECYCLE_STAGE: Record<string, string> = {
 
 /** Stage of the version being worked on, or null when nothing is in progress. */
 export function versionStageOf(app: StatusSubject): string | null {
-  if (app.versionStage !== undefined) return app.versionStage ? up(app.versionStage) : null;
+  if (app.versionStage !== undefined) {
+    if (app.versionStage) return up(app.versionStage);
+    const revStage = up(app.pendingRevision?.revisionStatus);
+    return revStage || null;
+  }
+  const revStage = up(app.pendingRevision?.revisionStatus);
+  if (revStage && appStatusOf(app) !== 'DRAFT') return revStage;
   // An older response: an unreleased app's lifecycle is its version's stage
   if (appStatusOf(app) !== 'DRAFT') return null;
   const lifecycle = lifecycleOf(app);
@@ -409,29 +420,37 @@ export function VersionStageBadge({
   const info = versionStageInfo(app);
   if (!info) return <>{empty ?? null}</>;
   const live = appStatusOf(app) !== 'DRAFT';
-  const hasNext = live && versionStageOf(app) !== null;
+  const hasRevision = live && versionStageOf(app) !== null;
+  const revisionVersion = app.pendingRevision?.version
+    ? String(app.pendingRevision.version)
+    : null;
   return (
     <Chip
       tone={info.tone}
       pulse={info.pulse}
       size={size}
       title={
-        hasNext
-          ? 'Next version stage: where it is in review, approval and testing'
+        hasRevision
+          ? `Pending revision${revisionVersion ? ` ${revisionVersion}` : ''}: the live version stays available while this revision moves through review and testing`
           : live
           ? 'Current active release version'
           : 'Version stage: where it is in review, approval and testing'
       }
     >
-      <span className="sr-only">{hasNext ? 'Next version: ' : 'Version stage: '}</span>
+      <span className="sr-only">{hasRevision ? 'Revision: ' : 'Version stage: '}</span>
       {showPrefix ? (
         <span className="font-normal text-slate-400 dark:text-slate-500 mr-1">
-          {hasNext ? 'Next Stage:' : 'Stage:'}
+          {hasRevision ? 'Revision:' : 'Stage:'}
         </span>
       ) : (
-        hasNext && <span className="font-normal text-slate-500 dark:text-slate-400 mr-0.5">Next: </span>
+        hasRevision && <span className="font-normal text-slate-500 dark:text-slate-400 mr-0.5">Revision: </span>
       )}
       {info.label}
+      {hasRevision && revisionVersion && (
+        <span className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
+          {revisionVersion}
+        </span>
+      )}
     </Chip>
   );
 }

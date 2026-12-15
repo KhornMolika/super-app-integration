@@ -171,6 +171,13 @@ describe('Phase 3: Lifecycle & Governance State Machine Testing', () => {
       );
 
       expect(result.lifecycleStatus).toBe(MiniAppLifecycleStatus.CHANGES_REQUESTED);
+      expect(result.structuredFeedback?.checklist).toEqual([
+        expect.objectContaining({
+          description: 'Fix login crash',
+          resolved: false,
+        }),
+      ]);
+      expect(result.structuredFeedback?.notes).toBe('APK crashes on login');
       expect(mockNotificationsService.createNotification).toHaveBeenCalledWith(
         'dev-1',
         'Testing Failed',
@@ -237,6 +244,59 @@ describe('Phase 3: Lifecycle & Governance State Machine Testing', () => {
         'Found layout bug',
         'FAIL_TESTING',
         expect.anything(),
+        app,
+      );
+    });
+
+    it('requester self-failing a live revision needs no reason and keeps the revision content in DRAFT', async () => {
+      const app = {
+        id: 'app-live-revision-self',
+        appId: 'com.test.live.revision',
+        name: 'Live Revision',
+        appStatus: 'LIVE',
+        versionStage: 'TESTING',
+        lifecycleStatus: MiniAppLifecycleStatus.TESTING,
+        integrationMethod: 'FLUTTER_PACKAGE',
+        ownerId: 'dev-1',
+        pendingRevision: {
+          version: 'v2.0.0',
+          revisionStatus: 'TESTING',
+          integrationConfig: {
+            packageName: 'fsa_hr_miniapp',
+            sourceType: 'UPLOAD',
+          },
+          validationStatus: 'PASSED',
+          submittedAt: '2026-12-01T00:00:00.000Z',
+        },
+      } as any;
+
+      const result = await helper.failTesting(
+        app,
+        null,
+        'dev-1',
+        false,
+        mockLogActivityFn,
+      );
+
+      expect(result.appStatus).toBe('LIVE');
+      expect(result.pendingRevision).toMatchObject({
+        version: 'v2.0.0',
+        revisionStatus: 'DRAFT',
+        validationStatus: null,
+        submittedAt: null,
+        integrationConfig: {
+          packageName: 'fsa_hr_miniapp',
+          sourceType: 'UPLOAD',
+        },
+      });
+      expect(mockLogActivityFn).toHaveBeenCalledWith(
+        'app-live-revision-self',
+        'dev-1',
+        'STATUS_CHANGE',
+        'Testing Failed for Live Revision',
+        expect.stringContaining('returned to DRAFT'),
+        'FAIL_TESTING',
+        expect.objectContaining({ stage: 'TESTING' }),
         app,
       );
     });

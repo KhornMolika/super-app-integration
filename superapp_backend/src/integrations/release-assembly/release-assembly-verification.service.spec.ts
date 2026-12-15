@@ -87,6 +87,7 @@ describe('ReleaseAssemblyVerificationService', () => {
     mailService = {
       sendTestBuildReadyEmail: jest.fn().mockResolvedValue(true),
       sendTestBuildFailedEmail: jest.fn().mockResolvedValue(true),
+      sendFailureDiagnosisEmail: jest.fn().mockResolvedValue(true),
       sendReleaseReadyEmail: jest.fn().mockResolvedValue(true),
     } as any;
 
@@ -622,6 +623,70 @@ describe('ReleaseAssemblyVerificationService', () => {
         }),
       );
       expect(res).toEqual({ success: true });
+    });
+
+    it('routes a build failure to the app support contact and team Telegram group', async () => {
+      const contactApp = {
+        id: 'app-contact',
+        name: 'Contact App',
+        appId: 'contact_app',
+        ownerId: 'u-owner',
+        supportEmail: 'support@contact.test',
+        alertTelegramChatId: 'team-chat-1, team-chat-2',
+        owner: {
+          id: 'u-owner',
+          email: 'owner@contact.test',
+          telegramChatId: 'owner-chat',
+        },
+        integrationConfig: {},
+      };
+      mockRuns.appIdsWithBuildInProgress.mockResolvedValue(['app-contact']);
+      mockMiniappRepo.find.mockResolvedValueOnce([contactApp]);
+
+      await service.handleBuildCallback({
+        appName: 'superapp',
+        releaseVersion: 'v1.0.0',
+        status: 'FAILED',
+        buildType: 'debug',
+        errorMessage: 'Compile APK failed: main.dart syntax error',
+      });
+
+      expect(mailService.sendFailureDiagnosisEmail).toHaveBeenCalledWith(
+        'support@contact.test',
+        'Contact App',
+        'v1.0.0',
+        expect.objectContaining({
+          stage: 'BUILD',
+          title: 'Test build failed',
+          technicalDetails: 'Compile APK failed: main.dart syntax error',
+        }),
+        expect.stringContaining('/miniapps/app-contact'),
+      );
+      expect(notificationsService.createNotification).toHaveBeenCalledWith(
+        'u-owner',
+        expect.stringContaining('SuperApp Build Failed'),
+        expect.any(String),
+        'BUILD_FAILED',
+        'app-contact',
+        expect.objectContaining({
+          teamTelegramChatId: 'team-chat-1, team-chat-2',
+          failureDiagnosis: expect.objectContaining({
+            title: 'Test build failed',
+          }),
+        }),
+        true,
+      );
+      expect(notificationsService.notifyAdmins).toHaveBeenCalledWith(
+        expect.stringContaining('SuperApp Build Failed'),
+        expect.any(String),
+        'BUILD_FAILED',
+        'app-contact',
+        expect.objectContaining({
+          failureDiagnosis: expect.objectContaining({
+            title: 'Test build failed',
+          }),
+        }),
+      );
     });
 
     it('replaces a generic Jenkins failure with the concrete reason from the console log', async () => {
