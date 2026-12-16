@@ -2,6 +2,9 @@ default_platform(:ios)
 
 # Store publishing lane for the Super App. Run from super-app/ios on a macOS
 # Jenkins agent with Xcode, CocoaPods and Fastlane installed.
+# App Store Connect API key inputs (all optional together; when omitted Fastlane
+# falls back to its normal App Store Connect authentication):
+#   ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_FILEPATH
 platform :ios do
   desc "Upload an already-built .ipa to TestFlight or App Store Connect. Pass ipa:<file> and track:<testflight|appstore>."
   lane :deploy_store do |options|
@@ -18,19 +21,38 @@ platform :ios do
       UI.user_error!("Invalid iOS store destination '#{destination}'. Use testflight or appstore.")
     end
 
+    api_key = nil
+    key_id = ENV["ASC_KEY_ID"].to_s.strip
+    issuer_id = ENV["ASC_ISSUER_ID"].to_s.strip
+    key_file = ENV["ASC_KEY_FILEPATH"].to_s.strip
+    if !key_id.empty? && !issuer_id.empty? && !key_file.empty?
+      UI.user_error!("App Store Connect API key file not found at #{key_file}") unless File.exist?(key_file)
+      api_key = app_store_connect_api_key(
+        key_id: key_id,
+        issuer_id: issuer_id,
+        key_filepath: key_file,
+        duration: 1200,
+        in_house: false
+      )
+    end
+
     if destination == "appstore"
-      deliver(
+      upload_options = {
         ipa: ipa_path,
         submit_for_review: false,
         automatic_release: false,
         force: true
-      )
+      }
+      upload_options[:api_key] = api_key if api_key
+      deliver(**upload_options)
       UI.success("Uploaded #{ipa_path} to App Store Connect (App Store).")
     else
-      pilot(
+      upload_options = {
         ipa: ipa_path,
         skip_waiting_for_build_processing: true
-      )
+      }
+      upload_options[:api_key] = api_key if api_key
+      pilot(**upload_options)
       UI.success("Uploaded #{ipa_path} to TestFlight.")
     end
   end

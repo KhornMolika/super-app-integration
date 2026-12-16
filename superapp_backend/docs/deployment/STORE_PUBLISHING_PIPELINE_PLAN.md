@@ -28,8 +28,9 @@ CI/CD flow for promoting a verified official SuperApp release to **Google Play S
   - Create a **Google Play Service Account JSON** key with release permissions and store it in Jenkins as secret file credential `google-play-json-key` (overridable with `PLAY_SERVICE_ACCOUNT_CREDENTIALS_ID`).
   - Jenkins agent needs `fastlane` installed for the upload step (Flutter compile runs in the Docker image as in the release build).
 - **iOS (App Store / TestFlight):**
-  - Provision a **macOS Jenkins agent** (or macOS runner) with Xcode + CocoaPods + Fastlane — Linux Docker containers cannot compile iOS `.ipa` binaries. The pipeline fails clearly if `PLATFORM=IOS` runs on a non-macOS agent.
-  - Configure **App Store Connect API Key** (`.p8`, Key ID, Issuer ID) and signing certificates / provisioning profiles (e.g., Fastlane `match`).
+  - Provision a **macOS Jenkins agent** (or macOS runner) with Xcode + CocoaPods + Fastlane — Linux Docker containers cannot compile iOS `.ipa` binaries. The pipeline fails clearly if `PLATFORM=IOS` runs on a non-macOS agent. The job should be pinned to a macOS node (e.g. label `macos`) when enabling iOS.
+  - Configure the **App Store Connect API Key**: store the `.p8` file in Jenkins as secret file credential `app-store-connect-api-key` (overridable with `APP_STORE_CONNECT_API_KEY_CREDENTIALS_ID`), and provide `APP_STORE_CONNECT_KEY_ID` / `APP_STORE_CONNECT_ISSUER_ID` as job parameters or environment values. The iOS Fastfile passes `app_store_connect_api_key(...)` to `pilot` (TestFlight) / `deliver` (App Store review submission).
+  - Install the Apple Distribution signing certificate and provisioning profile (or use Fastlane `match`) in the macOS agent's login keychain so `flutter build ipa` can sign the archive.
 
 ---
 

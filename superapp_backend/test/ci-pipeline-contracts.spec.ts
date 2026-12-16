@@ -232,6 +232,7 @@ describe('CI Pipeline & Provisioning Contracts (M2 F6)', () => {
       expect(storeParamsXml).toContain('<name>STORE_VERSION_NAME</name>');
       expect(storeParamsXml).toContain('<name>STORE_BUILD_NUMBER</name>');
       expect(storeParamsXml).toContain('<name>PLATFORM</name>');
+      expect(storeParamsXml).toContain('<name>APP_STORE_CONNECT_API_KEY_CREDENTIALS_ID</name>');
       expect(storeParamsXml).toContain('store-publish-callback');
       expect(readText(SYNC_JENKINS_MJS)).toContain(
         "syncJob('superapp-store-publish'",

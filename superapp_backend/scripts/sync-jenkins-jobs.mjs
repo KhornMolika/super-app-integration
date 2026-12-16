@@ -497,6 +497,21 @@ function buildJobParametersXml(jobName, branch = defaultBranch) {
           <name>ANDROID_KEYSTORE_CREDENTIALS_ID</name>
           <defaultValue></defaultValue>
           <trim>true</trim>
+        </hudson.model.StringParameterDefinition>
+        <hudson.model.StringParameterDefinition>
+          <name>APP_STORE_CONNECT_API_KEY_CREDENTIALS_ID</name>
+          <defaultValue>app-store-connect-api-key</defaultValue>
+          <trim>true</trim>
+        </hudson.model.StringParameterDefinition>
+        <hudson.model.StringParameterDefinition>
+          <name>APP_STORE_CONNECT_KEY_ID</name>
+          <defaultValue></defaultValue>
+          <trim>true</trim>
+        </hudson.model.StringParameterDefinition>
+        <hudson.model.StringParameterDefinition>
+          <name>APP_STORE_CONNECT_ISSUER_ID</name>
+          <defaultValue></defaultValue>
+          <trim>true</trim>
         </hudson.model.StringParameterDefinition>`;
   }
 
