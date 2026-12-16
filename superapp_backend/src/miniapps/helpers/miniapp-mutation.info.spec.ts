@@ -141,6 +141,24 @@ describe('Edit info (PATCH /mini-apps/:id/info)', () => {
     }
   });
 
+  it('contact details save directly on an unreleased app at any stage', async () => {
+    for (const stage of ['PENDING_REVIEW', 'TESTING', 'READY_TO_PUBLISH']) {
+      const { helper } = setup();
+      const app = nova({
+        appStatus: 'DRAFT',
+        versionStage: stage,
+        lifecycleStatus: 'DRAFT',
+      });
+      await helper.updateInfo(app, {
+        supportEmail: 'help@nova.kh',
+        teamTelegramChatId: '-100200',
+      });
+      expect(app.supportEmail).toBe('help@nova.kh');
+      expect(app.alertTelegramChatId).toBe('-100200');
+      expect(app.pendingRevision).toBeNull();
+    }
+  });
+
   it('a second listing edit updates the version in review, not a new one', async () => {
     const { helper } = setup();
     const app = nova({ currentReleaseVersion: '1.2.0' });

@@ -115,12 +115,60 @@ describe('normalizeScanReport', () => {
       }),
     );
     expect(r.status).toBe('FAILED');
-    expect(r.checks!.dependency_scan.passed).toBe(false);
+    expect(r.checks!.capability_gate.passed).toBe(false);
+    expect(r.checks!.dependency_scan.passed).toBe(true);
+    expect(r.checks!.dependency_scan.details).toMatch(/Skipped/);
     const f = r.findings!.find((x) => x.id === 'HOST_COMPATIBILITY_ERROR');
-    expect(f).toMatchObject({ severity: 'HIGH', category: 'DEPENDENCY' });
+    expect(f).toMatchObject({
+      severity: 'HIGH',
+      category: 'HOST_COMPATIBILITY',
+      engineId: 'capability_gate',
+      metadata: expect.objectContaining({
+        offendingPackages: expect.arrayContaining(['flutter_html', 'csslib']),
+        conflicts: expect.arrayContaining([expect.stringContaining('version solving failed')]),
+      }),
+    });
     expect(f?.description).toContain('flutter_html');
     expect(f?.description).toContain('csslib');
-    expect(f?.description).toContain('version solving failed');
+  });
+
+  it('classifies a missing pub registry credential as a scan environment failure, not host compatibility', () => {
+    const pubError =
+      'Resolving dependencies...\n' +
+      'Saved credential for "https://192.168.1.6:8443/repository/pub-group/" pub repository requires environment variable named "FSA_PUB_TOKEN" but not defined.\n' +
+      'Failed to update packages.';
+    const r = normalizeScanReport(
+      clean({
+        trivy: { Results: [] },
+        dependenciesResolved: false,
+        dependencyNote: pubError,
+        errors: { dependency_scan: pubError },
+      }),
+    );
+    expect(r.status).toBe('FAILED');
+    expect(r.checks!.dependency_scan.passed).toBe(false);
+    expect(r.checks!.capability_gate.passed).toBe(true);
+    expect(r.findings!.some((f) => f.id === 'HOST_COMPATIBILITY_ERROR')).toBe(false);
+    const f = r.findings!.find((x) => x.id === 'PUB_REGISTRY_AUTH_ERROR');
+    expect(f).toMatchObject({
+      severity: 'HIGH',
+      category: 'SCAN_ENVIRONMENT',
+      engineId: 'dependency_scan',
+      title: 'Registry credential missing on scan runner',
+      metadata: expect.objectContaining({
+        missingEnvVar: 'FSA_PUB_TOKEN',
+        registryUrl: 'https://192.168.1.6:8443/repository/pub-group/',
+        offendingPackages: [],
+        conflicts: [],
+      }),
+    });
+    expect(f?.description).toMatch(/not a dependency conflict/i);
+    expect((f as any)?.metadata?.responsibleParty).toBe('PLATFORM');
+    expect((f as any)?.metadata?.diagnostics).not.toEqual(
+      expect.arrayContaining([expect.stringContaining('Saved credential')]),
+    );
+    expect(f?.recommendation).toMatch(/Reviewer \/ Platform team fix/);
+    expect(f?.recommendation).toMatch(/no pubspec\.yaml change is required/i);
   });
 
   it('a check whose tool could not run fails the scan (never a silent pass)', () => {

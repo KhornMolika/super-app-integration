@@ -320,6 +320,30 @@ export class MailService {
     });
   }
 
+  async sendIssueNotificationEmail(
+    toEmail: string,
+    appName: string,
+    version: string,
+    model: import('../helpers/issue-notification.helper').IssueNotificationModel,
+    detailsUrl: string,
+  ): Promise<MailDispatchResult> {
+    const template = {
+      ...MailTemplateHelper.renderIssueNotificationEmail(
+        appName,
+        version,
+        model,
+        detailsUrl,
+      ),
+      from: `SuperApp Security Governance <${this.fromEmail}>`,
+    };
+    return this.dispatchLifecycleNotification(toEmail, template, {
+      dummyLog: `[DUMMY] Would have sent issue notification email to ${toEmail} for ${appName}`,
+      skippedLog: `[SKIPPED] Skipped issue notification email to mock/test address: ${toEmail}`,
+      successLog: `Issue notification email sent to ${toEmail} for app ${appName}`,
+      errorLog: `Failed to send issue notification email to ${toEmail}`,
+    });
+  }
+
   async sendFailureDiagnosisEmail(
     toEmail: string,
     appName: string,

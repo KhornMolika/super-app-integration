@@ -1,4 +1,8 @@
 import React from 'react';
+import {
+  normalizeSecurityFinding,
+  type DisplaySecurityFinding,
+} from '@/lib/security-finding';
 
 /**
  * One status per question (DATABASE_SCHEMA_MASTER_PLAN.md, Phase 6):
@@ -39,12 +43,17 @@ export interface StatusSubject {
   pendingRevision?: {
     version?: string | null;
     revisionStatus?: string | null;
+    validationStatus?: string | null;
+    validationReport?: any;
+    validationErrors?: any;
     [key: string]: unknown;
   } | null;
   lifecycleStatus?: string;
   availabilityStatus?: string;
   validationStatus?: string;
   validationStages?: any;
+  validationErrors?: any;
+  validationReport?: any;
   buildStatus?: string;
   buildStages?: any;
   buildError?: string | null;
@@ -134,15 +143,15 @@ const OLD_LIFECYCLE_STAGE: Record<string, string> = {
 
 /** Stage of the version being worked on, or null when nothing is in progress. */
 export function versionStageOf(app: StatusSubject): string | null {
-  if (app.versionStage !== undefined) {
-    if (app.versionStage) return up(app.versionStage);
-    const revStage = up(app.pendingRevision?.revisionStatus);
-    return revStage || null;
-  }
+  const status = appStatusOf(app);
+  // A live/suspended app's pending revision is the source of truth. The
+  // response's versionStage can lag behind a just-completed action (for
+  // example requester Fail Testing moving the revision to DRAFT).
   const revStage = up(app.pendingRevision?.revisionStatus);
-  if (revStage && appStatusOf(app) !== 'DRAFT') return revStage;
+  if (revStage && status !== 'DRAFT') return revStage;
+  if (app.versionStage !== undefined) return app.versionStage ? up(app.versionStage) : null;
   // An older response: an unreleased app's lifecycle is its version's stage
-  if (appStatusOf(app) !== 'DRAFT') return null;
+  if (status !== 'DRAFT') return null;
   const lifecycle = lifecycleOf(app);
   return OLD_LIFECYCLE_STAGE[lifecycle] ?? (STAGE[lifecycle] ? lifecycle : 'DRAFT');
 }
@@ -259,7 +268,13 @@ const POST_SCAN_STAGES = new Set([
  * scanning/building must not advance the canonical version stage.
  */
 export function runActivityOf(app: StatusSubject): RunActivity | null {
-  const validation = up(app.validationStatus);
+  const revisionActive =
+    appStatusOf(app) !== 'DRAFT' &&
+    app.pendingRevision &&
+    typeof app.pendingRevision === 'object';
+  const validation = up(
+    revisionActive ? app.pendingRevision?.validationStatus : app.validationStatus,
+  );
   const stage = versionStageOf(app);
   const scan = stageProgress(app.validationStages);
   const scanActive =
@@ -278,6 +293,38 @@ export function runActivityOf(app: StatusSubject): RunActivity | null {
       tone: 'progress',
       pulse: true,
       title: `Security scan in progress${detail ? `: ${detail}` : ''}`,
+    };
+  }
+
+  const scanFailed =
+    validation === 'FAILED' && !(stage && POST_SCAN_STAGES.has(stage));
+  if (scanFailed) {
+    const source: any = revisionActive ? app.pendingRevision : app;
+    const findings: DisplaySecurityFinding[] = Array.isArray(
+      source?.validationReport?.findings,
+    )
+      ? source.validationReport.findings.map((finding: any) =>
+          normalizeSecurityFinding(finding),
+        )
+      : [];
+    const first =
+      findings.find(
+        (f) =>
+          (up(f.severity) === 'CRITICAL' || up(f.severity) === 'HIGH') &&
+          f.title,
+      ) || findings.find((f) => f.title);
+    const errorKeys =
+      source?.validationErrors && typeof source.validationErrors === 'object'
+        ? Object.keys(source.validationErrors)
+        : [];
+    const reason = first?.title || (errorKeys.length ? String(errorKeys[0]).replace(/_/g, ' ') : '');
+    return {
+      kind: 'scan',
+      label: 'Scan failed',
+      tone: 'danger',
+      title: reason
+        ? `Security scan failed: ${reason}. Open scan details to review the issue.`
+        : 'Security scan failed. Open scan details to review the findings.',
     };
   }
 
@@ -378,7 +425,7 @@ export function RunActivityBadge({
     size === 'md' ? 'px-3 py-1 text-xs' : 'px-2.5 py-0.5 text-xs'
   }`;
 
-  if (onClick && info.kind === 'build') {
+  if (onClick) {
     return (
       <button
         type="button"

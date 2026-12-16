@@ -8,16 +8,12 @@ import { toast } from '@/components/ui/Toast';
 import ChangesRequestedBanner from '@/components/miniapp-detail/ChangesRequestedBanner';
 import { AppLogoAvatar } from '@/components/ui/AppLogoAvatar';
 import { LoadingScreen } from '@/components/ui/LoadingScreen';
-import { useAuth } from '@/lib/auth';
-import { getAllowedActions } from '@/components/miniapp-detail/miniappActions';
-import { toAccessLevel } from '@/lib/miniappAccess';
+import { versionStageOf } from '@/components/miniapp-detail/MiniAppStatusBadges';
 import {
   ArrowLeft,
   AlertTriangle,
-  CheckCircle2,
   ShieldAlert,
-  ClipboardList,
-  Sparkles,
+  PencilLine,
 } from 'lucide-react';
 import { forMiniApp, useLiveRefresh } from '@/lib/realtime';
 import { miniAppPathKey } from '@/lib/miniapp-routes';
@@ -26,7 +22,6 @@ import { useCanonicalMiniAppPath } from '@/hooks/useCanonicalMiniAppPath';
 function MiniAppRemediationPageContent() {
   const params = useParams();
   const id = params?.id as string;
-  const { user, role, can } = useAuth();
 
   const [miniApp, setMiniApp] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -87,24 +82,21 @@ function MiniAppRemediationPageContent() {
     );
   }
 
-  const actions = getAllowedActions(miniApp, {
-    role,
-    userId: user?.id,
-    can,
-    access: toAccessLevel(miniApp.myAccess),
-  });
+  const stage = versionStageOf(miniApp);
+  const isDraftStage = stage === 'DRAFT';
+  const needsRevert = stage === 'CHANGES_REQUESTED';
 
-  const handleResubmit = async (
-    resolutions: Array<{ id: string; resolved: boolean; resolutionNote?: string }>
-  ) => {
+  const handleRevertToDraft = async () => {
     try {
       setIsSubmitting(true);
-      await miniappsApi.triggerAction(routeKey, 'submit', undefined, { checklistResolutions: resolutions });
-      toast.success('Remediated checklist submitted for review successfully!', 'Resubmission Sent');
-      await fetchApp();
+      await miniappsApi.triggerAction(routeKey, 'revert-to-draft');
+      toast.success(
+        'Version returned to Draft. Edit the app, then submit it for review again.',
+        'Reverted to Draft',
+      );
+      await fetchApp(true);
     } catch (err: any) {
-      console.error('Failed to submit remediation:', err);
-      toast.error(err?.message || 'Failed to submit remediation checklist.', 'Submission Failed');
+      toast.error(err?.message || 'Failed to revert version to Draft.', 'Revert Failed');
     } finally {
       setIsSubmitting(false);
     }
@@ -171,24 +163,31 @@ function MiniAppRemediationPageContent() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2 self-start sm:self-auto">
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
             <AlertTriangle className="w-3.5 h-3.5 text-amber-500" />
             <span>Remediation Workspace</span>
           </span>
+          {isDraftStage && (
+            <Link
+              href={`/miniapps/register?draftId=${encodeURIComponent(String(miniApp.id || routeKey))}`}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-brand-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-brand-700"
+            >
+              <PencilLine className="w-3.5 h-3.5" />
+              <span>Edit app</span>
+            </Link>
+          )}
         </div>
       </div>
 
       {/* Full Remediation Checklist Banner Component in Standalone Mode */}
       <ChangesRequestedBanner
-        miniAppId={routeKey}
-        status={miniApp.status}
+        status={isDraftStage ? 'CHANGES_REQUESTED' : miniApp.status}
         structuredFeedback={miniApp.structuredFeedback}
         legacyReason={miniApp.rejectionReason || miniApp.changesRequestedReason}
-        isOwnerOrMaintainer={actions.isOwner || actions.submit}
         isSubmitting={isSubmitting}
-        onResubmit={handleResubmit}
-        isStandalonePage={true}
+        requireRevert={needsRevert}
+        onRevertToDraft={handleRevertToDraft}
       />
     </div>
   );

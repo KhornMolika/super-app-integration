@@ -182,6 +182,10 @@ export class JenkinsService {
     const requiredCapsStr = (options.requiredCapabilities || []).join(',');
     const checksStr = (options.checks || []).join(',');
     const allowLocalStr = options.allowLocal ? 'true' : 'false';
+    const isProd = isProductionRuntime(
+      process.env,
+      this.configService.get<string>('ENVIRONMENT'),
+    );
 
     const params = new URLSearchParams({
       MINIAPP_ID: options.miniAppId,
@@ -218,6 +222,21 @@ export class JenkinsService {
       CALLBACK_TOKEN: this.callbackToken(),
       ALLOW_LOCAL: allowLocalStr,
     });
+
+    // The scan pipeline runs `dart pub token add "$PUB_GATEWAY_URL"` and
+    // resolves published mini-app packages from the environment-specific pub
+    // gateway. Pass it explicitly so dev/LAN scans do not fall back to the
+    // production gateway or a stale previous build parameter.
+    const pubGatewayUrl = (
+      this.configService.get<string>('SUPER_APP_PUB_URL') || ''
+    )
+      .trim()
+      .replace(/\/+$/, '');
+    const validPubGateway =
+      /^https?:\/\/[A-Za-z0-9._:-]+(?:\/[A-Za-z0-9._~%/-]*)?$/.test(
+        pubGatewayUrl,
+      ) && (!isProd || pubGatewayUrl.startsWith('https://'));
+    if (validPubGateway) params.set('PUB_GATEWAY_URL', pubGatewayUrl);
 
     const methodJobMap: Record<string, string> = {
       WEBVIEW: 'miniapp-validation-webview',

@@ -5,7 +5,6 @@ import {
   Download,
   Edit3,
   Eye,
-  FileDiff,
   Hammer,
   MessageSquare,
   MessageSquareWarning,
@@ -168,5 +167,4 @@ export function listedActionEntries(app: unknown): MiniAppActionEntry[] {
 
 export const EXTRA_NAV_ICONS = {
   feedback: MessageSquare,
-  review: FileDiff,
 };

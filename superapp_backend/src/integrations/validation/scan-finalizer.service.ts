@@ -21,6 +21,11 @@ import {
   resolveOperationalIssues,
 } from '../../miniapps/helpers/operational-issue.helper';
 import {
+  buildIssueNotificationModel,
+  formatIssueNotificationMessage,
+  issueNotificationMetadata,
+} from '../../notifications/helpers/issue-notification.helper';
+import {
   NotificationsService,
   MailService,
   PipelinePacerService,
@@ -32,6 +37,10 @@ import { getDefaultChecksForMethod } from './validation-stage.catalog';
 import { ScannedArtifactPublisherService } from './scanned-artifact-publisher.service';
 import { PubspecInjectorService } from '../flutter/pubspec-injector.service';
 import { persistAppVersions } from '../../miniapps/versions/miniapp-versions.service';
+import {
+  normalizeStoredScanStages,
+  normalizeStoredValidationReport,
+} from './helpers/scan-report-display.helper';
 
 @Injectable()
 export class ScanFinalizerService {
@@ -180,7 +189,7 @@ export class ScanFinalizerService {
       ? 'FAILED'
       : 'PASSED';
 
-    app.validationReport = {
+    app.validationReport = normalizeStoredValidationReport({
       score,
       status: overallStatus,
       method,
@@ -193,7 +202,11 @@ export class ScanFinalizerService {
       engine: 'DYNAMIC_LOCAL_SECURITY_ENGINE',
       fallbackFromJenkins: Boolean(fallbackReason),
       fallbackReason: fallbackReason || null,
-    };
+    });
+    app.validationStages = normalizeStoredScanStages(
+      app.validationStages,
+      app.validationReport,
+    );
 
     const hasPendingRevision = Boolean(app.pendingRevision);
 
@@ -380,29 +393,62 @@ export class ScanFinalizerService {
         validationReport: app.validationReport,
       });
 
+      const detailsUrl = `${this.backofficeBaseUrl}/miniapps/${app.id}`;
+      const issueModel = buildIssueNotificationModel({
+        appName: app.name || app.appId || 'MiniApp',
+        findings: findings.filter((f: any) => f.category !== 'REPORT'),
+        detailsUrl,
+        actionLabel: 'View security findings',
+      });
+      const totalIssues = issueModel.blocks.reduce(
+        (sum, block) => sum + block.issueCount,
+        0,
+      );
+      const firstCheckName = issueModel.blocks[0]?.checkName || 'Security validation';
       await this.notificationsService.createNotification(
         app.ownerId || '',
-        'Automated Validation Failed',
-        `${app.name || 'MiniApp'} failed automated ${method} security checks with ${actionableFindings.length} issue(s) across security engines. Status reset to DRAFT.`,
+        `${firstCheckName} failed — ${totalIssues} issue${totalIssues === 1 ? '' : 's'}`,
+        formatIssueNotificationMessage(issueModel),
         'ISSUE_CREATED',
         app.id,
+        issueNotificationMetadata(issueModel, {
+          appName: app.name || app.appId,
+          score,
+          detailsUrl,
+        }),
       );
 
       const targetFailedEmail =
         app.supportEmail || app.owner?.email || (app as any).ownerEmail;
       if (targetFailedEmail) {
-        await this.mailService.sendValidationFailedEmail(
-          targetFailedEmail,
-          app.name || app.appId,
-          score,
-          actionableFindings.map((f) => ({
-            severity: f.severity,
-            title: f.title,
-            description: f.description,
-            recommendation: f.recommendation,
-          })),
-          `${this.backofficeBaseUrl}/miniapps/${app.id}`,
-        );
+        try {
+          if (typeof this.mailService.sendIssueNotificationEmail === 'function') {
+            await this.mailService.sendIssueNotificationEmail(
+              targetFailedEmail,
+              app.name || app.appId,
+              String((app.pendingRevision as any)?.version || ''),
+              issueModel,
+              detailsUrl,
+            );
+          } else {
+            await this.mailService.sendValidationFailedEmail(
+              targetFailedEmail,
+              app.name || app.appId,
+              score,
+              actionableFindings.map((f) => ({
+                severity: f.severity,
+                title: f.title,
+                description: f.description,
+                recommendation: f.recommendation,
+              })),
+              detailsUrl,
+            );
+          }
+        } catch (mailErr: any) {
+          this.logger.warn(
+            `Failed to deliver issue notification email for ${app.id}: ${mailErr?.message || mailErr}`,
+          );
+        }
       }
 
       await this.auditService.log({

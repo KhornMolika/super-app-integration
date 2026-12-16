@@ -22,6 +22,8 @@ export interface CleanDropdownProps {
   buttonClassName?: string;
   valueClassName?: string;
   dropdownWidth?: string;
+  /** Make the floating menu the same width as its trigger field. */
+  matchTriggerWidth?: boolean;
 }
 
 export function CleanDropdown({
@@ -35,6 +37,7 @@ export function CleanDropdown({
   buttonClassName = '',
   valueClassName = 'text-slate-800 dark:text-slate-100',
   dropdownWidth = 'w-64',
+  matchTriggerWidth = false,
 }: CleanDropdownProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
@@ -63,8 +66,9 @@ export function CleanDropdown({
       ...(openUpward
         ? { bottom: window.innerHeight - rect.top + 8 }
         : { top: rect.bottom + 8 }),
+      ...(matchTriggerWidth ? { width: rect.width } : {}),
     });
-  }, [align]);
+  }, [align, matchTriggerWidth]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -139,7 +143,7 @@ export function CleanDropdown({
         )}
 
         <svg
-          className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-200 ml-0.5 shrink-0 ${
+          className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-200 ml-auto shrink-0 ${
             isOpen ? 'rotate-180 text-brand-600 dark:text-brand-400' : ''
           }`}
           fill="none"
@@ -157,7 +161,7 @@ export function CleanDropdown({
           <div
             ref={menuRef}
             style={menuStyle}
-            className={`${dropdownWidth} max-w-[90vw] bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-2xl p-2 animate-in fade-in-0 zoom-in-95 duration-150`}
+            className={`${matchTriggerWidth ? '' : dropdownWidth} max-w-[90vw] bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-2xl p-2 animate-in fade-in-0 zoom-in-95 duration-150`}
             role="listbox"
           >
             {/* Header */}

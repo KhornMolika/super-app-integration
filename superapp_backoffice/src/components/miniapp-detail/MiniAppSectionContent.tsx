@@ -16,6 +16,7 @@ interface MiniAppSectionContentProps {
   id: string;
   formData: MiniAppDetailFormData;
   canPublish?: boolean;
+  canEdit?: boolean;
   onStartNewVersion?: () => void;
   canStartNewVersion?: boolean;
   onRefreshApp?: () => Promise<void> | void;
@@ -26,10 +27,18 @@ export function MiniAppSectionContent({
   id,
   formData,
   canPublish = false,
+  canEdit = false,
   onRefreshApp,
 }: MiniAppSectionContentProps) {
   if (activeTab === 'basic') {
-    return <MiniAppBasicDetails id={id} formData={formData} />;
+    return (
+      <MiniAppBasicDetails
+        id={id}
+        formData={formData}
+        canEdit={canEdit}
+        onRefreshApp={onRefreshApp}
+      />
+    );
   }
 
   if (activeTab === 'integration') {

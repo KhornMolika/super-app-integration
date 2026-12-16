@@ -971,7 +971,7 @@ export class MiniappsController {
   async getVersions(
     @Param('id', MiniAppIdentifierPipe) id: string,
     @Req() req: any,
-    @Query() query: PaginationQueryDto,
+    @Query() query: PaginationQueryDto & { status?: string; type?: string },
   ) {
     await this.require(id, req, MiniAppAccess.VIEW);
     return this.miniappService.getVersionHistory(id, req.user, query);
@@ -1022,6 +1022,18 @@ export class MiniappsController {
   ) {
     await this.require(id, req, MiniAppAccess.VIEW);
     return this.miniappService.getVersionReport(id, version);
+  }
+
+  /** Read-only detail for one version (snapshot, integration, capabilities, security). */
+  @Get(':id/versions/:version')
+  @RequirePermissions('miniapp:read')
+  async getVersionDetail(
+    @Param('id', MiniAppIdentifierPipe) id: string,
+    @Param('version') version: string,
+    @Req() req: any,
+  ) {
+    await this.require(id, req, MiniAppAccess.VIEW);
+    return this.miniappService.getVersionDetail(id, version);
   }
 
   @Get(':id/diff')

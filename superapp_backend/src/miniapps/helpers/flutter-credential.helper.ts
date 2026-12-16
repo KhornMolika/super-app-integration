@@ -115,7 +115,7 @@ export function extractDecryptedGitToken(
  * Sanitizes a single integrationConfig dictionary by replacing sensitive credentials
  * with masked strings and setting boolean presence indicators.
  */
-function sanitizeConfigDictionary(
+export function sanitizeConfigDictionary(
   config: FlutterIntegrationConfig | null | undefined,
 ): FlutterIntegrationConfig | null | undefined {
   if (!config || typeof config !== 'object') return config;

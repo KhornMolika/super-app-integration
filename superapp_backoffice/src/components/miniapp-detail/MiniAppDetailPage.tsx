@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { normalizeSecurityFinding } from '@/lib/security-finding';
 import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/lib/auth';
@@ -9,7 +10,6 @@ import SubmissionModal from '@/components/ui/SubmissionModal';
 import BuildProgressModal from '@/components/ui/BuildProgressModal';
 import ReasonPromptModal from '@/components/ui/ReasonPromptModal';
 import StructuredReviewDecisionModal from '@/components/ui/StructuredReviewDecisionModal';
-import { RevisionReviewModal } from '@/components/review/RevisionReviewModal';
 import { IntegrationMethod } from '@/types/miniapp.types';
 import { hasVersionHistory, resolveMiniAppTab, type MiniAppTabType } from '@/lib/miniapp-detail-tabs';
 import { miniAppPathKey } from '@/lib/miniapp-routes';
@@ -57,8 +57,6 @@ export function MiniAppDetailPage() {
     startValidationWatch,
     buildModalState,
     setBuildModalState,
-    isReviewDiffOpen,
-    setIsReviewDiffOpen,
     openSandboxPreview,
   } = useMiniAppDetail(id, can);
 
@@ -112,6 +110,27 @@ export function MiniAppDetailPage() {
     if (params.get('preview') === '1') return;
     updatePreviewUrl(true, previewTab);
   }, [showPreview, formData.id, previewTab, updatePreviewUrl]);
+
+  const handleOpenScanModal = useCallback(() => {
+    const stages = (formData as any).validationStages || {};
+    const validationStatus = String(formData.validationStatus || '').toUpperCase();
+    const failed = validationStatus === 'FAILED';
+    const firstRawFinding = (formData as any).validationReport?.findings?.[0];
+    const firstFinding = firstRawFinding
+      ? normalizeSecurityFinding(firstRawFinding)
+      : null;
+    setModalState((prev) => ({
+      ...prev,
+      isOpen: true,
+      status: failed ? 'failed-scan' : 'loading',
+      message: failed
+        ? firstFinding?.description || firstFinding?.title || 'Security scan failed. Review the failed checks below.'
+        : prev.message,
+      stages,
+      securityChecks: (formData as any).securityChecks || prev.securityChecks,
+      integrationMethod: formData.integrationMethod || prev.integrationMethod,
+    }));
+  }, [formData, setModalState]);
 
   const handleOpenSandbox = useCallback(() => {
     setPreviewTab('sandbox');
@@ -295,8 +314,8 @@ export function MiniAppDetailPage() {
           onDelete={handleDelete}
           onDeletePermanently={() => handleDeletePermanently()}
           onOpenSandbox={handleOpenSandbox}
-          onOpenReviewDiff={() => router.push(`/miniapps/${routeKey}/review`)}
           onOpenBuildModal={openBuildModal}
+          onOpenScanModal={handleOpenScanModal}
           isSubmitting={isSubmitting}
         />
 
@@ -312,6 +331,7 @@ export function MiniAppDetailPage() {
             id={routeKey}
             formData={formData}
             canPublish={can('miniapp:approve')}
+            canEdit={Boolean(actions.editContact || actions.edit)}
             onRefreshApp={() => fetchApp(false, true)}
             canStartNewVersion={Boolean(actions.edit && actions.isLive && !formData.pendingRevision)}
             onStartNewVersion={() => {
@@ -360,20 +380,6 @@ export function MiniAppDetailPage() {
         />
       </div>
 
-      {isReviewDiffOpen && (
-        <RevisionReviewModal
-          isOpen={isReviewDiffOpen}
-          onClose={() => setIsReviewDiffOpen(false)}
-          miniAppId={routeKey}
-          miniAppName={formData.name}
-          scanFailed={actions.scanFailed}
-          onSuccess={() => {
-            setIsReviewDiffOpen(false);
-            fetchApp();
-          }}
-        />
-      )}
-
       <SubmissionModal
         state={modalState}
         mode="manage"
@@ -389,6 +395,10 @@ export function MiniAppDetailPage() {
         onSuccessContinue={() => {
           setModalState((prev) => ({ ...prev, isOpen: false }));
           fetchApp();
+        }}
+        onOpenSecurityReport={() => {
+          setModalState((prev) => ({ ...prev, isOpen: false }));
+          router.push(`/miniapps/${routeKey}/security`);
         }}
       />
 

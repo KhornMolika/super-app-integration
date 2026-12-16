@@ -658,14 +658,6 @@ function MiniAppsContent() {
             variant: 'warning',
           });
         }
-        if (app.pendingRevision) {
-          const Icon = EXTRA_NAV_ICONS.review;
-          items.push({
-            label: 'Review diff',
-            href: miniAppPath(app, '/review'),
-            icon: <Icon className="h-4 w-4" />,
-          });
-        }
       };
       for (const { key, enabled, reason } of listedActionEntries(app)) {
         const meta = MINIAPP_ACTION_META[key];

@@ -53,7 +53,11 @@ import {
   SortOrder,
   PaginationQueryDto,
 } from '../common/dto/pagination-query.dto';
-import { maskMiniAppCredentials } from './helpers/flutter-credential.helper';
+import {
+  maskMiniAppCredentials,
+  sanitizeConfigDictionary,
+} from './helpers/flutter-credential.helper';
+import { versionRowType } from './status/version-row-type';
 import {
   AccessSubject,
   isSuperAdmin,
@@ -70,6 +74,10 @@ import {
 } from '../integrations/validation/scanned-artifact-publisher.service';
 import { versionsServiceFor, persistAppVersions } from './versions/miniapp-versions.service';
 import { stageOfLifecycle } from './status/app-status';
+import {
+  normalizeStoredScanStages,
+  normalizeStoredValidationReport,
+} from '../integrations/validation/helpers/scan-report-display.helper';
 
 const MINIAPP_UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -1306,7 +1314,7 @@ export class MiniappsService implements OnApplicationBootstrap {
   ) {
     const app = await this.findOne(id);
     if (!app) throw new BadRequestException('App not found');
-    return this.lifecycleHelper.failTesting(
+    await this.lifecycleHelper.failTesting(
       app,
       decision,
       actorId,
@@ -1314,6 +1322,9 @@ export class MiniappsService implements OnApplicationBootstrap {
       (mId, aId, aType, t, d, aAction, oVal, nVal) =>
         this.logActivity(mId, aId, aType, t, d, aAction, oVal, nVal),
     );
+    // Re-read after the write so the response carries the recomputed
+    // versionStage, pendingRevision and allowedActions for the caller.
+    return (await this.findOne(id)) ?? app;
   }
 
   async activate(id: string, actorId: string) {
@@ -1508,7 +1519,7 @@ export class MiniappsService implements OnApplicationBootstrap {
   async getVersionHistory(
     id: string,
     user?: any,
-    query: PaginationQueryDto = new PaginationQueryDto(),
+    query: PaginationQueryDto & { status?: string; type?: string } = new PaginationQueryDto(),
   ) {
     const app = await this.findOne(id);
     if (!app) throw new NotFoundException('MiniApp not found');
@@ -1516,21 +1527,218 @@ export class MiniappsService implements OnApplicationBootstrap {
 
     const allVersions: any[] = result.versions || [];
     await this.resolveReleasedByNames(allVersions);
+    const up = (value: unknown) => String(value || '').trim().toUpperCase();
+    const statusFilter = up(query.status);
+    const typeFilter = up(query.type);
+    const search = String(query.search || '').trim().toLowerCase();
+    let filteredVersions = allVersions;
+    if (statusFilter && statusFilter !== 'ALL') {
+      filteredVersions = filteredVersions.filter(
+        (v) =>
+          up(v.status) === statusFilter ||
+          up(v.reviewStatus) === statusFilter ||
+          (statusFilter === 'TESTING' && up(v.type) === 'TEST'),
+      );
+    }
+    if (typeFilter && typeFilter !== 'ALL') {
+      filteredVersions = filteredVersions.filter(
+        (v) => up(v.type) === typeFilter,
+      );
+    }
+    if (search) {
+      filteredVersions = filteredVersions.filter((v) =>
+        [v.version, v.changelog, v.packageName, v.gitRef, v.endpointUrl, v.urlScheme, v.sourceType]
+          .filter(Boolean)
+          .some((field) => String(field).toLowerCase().includes(search)),
+      );
+    }
     const page = Math.max(1, query.page || 1);
     const limit = Math.max(1, query.limit || 20);
     const skip = (page - 1) * limit;
 
     if (query.sortOrder === 'ASC') {
-      allVersions.reverse();
+      filteredVersions = [...filteredVersions].reverse();
     }
 
-    const pagedVersions = allVersions.slice(skip, skip + limit);
-    const meta = buildPaginationMeta(allVersions.length, page, limit);
+    const pagedVersions = filteredVersions.slice(skip, skip + limit);
+    const meta = buildPaginationMeta(filteredVersions.length, page, limit);
 
     return {
       ...result,
       versions: pagedVersions,
       meta,
+    };
+  }
+
+  /**
+   * Read-only detail for one version: version-scoped snapshot fields,
+   * integration, capabilities, security report, and build summary.
+   */
+  async getVersionDetail(id: string, version: string) {
+    const app = await this.findOne(id);
+    if (!app) throw new NotFoundException('MiniApp not found');
+    const normTarget = String(version || '').trim();
+    const candidates = [
+      normTarget,
+      normTarget.startsWith('v') ? normTarget : `v${normTarget}`,
+      normTarget.startsWith('v') ? normTarget.slice(1) : normTarget,
+    ].filter(Boolean);
+    const matchingVersion = (app.versions || []).find(
+      (v: any) =>
+        candidates.includes(String(v.version || '')) ||
+        candidates.includes(String(v.version || '').replace(/^v/i, '')),
+    );
+    if (!matchingVersion) {
+      throw new NotFoundException(`Version ${normTarget} not found`);
+    }
+
+    const pending = app.pendingRevision;
+    const pendingMatches =
+      pending &&
+      typeof pending === 'object' &&
+      candidates.includes(
+        String(
+          pending.version ||
+            pending.integrationConfig?.packageVersion ||
+            '',
+        ),
+      );
+    const revision =
+      matchingVersion.revision && typeof matchingVersion.revision === 'object'
+        ? matchingVersion.revision
+        : pendingMatches
+          ? pending
+          : null;
+    const source: any = revision || {};
+    const legal: any = app.legal || {};
+    const pick = (...values: any[]) =>
+      values.find((value) => value !== undefined && value !== null && String(value).trim() !== '');
+
+    const reportData = await this.getVersionReport(id, normTarget);
+    const integrationConfig =
+      sanitizeConfigDictionary(
+        (matchingVersion.integrationConfig ??
+          source.integrationConfig ??
+          app.integrationConfig ??
+          null) as any,
+      ) || null;
+    const capabilities =
+      matchingVersion.capabilities ||
+      matchingVersion.permissions ||
+      source.capabilities ||
+      source.permissions ||
+      app.capabilities ||
+      [];
+    const capabilityDetails = Array.isArray(
+      (matchingVersion as any).capabilityRows,
+    )
+      ? (matchingVersion as any).capabilityRows
+          .slice()
+          .sort((a: any, b: any) => (a.position ?? 0) - (b.position ?? 0))
+          .map((c: any) => ({
+            key: c.capabilityKey,
+            required: Boolean(c.required),
+            purpose: c.purpose ?? null,
+            status: c.status,
+            approvedAt: c.approvedAt ?? null,
+            declaration: c.declaration ?? null,
+          }))
+      : [];
+    const releasedByRaw =
+      matchingVersion.releasedBy ||
+      source.releasedBy ||
+      source.releasedByName ||
+      null;
+    let releasedBy = releasedByRaw;
+    if (releasedByRaw) {
+      try {
+        const identity = await this.miniappRepository.manager
+          .getRepository(Identity)
+          .findOne({
+            where: { id: releasedByRaw },
+            select: { id: true, name: true, email: true },
+          });
+        if (identity) releasedBy = identity.name || identity.email || releasedByRaw;
+      } catch {
+        // Keep the stored actor id/name.
+      }
+    }
+
+    const legalSnapshot = {
+      termsUrl: pick(source.termsUrl, legal.termsUrl) || null,
+      termsDescription:
+        pick(source.termsDescription, legal.termsDescription) || null,
+      privacyPolicyUrl:
+        pick(source.privacyPolicyUrl, legal.privacyPolicyUrl) || null,
+      privacyPolicyDescription:
+        pick(source.privacyPolicyDescription, legal.privacyPolicyDescription) ||
+        null,
+    };
+    const appSnapshot = {
+      id: app.id,
+      appId: app.appId,
+      slug: app.slug,
+      name: pick(source.name, app.name) || null,
+      logo: pick(source.logo, app.logo) || null,
+      tagline: pick(source.tagline, source.shortDescription, app.tagline) || null,
+      description:
+        pick(source.description, source.fullDescription, app.description) ||
+        null,
+      supportEmail: pick(source.supportEmail, app.supportEmail) || null,
+      targetAudience:
+        pick(source.targetAudience, app.targetAudience) || null,
+      teamName: pick(source.teamName, (app as any).teamName) || null,
+      ownerName:
+        pick(source.ownerName, (app as any).ownerName, app.owner?.name) || null,
+      ownerEmail:
+        pick(source.ownerEmail, (app as any).ownerEmail, app.owner?.email) || null,
+      legal: legalSnapshot,
+    };
+
+    return {
+      app: appSnapshot,
+      version: {
+        id: matchingVersion.id,
+        version: matchingVersion.version,
+        status: matchingVersion.status,
+        type: versionRowType(matchingVersion.status),
+        changelog: matchingVersion.changelog || source.changelog || null,
+        reviewStatus: matchingVersion.revision?.revisionStatus ?? null,
+        submittedAt:
+          matchingVersion.submittedAt || source.submittedAt || null,
+        releasedAt: matchingVersion.releasedAt || source.releasedAt || null,
+        releasedBy: releasedBy || null,
+        createdAt: matchingVersion.createdAt || null,
+        updatedAt: matchingVersion.updatedAt || null,
+        integrationMethod:
+          matchingVersion.integrationMethod ||
+          source.integrationMethod ||
+          app.integrationMethod ||
+          null,
+        integrationConfig,
+        homeWidget: matchingVersion.homeWidget ?? source.homeWidget ?? null,
+        capabilities,
+        capabilityDetails,
+        snapshotSource: revision ? 'revision' : 'current-app',
+      },
+      security: {
+        status: reportData.validationStatus || 'PENDING',
+        score: reportData.validationScore ?? null,
+        report: reportData.validationReport || null,
+        stages: reportData.validationStages || {},
+        errors: reportData.validationErrors || null,
+        checks: reportData.securityChecks || [],
+        scanRunId: reportData.scanRunId || null,
+        completedAt: reportData.completedAt || null,
+      },
+      build: {
+        status: reportData.buildStatus || 'IDLE',
+        type: reportData.buildType || 'debug',
+        error: reportData.buildError || null,
+        stages: reportData.buildStages || {},
+        apkUrl: reportData.apkUrl || null,
+        runId: reportData.buildRunId || null,
+      },
     };
   }
 
@@ -1590,19 +1798,21 @@ export class MiniappsService implements OnApplicationBootstrap {
       {};
 
     // 5. Resolve validation report data (prioritize scan run, then revision, then app)
-    const report =
+    const rawReport =
       scan?.report ||
       (isRevision ? app.pendingRevision?.validationReport : null) ||
       (isLive || isTesting ? app.validationReport : null) ||
       app.validationReport ||
       null;
+    const report = normalizeStoredValidationReport(rawReport);
 
-    const stages =
+    const rawStages =
       scan?.stages ||
       (isRevision ? app.pendingRevision?.validationStages : null) ||
       (isLive || isTesting ? app.validationStages : null) ||
       app.validationStages ||
       {};
+    const stages = normalizeStoredScanStages(rawStages, report);
 
     const status =
       scan?.status ||

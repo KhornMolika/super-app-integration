@@ -1,7 +1,96 @@
 import { TelegramInlineButton, TelegramCardMetadata } from './telegram.types';
 import type { FailureDiagnosis } from '../../helpers/failure-diagnosis.helper';
+import type { IssueNotificationModel } from '../../helpers/issue-notification.helper';
 
 export class TelegramCardHelper {
+  private static buildIssueNotificationCard(
+    model: IssueNotificationModel,
+    miniAppName: string | undefined,
+    metadata: TelegramCardMetadata | undefined,
+    detailsUrl: string,
+  ): { text: string; buttons?: TelegramInlineButton[][] } {
+    const app =
+      model.appName ||
+      miniAppName ||
+      String(metadata?.appName || metadata?.miniAppName || 'MiniApp');
+    const version = String(
+      model.appVersion || metadata?.version || metadata?.releaseVersion || '',
+    );
+
+    const blocks = (model.blocks || []).slice(0, 3).map((block) => {
+      const findings = (block.findings || []).slice(0, 3).map((finding) => {
+        const why = (finding.whyItFailed?.length
+          ? finding.whyItFailed
+          : [
+              ...(finding.diagnostics || []),
+              ...(finding.conflicts || []),
+            ]
+        ).slice(0, 5);
+        const how = (finding.howToFix?.length
+          ? finding.howToFix
+          : finding.fix
+            ? [finding.fix]
+            : []
+        ).slice(0, 5);
+        const whatHappened =
+          finding.whatHappened || finding.description || '';
+        const lines = [
+          `• <b>${this.escapeHtml(finding.title)}</b>${finding.severity ? ` (${this.escapeHtml(finding.severity)})` : ''}`,
+          finding.responsible
+            ? `  <b>Responsible:</b> ${this.escapeHtml(finding.responsible)}`
+            : '',
+          finding.missingEnvVar
+            ? `  <b>Missing credential env var:</b> <code>${this.escapeHtml(finding.missingEnvVar)}</code>`
+            : '',
+          finding.registryUrl
+            ? `  <b>Registry:</b> <code>${this.escapeHtml(finding.registryUrl)}</code>`
+            : '',
+          finding.packages?.length
+            ? `  <b>Conflicting packages:</b> ${this.escapeHtml(finding.packages.join(', '))}`
+            : '',
+          whatHappened ? `  <b>What happened</b>\n  ${this.escapeHtml(whatHappened)}` : '',
+          ...(why.length
+            ? [
+                '  <b>Why it failed</b>',
+                ...why.map((line) => `  • ${this.escapeHtml(line)}`),
+              ]
+            : []),
+          ...(how.length
+            ? [
+                '  <b>How to fix</b>',
+                ...how.map((step, idx) => `  ${idx + 1}. ${this.escapeHtml(step)}`),
+              ]
+            : []),
+          '  <b>Who is responsible</b>',
+          finding.requesterAction
+            ? `  • <b>Requester / MiniApp developer:</b> ${this.escapeHtml(finding.requesterAction)}`
+            : '',
+          finding.platformAction
+            ? `  • <b>Reviewer / Platform team:</b> ${this.escapeHtml(finding.platformAction)}`
+            : '',
+        ].filter(Boolean);
+        return lines.join('\n');
+      });
+      return `<b>${this.escapeHtml(block.checkName)} — ${this.escapeHtml(block.status)} · ${block.issueCount} issue${block.issueCount === 1 ? '' : 's'}</b>\n${findings.join('\n\n')}`;
+    });
+
+    const text = `
+🔴 <b>SECURITY ISSUES FOUND</b>
+
+📱 <b>App:</b> ${this.escapeHtml(app)}${version ? `\n🏷️ <b>Version:</b> <code>${this.escapeHtml(version)}</code>` : ''}
+
+${blocks.join('\n\n')}
+    `.trim();
+
+    const actionUrl = model.action?.url || detailsUrl;
+    return {
+      text,
+      buttons: actionUrl
+        ? [[{ text: model.action?.label || 'View findings', url: actionUrl }]]
+        : undefined,
+    };
+  }
+
   private static escapeHtml(value?: string): string {
     return String(value || '')
       .replace(/&/g, '&amp;')
@@ -77,6 +166,17 @@ ${fixes || '• Open the details in Backoffice and retry after checking the logs
       : `${baseUrl}/miniapps`;
 
     const buttons: TelegramInlineButton[][] = [];
+    const issueNotification = metadata?.issueNotification as
+      | IssueNotificationModel
+      | undefined;
+    if (issueNotification?.blocks?.length) {
+      return this.buildIssueNotificationCard(
+        issueNotification,
+        miniAppName,
+        metadata,
+        detailsUrl,
+      );
+    }
     const diagnosis = metadata?.failureDiagnosis as
       | FailureDiagnosis
       | undefined;

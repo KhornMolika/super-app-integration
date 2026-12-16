@@ -17,6 +17,7 @@ export const MINIAPP_ACTIONS = [
   'view',
   'sandbox',
   'edit',
+  'editContact',
   'submit',
   'revertToDraft',
   'deleteRevision',
@@ -203,6 +204,17 @@ export function computeAllowedActions(
     !isArchived &&
     (stage === 'DRAFT' || (isServed && !isWorking));
 
+  // Contact & notification routing (support email, Telegram chat ID) is not
+  // part of the versioned app configuration. Requesters may update it while
+  // the app exists, except while a served app has a working revision that is
+  // not its editable DRAFT.
+  const editContact =
+    requesterActions &&
+    can('miniapp:update') &&
+    isEditor &&
+    !isArchived &&
+    (!isServed || stage === 'DRAFT' || !isWorking);
+
   const actions: AllowedActionMap = {
     view: canView,
     // Live apps keep sandbox preview even while a new revision is being edited;
@@ -218,6 +230,7 @@ export function computeAllowedActions(
       canView && !isArchived && compiled && stage === 'TESTING',
 
     edit,
+    editContact,
     submit:
       requesterActions &&
       can('miniapp:update') &&

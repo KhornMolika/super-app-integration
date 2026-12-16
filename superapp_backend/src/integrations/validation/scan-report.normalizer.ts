@@ -1,5 +1,8 @@
 import type { ValidationCallbackDto, ValidationFindingDto } from './validation-callback.controller';
 import { parsePubGetIncompatibility } from '../flutter/pubspec-precheck.service';
+import {
+  buildRegistryAuthFindingFromText,
+} from './helpers/scan-dependency-override.helper';
 
 type Severity = ValidationFindingDto['severity'];
 
@@ -371,51 +374,92 @@ export function normalizeScanReport(raw: RawScanReport): ValidationCallbackDto {
   const findings: ValidationFindingDto[] = [];
   const ingestOk = ingestStage(raw).passed;
 
+  // A host-merged dependency resolution failure belongs to the Host
+  // Capability Gatekeeper Audit, not the dependency/CVE scan.
+  const dependencyMissing =
+    STAGE_INPUT.dependency_scan && STAGE_INPUT.dependency_scan(raw) == null;
+  const dependencyToolError =
+    raw.errors?.dependency_scan ||
+    (dependencyMissing ? 'the pipeline sent no output for this check' : undefined);
+  const dependencyText = `${dependencyToolError || ''}\n${raw.dependencyNote || ''}`;
+
+  // A missing registry credential on the runner stops dependency resolution
+  // before any package conflict exists. Classify it as a scan environment
+  // problem so the user is not told to change pubspec.yaml constraints.
+  const registryAuthFinding = buildRegistryAuthFindingFromText(dependencyText, {
+    engineId: 'dependency_scan',
+    sourceEngine: 'scan_report',
+  });
+  const registryAuthResult: StageResult | null = registryAuthFinding
+    ? {
+        passed: false,
+        details: short(
+          `Could not resolve dependencies: scan runner is missing registry credential "${registryAuthFinding.metadata.missingEnvVar}".`,
+        ),
+        findings: [registryAuthFinding as ValidationFindingDto],
+      }
+    : null;
+
+  let hostCompatibilityResult: StageResult | null = null;
+  if (
+    !registryAuthResult &&
+    dependencyToolError &&
+    (raw.dependenciesResolved === false ||
+      /host-merged|pub get failed|version solving failed|Because .+ depends on|requires SDK version/i.test(
+        dependencyText,
+      ))
+  ) {
+    const parsed = parsePubGetIncompatibility(dependencyText);
+    const reasons = parsed.conflicts.length
+      ? parsed.conflicts
+      : [raw.dependencyNote || dependencyToolError].filter(Boolean).map((s) => short(s, 500));
+    const packages = parsed.packages;
+    const packageNote = packages.length
+      ? ` Conflicting packages: ${packages.join(', ')}.`
+      : '';
+    hostCompatibilityResult = {
+      passed: false,
+      details: short(`SuperApp host compatibility failed.${packageNote}`),
+      findings: [
+        {
+          id: 'HOST_COMPATIBILITY_ERROR',
+          severity: 'HIGH',
+          category: 'HOST_COMPATIBILITY',
+          engineId: 'capability_gate',
+          title: 'SuperApp Host Compatibility Check Failed',
+          description: short(
+            `MiniApp is incompatible with the SuperApp host.${packageNote}`,
+            800,
+          ),
+          recommendation:
+            'Align the conflicting package versions and constraints with the SuperApp host, then upload and scan again.',
+          metadata: {
+            offendingPackages: packages,
+            conflicts: reasons,
+            sourceEngine: 'pubspec_precheck',
+          },
+        },
+      ],
+    };
+  }
+
   for (const stage of stages) {
     let result: StageResult;
     const missing = STAGE_INPUT[stage] && STAGE_INPUT[stage](raw) == null;
     const toolError = raw.errors?.[stage] || (missing ? 'the pipeline sent no output for this check' : undefined);
-    if (stage !== 'ingest' && stage !== 'capability_gate' && !ingestOk) {
+    if (stage === 'capability_gate' && hostCompatibilityResult) {
+      result = hostCompatibilityResult;
+    } else if (stage === 'dependency_scan' && hostCompatibilityResult) {
+      result = {
+        passed: true,
+        details: 'Skipped: package did not resolve against the SuperApp host. See Host Capability Gatekeeper Audit.',
+        findings: [],
+      };
+    } else if (stage === 'dependency_scan' && registryAuthResult) {
+      result = registryAuthResult;
+    } else if (stage !== 'ingest' && stage !== 'capability_gate' && !ingestOk) {
       result = { passed: false, details: 'Not run: the package source could not be read.', findings: [] };
     } else if (toolError) {
-      const dependencyText = `${toolError}\n${raw.dependencyNote || ''}`;
-      const isHostCompatibilityFailure =
-        stage === 'dependency_scan' &&
-        (raw.dependenciesResolved === false ||
-          /host-merged|pub get failed|version solving failed|Because .+ depends on|requires SDK version/i.test(
-            dependencyText,
-          ));
-      if (isHostCompatibilityFailure) {
-        const parsed = parsePubGetIncompatibility(dependencyText);
-        const reasons = parsed.conflicts.length
-          ? parsed.conflicts
-          : [raw.dependencyNote || toolError].filter(Boolean).map((s) => short(s, 500));
-        const packages = parsed.packages;
-        const packageNote = packages.length
-          ? ` Conflicting packages: ${packages.join(', ')}.`
-          : '';
-        const description = short(
-          `MiniApp is incompatible with the SuperApp host.${packageNote} Reason: ${reasons.join(' | ')}`,
-          1200,
-        );
-        result = {
-          passed: false,
-          details: short(`SuperApp host compatibility failed.${packageNote}`),
-          findings: [
-            {
-              id: 'HOST_COMPATIBILITY_ERROR',
-              severity: 'HIGH',
-              category: 'DEPENDENCY',
-              engineId: 'dependency_scan',
-              title: 'SuperApp Host Compatibility Check Failed',
-              description,
-              recommendation:
-                (packageNote ? `${packageNote.trim()} ` : '') +
-                'Align these dependency constraints / Dart compile errors with the SuperApp host, then re-upload and re-scan.',
-            },
-          ],
-        };
-      } else {
       // Fail closed: a check that could not run never counts as passed
       result = {
         passed: false,
@@ -432,7 +476,6 @@ export function normalizeScanReport(raw: RawScanReport): ValidationCallbackDto {
           },
         ],
       };
-      }
     } else {
       result = STAGE_RUNNERS[stage](raw);
     }

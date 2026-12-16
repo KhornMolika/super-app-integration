@@ -10,6 +10,10 @@ import { MiniAppBuild } from './entities/miniapp-build.entity';
 import { MiniAppVersion } from './entities/miniapp-version.entity';
 import { PaginatedResult } from '../common/interfaces/paginated-result.interface';
 import { createPaginatedResponse } from '../common/utils/pagination.util';
+import {
+  normalizeStoredScanStages,
+  normalizeStoredValidationReport,
+} from '../integrations/validation/helpers/scan-report-display.helper';
 
 const MAX_LIMIT = 100;
 
@@ -122,7 +126,15 @@ export class MiniAppRunsService {
       skip,
       take: limit,
     });
-    return createPaginatedResponse(rows, total, page, limit);
+    const normalizedRows = rows.map((row) => {
+      const report = normalizeStoredValidationReport(row.report);
+      return {
+        ...row,
+        report,
+        stages: normalizeStoredScanStages(row.stages, report),
+      };
+    });
+    return createPaginatedResponse(normalizedRows, total, page, limit);
   }
 
   async listBuilds(
@@ -629,9 +641,13 @@ export function applyRunState(
   revisionScan?: MiniAppScan | null,
   build?: MiniAppBuild | null,
 ) {
+  const appReport = normalizeStoredValidationReport(appScan?.report ?? null);
   app.validationStatus = appScan?.status ?? 'PENDING';
-  app.validationStages = appScan?.stages ?? {};
-  app.validationReport = appScan?.report ?? null;
+  app.validationStages = normalizeStoredScanStages(
+    appScan?.stages ?? {},
+    appReport,
+  );
+  app.validationReport = appReport;
   app.validationErrors = appScan?.errors ?? null;
 
   if (app.pendingRevision && typeof app.pendingRevision === 'object') {
@@ -643,9 +659,15 @@ export function applyRunState(
         !revisionScan.version ||
         rev.version === revisionScan.version)
     ) {
+      const revReport = normalizeStoredValidationReport(
+        revisionScan.report ?? null,
+      );
       rev.validationStatus = revisionScan.status;
-      rev.validationStages = revisionScan.stages ?? {};
-      rev.validationReport = revisionScan.report ?? null;
+      rev.validationStages = normalizeStoredScanStages(
+        revisionScan.stages ?? {},
+        revReport,
+      );
+      rev.validationReport = revReport;
       rev.validationErrors = revisionScan.errors ?? null;
     } else {
       delete rev.validationStatus;

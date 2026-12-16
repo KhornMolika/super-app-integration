@@ -32,11 +32,22 @@ import {
   OPERATIONAL_ISSUE_TYPES,
   resolveOperationalIssues,
 } from '../../miniapps/helpers/operational-issue.helper';
+import {
+  buildIssueNotificationModel,
+  formatIssueNotificationMessage,
+  issueNotificationMetadata,
+} from '../../notifications/helpers/issue-notification.helper';
 import { NotificationsService, MailService } from '../../notifications';
 import { AuditService } from '../../audit/audit.service';
 import { resolveBackofficeBaseUrl } from '../../common/utils/network.utils';
 import { persistAppVersions } from '../../miniapps/versions/miniapp-versions.service';
 import { JenkinsService } from '../jenkins/jenkins.service';
+import { buildRegistryAuthFinding } from '../../common/utils/pub-registry-auth.util';
+import { resolveFindingResponsibility } from '../../common/utils/finding-responsibility.util';
+import {
+  normalizeStoredScanStages,
+  normalizeStoredValidationReport,
+} from './helpers/scan-report-display.helper';
 
 export interface ValidationFindingDto {
   id: string;
@@ -49,6 +60,7 @@ export interface ValidationFindingDto {
   lineNumber?: number;
   cveId?: string;
   recommendation?: string;
+  metadata?: Record<string, any>;
 }
 
 export interface ValidationCallbackDto {
@@ -114,8 +126,16 @@ export class ValidationCallbackController {
     checked: boolean;
     compatible: boolean;
     message: string;
+    failureKind?:
+      | 'registry_auth'
+      | 'platform_registry'
+      | 'compatibility'
+      | 'compile';
     conflicts?: string[];
     offendingPackages?: string[];
+    diagnostics?: string[];
+    registryAuth?: { registryUrl?: string; envVar: string; diagnostics: string[] };
+    hostConstraints?: Record<string, string>;
   }> {
     const rev = app.pendingRevision && typeof app.pendingRevision === 'object'
       ? (app.pendingRevision as any)
@@ -155,8 +175,12 @@ export class ValidationCallbackController {
         checked: true,
         compatible: dryRun.compatible,
         message: dryRun.message,
+        failureKind: dryRun.failureKind,
         conflicts: dryRun.conflicts,
         offendingPackages: dryRun.offendingPackages,
+        diagnostics: dryRun.diagnostics,
+        registryAuth: dryRun.registryAuth,
+        hostConstraints: dryRun.hostConstraints,
       };
     } catch (err: any) {
       this.logger.warn(
@@ -433,36 +457,98 @@ export class ValidationCallbackController {
         effectiveMethod,
       );
       if (compatibility.checked && !compatibility.compatible) {
-        finalChecks = {
-          ...(finalChecks || {}),
-          dependency_scan: {
-            ...(finalChecks?.dependency_scan || {}),
-            passed: false,
-            details: compatibility.message,
-          },
-        };
-        finalFindings = [
-          ...(finalFindings || []),
-          {
-            id: 'HOST_COMPATIBILITY_ERROR',
-            severity: 'HIGH',
-            category: 'DEPENDENCY',
-            engineId: 'dependency_scan',
-            title: 'SuperApp Host Compatibility Check Failed',
-            description: compatibility.message,
-            recommendation: [
-              compatibility.offendingPackages?.length
-                ? `Conflicting packages: ${compatibility.offendingPackages.join(', ')}.`
-                : '',
-              compatibility.conflicts?.length
-                ? `Reason: ${compatibility.conflicts.slice(0, 3).join(' | ')}.`
-                : '',
-              'Align these dependency constraints/compile errors with the SuperApp host, then re-upload and re-scan.',
-            ]
-              .filter(Boolean)
-              .join(' '),
-          },
-        ];
+        if (compatibility.failureKind === 'registry_auth' && compatibility.registryAuth) {
+          // Missing registry credential on the runner is a scan environment
+          // failure. It must not be shown as a host/package conflict.
+          const registryFinding = buildRegistryAuthFinding(
+            compatibility.registryAuth,
+            { engineId: 'dependency_scan', sourceEngine: 'pubspec_precheck' },
+          );
+          finalChecks = {
+            ...(finalChecks || {}),
+            dependency_scan: {
+              ...(finalChecks?.dependency_scan || {}),
+              passed: false,
+              details: `Dependency resolution could not run: scan runner is missing registry credential "${registryFinding.metadata.missingEnvVar}".`,
+            },
+          };
+          finalFindings = [...(finalFindings || []), registryFinding];
+        } else if (compatibility.failureKind === 'platform_registry') {
+          const diagnostics = compatibility.diagnostics || [];
+          const platformCheckDetails =
+            'Host compatibility check could not run: the scan runner could not access the package registry.';
+          finalChecks = {
+            ...(finalChecks || {}),
+            capability_gate: {
+              ...(finalChecks?.capability_gate || {}),
+              passed: false,
+              details: platformCheckDetails,
+            },
+          };
+          finalFindings = [
+            ...(finalFindings || []),
+            {
+              id: 'SCAN_REGISTRY_ACCESS_ERROR',
+              severity: 'HIGH',
+              category: 'SCAN_ENVIRONMENT',
+              engineId: 'capability_gate',
+              title: 'Scan runner could not access the package registry',
+              description:
+                'The host compatibility check could not run because the scan runner could not access the package registry. No MiniApp dependency conflict was identified.',
+              recommendation:
+                'Reviewer / Platform team fix: verify the scan runner can reach and trust the configured package registry, then re-run the scan. Requester / MiniApp developer: no pubspec.yaml change is required for this error.',
+              metadata: {
+                diagnostics,
+                offendingPackages: [],
+                conflicts: [],
+                sourceEngine: 'pubspec_precheck',
+              },
+            },
+          ];
+        } else {
+          const offendingPackages = compatibility.offendingPackages || [];
+          const conflicts = compatibility.conflicts || [];
+          const compatibilityDiagnostics =
+            compatibility.diagnostics && compatibility.diagnostics.length
+              ? compatibility.diagnostics
+              : conflicts;
+          const packageSummary = offendingPackages.length
+            ? ` Conflicting packages: ${offendingPackages.join(', ')}.`
+            : '';
+          const checkDetails = `The MiniApp could not be resolved against the SuperApp host.${packageSummary}`;
+          finalChecks = {
+            ...(finalChecks || {}),
+            // Host compatibility is a Host Capability Gatekeeper failure. The
+            // dependency/SCA check stays focused on dependency vulnerabilities.
+            capability_gate: {
+              ...(finalChecks?.capability_gate || {}),
+              passed: false,
+              details: `SuperApp host compatibility failed.${packageSummary}`,
+            },
+          };
+          finalFindings = [
+            ...(finalFindings || []),
+            {
+              id: 'HOST_COMPATIBILITY_ERROR',
+              severity: 'HIGH',
+              category: 'HOST_COMPATIBILITY',
+              engineId: 'capability_gate',
+              title: 'SuperApp Host Compatibility Check Failed',
+              description: checkDetails,
+              recommendation:
+                'Align the conflicting package versions and constraints with the SuperApp host, then upload and scan again.',
+              metadata: {
+                offendingPackages,
+                conflicts,
+                diagnostics: compatibilityDiagnostics,
+                ...(compatibility.hostConstraints
+                  ? { hostConstraints: compatibility.hostConstraints }
+                  : {}),
+                sourceEngine: 'pubspec_precheck',
+              },
+            },
+          ];
+        }
         finalStatus = 'FAILED';
         finalScore = Math.min(finalScore ?? 45, 45);
       }
@@ -487,7 +573,7 @@ export class ValidationCallbackController {
       finalScore = Math.min(finalScore ?? 45, 45);
     }
 
-    app.validationReport = {
+    app.validationReport = normalizeStoredValidationReport({
       score: finalScore,
       status: finalStatus,
       method: dto.method,
@@ -500,7 +586,9 @@ export class ValidationCallbackController {
       buildUrl: dto.buildUrl || prevReport.buildUrl,
       jobName: dto.jobName || prevReport.jobName,
       completedAt: new Date().toISOString(),
-    };
+    });
+
+    finalFindings = app.validationReport?.findings || [];
 
     // Finalize any pending or running stages based on checks or overall status
     const currentStages = app.validationStages || {};
@@ -526,7 +614,10 @@ export class ValidationCallbackController {
         s.updatedAt = new Date().toISOString();
       }
     }
-    app.validationStages = currentStages;
+    app.validationStages = normalizeStoredScanStages(
+      currentStages,
+      app.validationReport,
+    );
 
     const hasPendingRevision = Boolean(app.pendingRevision);
 
@@ -812,12 +903,24 @@ export class ValidationCallbackController {
       );
 
       for (const finding of actionableFindings) {
+        const conflicts = Array.isArray(finding.metadata?.conflicts)
+          ? finding.metadata.conflicts
+          : [];
+        const diagnostics = Array.isArray(finding.metadata?.diagnostics)
+          ? finding.metadata.diagnostics
+          : [];
+        const responsibility = resolveFindingResponsibility(finding);
+        const conflictDetails = conflicts.length
+          ? `\nConflicts:\n${conflicts.map((c: string) => `- ${c}`).join('\n')}`
+          : diagnostics.length
+            ? `\nWhy it failed:\n${diagnostics.map((c: string) => `- ${c}`).join('\n')}`
+            : '';
         issuesToCreate.push(
           this.issueRepository.create({
             miniAppId: app.id,
             type: 'SECURITY_CHECK',
             severity: finding.severity,
-            description: `[${finding.id}] ${finding.title}: ${finding.description}. Remediation: ${finding.recommendation || 'Follow SuperApp security guidelines.'}`,
+            description: `[${finding.id}] ${finding.title}: ${finding.description}${conflictDetails}\nResponsible: ${responsibility.label} (${responsibility.reason}).\nRemediation: ${finding.recommendation || 'Follow SuperApp security guidelines.'}`,
             status: 'OPEN',
             metadata: {
               findingId: finding.id,
@@ -827,6 +930,18 @@ export class ValidationCallbackController {
               lineNumber: (finding as any).lineNumber,
               cveId: (finding as any).cveId,
               recommendation: finding.recommendation,
+              offendingPackages: finding.metadata?.offendingPackages || [],
+              conflicts,
+              responsibleParty: responsibility.party,
+              responsibleLabel: responsibility.label,
+              responsibilityReason: responsibility.reason,
+              ...(diagnostics.length ? { diagnostics } : {}),
+              ...(finding.metadata?.missingEnvVar
+                ? { missingEnvVar: finding.metadata.missingEnvVar }
+                : {}),
+              ...(finding.metadata?.registryUrl
+                ? { registryUrl: finding.metadata.registryUrl }
+                : {}),
             },
           }),
         );
@@ -853,27 +968,58 @@ export class ValidationCallbackController {
         validationReport: app.validationReport,
       });
 
+      const detailsUrl = `${this.backofficeBaseUrl}/miniapps/${app.id}`;
+      const issueFindings = (finalFindings || []).filter(
+        (f: any) => f.category !== 'REPORT',
+      );
+      const issueModel = buildIssueNotificationModel({
+        appName: app.name || app.appId || 'MiniApp',
+        appVersion: (app.pendingRevision as any)?.version || undefined,
+        findings: issueFindings.length > 0 ? issueFindings : actionableFindings,
+        detailsUrl,
+        actionLabel: 'View security findings',
+      });
+      const totalIssues = issueModel.blocks.reduce(
+        (sum, block) => sum + block.issueCount,
+        0,
+      );
+      const firstCheckName = issueModel.blocks[0]?.checkName || 'Security validation';
       await this.notificationsService.createNotification(
         app.ownerId || '',
-        'Automated Validation Failed',
-        `${app.name || 'MiniApp'} failed automated ${dto.method} security checks with ${actionableFindings.length} issue(s) across engines. Status reset to DRAFT.`,
+        `${firstCheckName} failed — ${totalIssues} issue${totalIssues === 1 ? '' : 's'}`,
+        formatIssueNotificationMessage(issueModel),
         'ISSUE_CREATED',
         app.id,
+        issueNotificationMetadata(issueModel, {
+          appName: app.name || app.appId,
+          score: dto.score ?? 0,
+          detailsUrl,
+        }),
       );
 
       const targetEmail =
         app.supportEmail || app.owner?.email || (app as any).ownerEmail;
       if (targetEmail) {
         try {
-          await this.mailService.sendValidationFailedEmail(
-            targetEmail,
-            app.name || app.appId || 'MiniApp',
-            dto.score ?? 0,
-            (dto.findings || []).filter(
-              (f) => f.severity === 'CRITICAL' || f.severity === 'HIGH',
-            ),
-            `${this.backofficeBaseUrl}/miniapps/${app.id}`,
-          );
+          if (typeof this.mailService.sendIssueNotificationEmail === 'function') {
+            await this.mailService.sendIssueNotificationEmail(
+              targetEmail,
+              app.name || app.appId || 'MiniApp',
+              String((app.pendingRevision as any)?.version || ''),
+              issueModel,
+              detailsUrl,
+            );
+          } else {
+            await this.mailService.sendValidationFailedEmail(
+              targetEmail,
+              app.name || app.appId || 'MiniApp',
+              dto.score ?? 0,
+              (dto.findings || []).filter(
+                (f) => f.severity === 'CRITICAL' || f.severity === 'HIGH',
+              ),
+              detailsUrl,
+            );
+          }
         } catch (mailErr: any) {
           this.logger.warn(`Failed to deliver validation failed email to ${targetEmail}: ${mailErr?.message || mailErr}`);
         }

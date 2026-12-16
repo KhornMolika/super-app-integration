@@ -198,19 +198,29 @@ export const miniappsApi = {
     });
   },
 
-  getDiff: (id: string, baseVersion?: string, targetVersion?: string) =>
-    apiClient<any>(`/api/mini-apps/${id}/diff`, { params: { baseVersion, targetVersion } }),
-
   getActivities: (id: string) =>
     apiClient<any[]>(`/api/mini-apps/${id}/activities`),
 
   getVersions: (
     id: string,
-    params?: { page?: number; limit?: number; sortOrder?: 'ASC' | 'DESC' },
+    params?: {
+      page?: number;
+      limit?: number;
+      sortOrder?: 'ASC' | 'DESC';
+      status?: string;
+      type?: string;
+      search?: string;
+    },
   ) =>
     apiClient<any>(`/api/mini-apps/${id}/versions`, { params }).then((res) =>
       res?.data ? res.data : res,
     ),
+
+  /** Read-only detail snapshot for one version. */
+  getVersionDetail: (id: string, version: string) =>
+    apiClient<any>(
+      `/api/mini-apps/${id}/versions/${encodeURIComponent(version)}`,
+    ).then((res) => (res?.data ? res.data : res)),
 
   /** Versions, newest first, each with the capabilities it asks for and their review. */
   getVersionCapabilities: (id: string) =>

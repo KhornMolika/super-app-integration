@@ -2325,6 +2325,11 @@ export class MiniappLifecycleHelper {
       app.lifecycleStatus = 'DRAFT';
       app.validationStatus = undefined;
     }
+    // Keep the in-memory response consistent with the version row that is
+    // persisted below. For a live app's revision, persistRevision changes the
+    // working row to DRAFT, but app.versionStage otherwise still holds the old
+    // stage until the entity is reloaded.
+    app.versionStage = 'DRAFT';
     await this.miniappRepository.save(app);
     await persistAppVersions(this.miniappRepository, app);
     if (!liveRevision) {

@@ -245,6 +245,28 @@ describe('JenkinsService.triggerMiniAppValidation modular pipelines', () => {
     expect(logged).not.toContain('git-secret');
   });
 
+  it('passes the environment-specific pub gateway to validation jobs for local scans', async () => {
+    const svc = new JenkinsService({
+      get: (k: string, d?: string) =>
+        ({
+          JENKINS_URL: 'http://jenkins.test',
+          ENVIRONMENT: 'DEV',
+          SUPER_APP_PUB_URL: 'https://192.168.10.28:8443/repository/pub-group/',
+        } as Record<string, string>)[k] ?? d,
+    } as any);
+    jest.spyOn(svc as any, 'getCrumb').mockResolvedValue(null);
+    const res = await svc.triggerPackageValidation({
+      miniAppId: 'app-pkg-1',
+      packageName: 'fsa_hr_miniapp',
+    });
+    expect(res.success).toBe(true);
+    const [, init] = fetchSpy.mock.calls[0];
+    const body = new URLSearchParams(String(init.body));
+    expect(body.get('PUB_GATEWAY_URL')).toBe(
+      'https://192.168.10.28:8443/repository/pub-group',
+    );
+  });
+
   it('routes WEBVIEW integration method to miniapp-validation-webview job', async () => {
     const svc = make();
     jest.spyOn(svc as any, 'getCrumb').mockResolvedValue(null);

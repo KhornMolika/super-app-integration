@@ -39,13 +39,15 @@ export default function MiniAppDetailTabs({
   const tabs = TAB_ORDER.filter((tab) => tab !== 'versions' || showVersions);
 
   return (
-    <nav aria-label="MiniApp sections" className="-mb-px mb-6 overflow-x-auto border-b border-slate-200/80 dark:border-slate-800">
+    <nav
+      aria-label="MiniApp sections"
+      className="mb-6 w-full max-w-full overflow-x-auto scrollbar-none"
+    >
       <div
         role="tablist"
         aria-label="MiniApp sections"
-        className={`flex min-w-max items-center gap-1 xl:grid xl:w-full xl:min-w-0 xl:gap-2 ${
-          showVersions ? 'xl:grid-cols-6' : 'xl:grid-cols-5'
-        }`}
+        style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}
+        className="grid w-full min-w-[640px] items-center gap-1 rounded-xl border border-slate-200/80 bg-slate-100/70 p-1 sm:min-w-0 dark:border-slate-800 dark:bg-slate-900/60"
       >
         {tabs.map((tab) => {
           const isActive = activeTab === tab;
@@ -58,14 +60,14 @@ export default function MiniAppDetailTabs({
               role="tab"
               aria-selected={isActive}
               onClick={() => onSelectTab(tab)}
-              className={`inline-flex shrink-0 items-center justify-center gap-2 border-b-2 px-3.5 py-3 text-xs font-medium whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-brand-500/40 xl:shrink 2xl:text-sm ${
+              className={`inline-flex w-full items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 ${
                 isActive
-                  ? 'border-brand-500 font-semibold text-slate-900 dark:text-white'
-                  : 'border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-900 dark:text-slate-400 dark:hover:border-slate-700 dark:hover:text-slate-100'
+                  ? 'bg-white font-semibold text-slate-900 shadow-xs ring-1 ring-slate-200/80 dark:bg-slate-800 dark:text-white dark:ring-slate-700'
+                  : 'text-slate-500 hover:bg-white/60 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-slate-100'
               }`}
             >
               <Icon
-                className={`h-4 w-4 shrink-0 ${
+                className={`h-3.5 w-3.5 shrink-0 ${
                   isActive
                     ? 'text-brand-600 dark:text-brand-400'
                     : 'text-slate-400 dark:text-slate-500'

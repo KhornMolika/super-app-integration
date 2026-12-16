@@ -11,7 +11,6 @@ import {
   Copy,
   Download,
   Edit3,
-  FileDiff,
   Hammer,
   Layers,
   MessageSquare,
@@ -53,8 +52,8 @@ export interface MiniAppDetailHeaderProps {
   onDelete: () => void;
   onDeletePermanently?: () => void;
   onOpenSandbox?: () => void;
-  onOpenReviewDiff?: () => void;
   onOpenBuildModal?: () => void;
+  onOpenScanModal?: () => void;
   isSubmitting: boolean;
 }
 
@@ -98,8 +97,8 @@ export default function MiniAppDetailHeader({
   onDelete,
   onDeletePermanently,
   onOpenSandbox,
-  onOpenReviewDiff,
   onOpenBuildModal,
+  onOpenScanModal,
   isSubmitting,
 }: MiniAppDetailHeaderProps) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -306,19 +305,6 @@ export default function MiniAppDetailHeader({
         }
       : null;
 
-  const revisionStage = pick(pendingRevision?.revisionStatus, stage).toUpperCase();
-  const reviewAction: HeaderAction | null =
-    onOpenReviewDiff &&
-    Boolean(pendingRevision) &&
-    ['PENDING_REVIEW', 'TESTING', 'READY_TO_PUBLISH'].includes(revisionStage)
-      ? {
-          key: 'review',
-          label: 'Review diff',
-          icon: <FileDiff className="h-4 w-4" />,
-          onClick: onOpenReviewDiff,
-        }
-      : null;
-
   const buildStatusAction: HeaderAction | null =
     onOpenBuildModal && (isBuilding || buildFailed || actions.rebuildTestBuild)
       ? {
@@ -429,8 +415,8 @@ export default function MiniAppDetailHeader({
     revertAction && primary?.key !== revertAction.key ? revertAction : null,
   ];
   // During Testing only the primary pass/fail decisions stay outside; every
-  // supporting action (sandbox, APK download, rebuild, revert, build status,
-  // review diff) lives in More actions.
+  // supporting action (sandbox, APK download, rebuild, revert, build status)
+  // lives in More actions.
   const secondary = isTestingPhase
     ? []
     : secondaryCandidates
@@ -456,7 +442,6 @@ export default function MiniAppDetailHeader({
   );
 
   const overflowCandidates: Array<HeaderAction | null> = [
-    reviewAction,
     buildStatusAction,
     viewFeedbackAction,
     editAction,
@@ -511,12 +496,13 @@ export default function MiniAppDetailHeader({
         : name
           ? getOrganizationCode(name)
           : pick(formData.organizationCode);
-    if (name && code && code !== name) return `${code} · ${name}`;
+    if (name && code && code !== name) return `${name} (${code})`;
     return name || code;
   }, [formData.organization, formData.organizationCode]);
 
   const methodLabel =
     METHOD_LABELS[pick(formData.integrationMethod, 'WEBVIEW').toUpperCase()] || 'WebView';
+  const tagline = pick(formData.tagline, formData.shortDescription);
 
   const renderActionButton = (action: HeaderAction, isPrimary: boolean) => {
     const variant = isPrimary ? 'primary' : 'outline';
@@ -593,10 +579,13 @@ export default function MiniAppDetailHeader({
   };
 
   return (
-    <header className="mb-6 rounded-2xl border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900">
-      <div className="flex flex-col gap-5 p-5 lg:flex-row lg:items-start lg:justify-between">
+    <header className="mb-5 overflow-hidden rounded-2xl border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900">
+      <div className="h-1 w-full bg-brand-600 dark:bg-brand-500" />
+      <div className="flex flex-col gap-5 p-5 sm:p-6 lg:flex-row lg:items-start lg:justify-between">
         <div className="flex min-w-0 items-start gap-4">
-          <AppLogoAvatar logo={formData.logo} name={formData.name} size="xl" />
+          <div className="rounded-2xl border border-slate-200/80 bg-slate-50 p-1 dark:border-slate-700 dark:bg-slate-800/70">
+            <AppLogoAvatar logo={formData.logo} name={formData.name} size="xl" />
+          </div>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="break-words text-xl font-semibold tracking-tight text-slate-900 dark:text-white sm:text-2xl">
@@ -609,11 +598,17 @@ export default function MiniAppDetailHeader({
                 size="md"
                 onClick={(activity) => {
                   if (activity.kind === 'build') onOpenBuildModal?.();
+                  else if (activity.kind === 'scan') onOpenScanModal?.();
                 }}
               />
             </div>
+            {tagline ? (
+              <p className="mt-1.5 max-w-2xl break-words text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+                {tagline}
+              </p>
+            ) : null}
 
-            <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-500 dark:text-slate-400">
+            <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-500 dark:text-slate-400">
               {formData.appId ? (
                 <button
                   type="button"
@@ -658,7 +653,7 @@ export default function MiniAppDetailHeader({
           </div>
         </div>
 
-        <div className="flex shrink-0 flex-col items-start gap-1.5 lg:items-end">
+        <div className="flex shrink-0 flex-col items-start gap-1.5 lg:items-end lg:border-l lg:border-slate-100 lg:pl-5 dark:lg:border-slate-800">
         {((!isTestingPhase && primary) ||
           secondary.length > 0 ||
           testingVisibleActions.length > 0 ||

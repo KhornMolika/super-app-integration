@@ -18,6 +18,9 @@ import { miniAppPath } from '@/lib/miniapp-routes';
 import FailureDiagnosisCard, {
   isFailureDiagnosis,
 } from '@/components/notifications/FailureDiagnosisCard';
+import IssueNotificationCard, {
+  isIssueNotificationModel,
+} from '@/components/notifications/IssueNotificationCard';
 
 export default function NotificationDetailPage() {
   const router = useRouter();
@@ -213,6 +216,9 @@ export default function NotificationDetailPage() {
   const failureDiagnosis = isFailureDiagnosis(metadata.failureDiagnosis)
     ? metadata.failureDiagnosis
     : null;
+  const issueNotification = isIssueNotificationModel(metadata.issueNotification)
+    ? metadata.issueNotification
+    : null;
   const formattedDate = notification.createdAt
     ? new Date(notification.createdAt).toLocaleString(undefined, {
         dateStyle: 'full',
@@ -352,7 +358,9 @@ export default function NotificationDetailPage() {
               </div>
             </div>
 
-            {failureDiagnosis ? (
+            {issueNotification ? (
+              <IssueNotificationCard model={issueNotification} />
+            ) : failureDiagnosis ? (
               <FailureDiagnosisCard diagnosis={failureDiagnosis} />
             ) : (
               <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 border-l-4 border-brand-500 dark:border-brand-400 border-y border-r border-slate-200/70 dark:border-slate-700/60">

@@ -1,3 +1,5 @@
+import { parsePubRegistryAuthFailure } from '../../common/utils/pub-registry-auth.util';
+
 export type FailureStage =
   | 'SCAN'
   | 'BUILD'
@@ -127,6 +129,34 @@ export function buildFailureDiagnosis(
         {
           audience: 'DEVELOPER',
           text: 'No app change is needed for this failure. Your saved work is safe; wait for the platform fix and retry.',
+        },
+      ],
+    };
+  }
+
+  const registryAuth = parsePubRegistryAuthFailure(raw);
+  if (registryAuth) {
+    const registryLabel = registryAuth.registryUrl
+      ? ` for ${registryAuth.registryUrl}`
+      : '';
+    return {
+      ...base,
+      code: 'PUB_REGISTRY_AUTH_ERROR',
+      stage: input.stage,
+      title: 'Package registry credential is missing on the runner',
+      summary: `${input.stage === 'SCAN' ? 'The security scan' : 'The build'} for ${app}${ver} could not resolve Flutter packages because the runner is missing environment variable "${registryAuth.envVar}"${registryLabel}.`,
+      causes: [
+        `The saved pub credential${registryLabel} requires environment variable "${registryAuth.envVar}", but it is not defined in the runner process.`,
+        'This is a runner/CI configuration problem, not a dependency conflict or a defect in the MiniApp.',
+      ],
+      fixes: [
+        {
+          audience: 'PLATFORM',
+          text: `Set "${registryAuth.envVar}" in the backend/Jenkins runner environment (pub gateway token), verify the registry${registryLabel} is reachable, then retry.`,
+        },
+        {
+          audience: 'DEVELOPER',
+          text: 'No pubspec.yaml change is required for this error unless the registry URL configured for the host is wrong.',
         },
       ],
     };

@@ -724,13 +724,18 @@ export class MiniappMutationHelper {
    * revision. Anything else (in review, changes requested, testing, ready to
    * publish) is 409: revert it to draft first.
    */
-  private assertVersionEditable(existing: MiniApp): void {
+  private assertNotArchived(existing: MiniApp): void {
     const status = String(existing.appStatus || '').toUpperCase();
     if (status === 'ARCHIVED' || existing.lifecycleStatus === 'ARCHIVED') {
       throw new BadRequestException(
         'This mini app is archived. A Super Admin must restore it before it can be edited.',
       );
     }
+  }
+
+  private assertVersionEditable(existing: MiniApp): void {
+    this.assertNotArchived(existing);
+    const status = String(existing.appStatus || '').toUpperCase();
     const stage = appVersionStage(existing);
     if (stage === 'DRAFT') return;
     if (
@@ -770,8 +775,28 @@ export class MiniappMutationHelper {
         `These fields can't be changed here: ${extra.join(', ')}. Use Update environment, which starts a new version.`,
       );
     }
-    this.assertVersionEditable(existing);
+    const CONTACT_KEYS = new Set([
+      'supportEmail',
+      'teamTelegramChatId',
+      'alertTelegramChatId',
+    ]);
+    const keys = Object.keys(body || {});
+    const contactOnly =
+      keys.length > 0 && keys.every((key) => CONTACT_KEYS.has(key));
+    this.assertNotArchived(existing);
+    // Contact details do not change what runs on phones; an unreleased app's
+    // owner can update them without reverting the working version to DRAFT.
+    if (!contactOnly || isLiveOrSuspended(existing)) {
+      this.assertVersionEditable(existing);
+    }
     const d: any = { ...body };
+    if (typeof d.supportEmail === 'string') d.supportEmail = d.supportEmail.trim();
+    if (typeof d.teamTelegramChatId === 'string') {
+      d.teamTelegramChatId = d.teamTelegramChatId.trim();
+    }
+    if (typeof d.alertTelegramChatId === 'string') {
+      d.alertTelegramChatId = d.alertTelegramChatId.trim();
+    }
     if (d.shortDescription !== undefined && d.tagline === undefined)
       d.tagline = d.shortDescription;
     if (d.fullDescription !== undefined && d.description === undefined)

@@ -8,17 +8,18 @@ import {
   Check,
   Edit3,
   Eye,
-  FileDiff,
   History,
-  Layers,
   QrCode,
   RotateCcw,
+  Search,
   ShieldCheck,
   Trash2,
   UserRound,
   X,
 } from 'lucide-react';
 import { miniappsApi } from '@/api';
+import { CleanDropdown } from '@/components/ui/CleanDropdown';
+import { Pagination } from '@/components/ui/Pagination';
 import { useConfirm } from '@/components/ui/ConfirmationProvider';
 import { Button } from '@/components/ui/inputs';
 import InviteDownloadModal from '@/components/ui/InviteDownloadModal';
@@ -27,8 +28,6 @@ import { toast } from '@/components/ui/Toast';
 import { forMiniApp, useLiveRefresh } from '@/lib/realtime';
 import {
   DetailChip,
-  DetailField,
-  DetailGrid,
   DetailSection,
   formatDateTime,
   type DetailTone,
@@ -111,15 +110,6 @@ const STATUS_INFO: Record<string, { label: string; tone: DetailTone }> = {
   READY_TO_PUBLISH: { label: 'Ready to publish', tone: 'success' },
 };
 
-const SOURCE_LABELS: Record<string, string> = {
-  GIT: 'Git',
-  ARTIFACT: 'Package archive',
-  FLUTTER_PACKAGE: 'Flutter package',
-  WEBVIEW: 'WebView',
-  NATIVE_SDK: 'Native SDK',
-  DEEP_LINK: 'Deep link',
-};
-
 const up = (value: unknown) => (typeof value === 'string' ? value.trim().toUpperCase() : '');
 
 function pick(...values: unknown[]): string {
@@ -166,32 +156,12 @@ function sourceMeta(record: VersionRecord, method?: string): string {
   if (source === 'DEEP_LINK') {
     return pick(record.urlScheme, record.integrationConfig?.urlScheme);
   }
-  return pick(record.gitRef, record.packageName);
-}
-
-function revisionVersion(
-  pendingRevision: any,
-  data: VersionHistoryData | null,
-  versions: VersionRecord[],
-): string {
-  const draftRow = versions.find(
-    (record) =>
-      record.type === 'DRAFT' ||
-      ['DRAFT', 'PENDING_REVIEW', 'CHANGES_REQUESTED', 'TESTING', 'READY_TO_PUBLISH'].includes(
-        up(record.status),
-      ),
-  );
-  const constraint =
-    typeof pendingRevision?.integrationConfig?.versionConstraint === 'string'
-      ? pendingRevision.integrationConfig.versionConstraint.replace(/^[^0-9]*/, '').trim()
-      : '';
-  return pick(
-    pendingRevision?.version,
-    pendingRevision?.integrationConfig?.packageVersion,
-    constraint,
-    data?.draftVersion,
-    draftRow?.version,
-  );
+  const version = up(record.version).replace(/^V/, '');
+  const gitRef = pick(record.gitRef);
+  const packageName = pick(record.packageName);
+  // Avoid repeating the version number as source metadata.
+  if (gitRef && up(gitRef).replace(/^V/, '') !== version) return gitRef;
+  return packageName;
 }
 
 export default function VersionHistoryTab({
@@ -199,7 +169,6 @@ export default function VersionHistoryTab({
   miniAppName,
   appId,
   teamTelegramChatId,
-  pendingRevision,
   ownerName,
   ownerEmail,
   integrationMethod,
@@ -208,9 +177,14 @@ export default function VersionHistoryTab({
   const router = useRouter();
   const confirm = useConfirm();
   const [data, setData] = useState<VersionHistoryData | null>(null);
+  const [meta, setMeta] = useState<any>(null);
   const [allowed, setAllowed] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState('ALL');
   const [isRollingBack, setIsRollingBack] = useState(false);
   const [isDeletingDraft, setIsDeletingDraft] = useState(false);
   const [rollbackModal, setRollbackModal] = useState<{
@@ -228,8 +202,14 @@ export default function VersionHistoryTab({
       if (!miniAppId) return;
       if (!quiet) setLoading(true);
       try {
-        const result = await miniappsApi.getVersions(miniAppId);
+        const result = await miniappsApi.getVersions(miniAppId, {
+          page,
+          limit: pageSize,
+          ...(statusFilter !== 'ALL' ? { status: statusFilter } : {}),
+          ...(searchQuery.trim() ? { search: searchQuery.trim() } : {}),
+        });
         setData(result as unknown as VersionHistoryData);
+        setMeta((result as any)?.meta || null);
         setLoadFailed(false);
       } catch {
         if (!quiet) setLoadFailed(true);
@@ -237,7 +217,7 @@ export default function VersionHistoryTab({
         setLoading(false);
       }
     },
-    [miniAppId],
+    [miniAppId, page, pageSize, searchQuery, statusFilter],
   );
 
   const fetchAllowed = useCallback(async () => {
@@ -250,9 +230,12 @@ export default function VersionHistoryTab({
   }, [miniAppId]);
 
   useEffect(() => {
-    fetchVersions();
     fetchAllowed();
-  }, [fetchVersions, fetchAllowed]);
+  }, [fetchAllowed]);
+
+  useEffect(() => {
+    fetchVersions();
+  }, [fetchVersions]);
 
   useLiveRefresh(forMiniApp([miniAppId], ['version', 'miniapp']), () => {
     fetchVersions(true);
@@ -260,13 +243,17 @@ export default function VersionHistoryTab({
   });
 
   const versions = data?.versions || [];
+  const totalItems = Number(meta?.totalItems ?? versions.length);
+  const totalPages = Math.max(
+    1,
+    Number(meta?.totalPages ?? Math.ceil(totalItems / pageSize)),
+  );
   const rollbackTargets: Array<{ versionId: string; version: string; passedAt: string }> =
     allowed?.targets?.rollback || [];
   const canRollback = Boolean(allowed?.actions?.rollback);
   const canRequestRollback = Boolean(allowed?.actions?.requestRollback);
   const canCancelRollbackRequest = Boolean(allowed?.actions?.cancelRollbackRequest);
   const canDecideRollback = Boolean(allowed?.actions?.decideRollback);
-  const canViewDraft = Boolean(allowed?.actions?.view);
   const canEditDraft = Boolean(allowed?.actions?.edit);
   const canDeleteDraftApp = Boolean(allowed?.actions?.deleteApp);
   const canDeleteDraftRevision = Boolean(allowed?.actions?.deleteRevision);
@@ -279,8 +266,6 @@ export default function VersionHistoryTab({
         (record) => up(record.type) === 'PRODUCTION' && up(record.status) === 'ACTIVE',
       )?.version,
     ) || '';
-  const revVersion = revisionVersion(pendingRevision, data, versions);
-  const hasPendingRevision = Boolean(pendingRevision) || Boolean(revVersion);
   const revisionRecord = versions.find(
     (record) =>
       record.type === 'DRAFT' ||
@@ -288,12 +273,6 @@ export default function VersionHistoryTab({
         up(record.status),
       ),
   );
-  const revisionStatus = STATUS_INFO[
-    up(pendingRevision?.revisionStatus || pendingRevision?.versionStage || revisionRecord?.status || revisionRecord?.reviewStatus)
-  ] || STATUS_INFO.DRAFT;
-
-  const sourceTypeLabel =
-    SOURCE_LABELS[up(data?.sourceType || integrationMethod)] || pick(data?.sourceType);
 
   const runRollback = async (reason: string) => {
     if (!rollbackModal) return;
@@ -451,45 +430,56 @@ export default function VersionHistoryTab({
         </div>
       )}
 
-      <DetailSection title="Current versions" icon={<Layers className="h-4 w-4" />}>
-        <DetailGrid>
-          <DetailField label="Current release">
-            {releaseVersion ? (
-              <span className="font-mono text-xs font-semibold">{versionLabel(releaseVersion)}</span>
-            ) : undefined}
-          </DetailField>
-          <DetailField label="Staging test build">
-            {data?.activeTestVersion ? (
-              <span className="font-mono text-xs">{data.activeTestVersion}</span>
-            ) : undefined}
-          </DetailField>
-          <DetailField label="Pending revision">
-            {hasPendingRevision ? (
-              <span className="inline-flex flex-wrap items-center gap-2">
-                <span className="font-mono text-xs font-semibold">
-                  {versionLabel(revVersion) || 'Pending'}
-                </span>
-                <DetailChip tone={revisionStatus.tone}>{revisionStatus.label}</DetailChip>
-              </span>
-            ) : undefined}
-          </DetailField>
-          <DetailField label="Package / source">
-            {data?.packageName || sourceTypeLabel || undefined}
-          </DetailField>
-        </DetailGrid>
-      </DetailSection>
-
       <DetailSection
         title="Version history"
         icon={<History className="h-4 w-4" />}
       >
+        <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setPage(1);
+              }}
+              placeholder="Search version, changelog, package or git ref..."
+              className="h-10 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-sm text-slate-900 placeholder-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+            />
+          </div>
+          <CleanDropdown
+            label="Status"
+            value={statusFilter}
+            onChange={(value) => {
+              setStatusFilter(value);
+              setPage(1);
+            }}
+            options={[
+              { value: 'ALL', label: 'All statuses' },
+              { value: 'ACTIVE', label: 'Active' },
+              { value: 'PREVIOUS', label: 'Previous' },
+              { value: 'DEPRECATED', label: 'Deprecated' },
+              { value: 'PENDING_REVIEW', label: 'Pending review' },
+              { value: 'CHANGES_REQUESTED', label: 'Changes requested' },
+              { value: 'TESTING', label: 'Testing' },
+              { value: 'READY_TO_PUBLISH', label: 'Ready to publish' },
+              { value: 'DRAFT', label: 'Draft' },
+            ]}
+            buttonClassName="h-10"
+            dropdownWidth="w-56"
+            align="right"
+          />
+        </div>
         {versions.length === 0 ? (
           <div className="flex flex-col items-center justify-center gap-2 py-8 text-center">
             <span className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 text-slate-400 dark:bg-slate-800 dark:text-slate-500">
               <History className="h-5 w-5" aria-hidden="true" />
             </span>
             <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
-              No version records found
+              {searchQuery.trim() || statusFilter !== 'ALL'
+                ? 'No versions match the current filters'
+                : 'No version records found'}
             </p>
           </div>
         ) : (
@@ -513,8 +503,7 @@ export default function VersionHistoryTab({
               const isDraftRow =
                 up(record.status) === 'DRAFT' &&
                 (!revisionRecord || !revisionRecord.id || revisionRecord.id === record.id);
-              const showDraftActions =
-                isDraftRow && (canViewDraft || canEditDraft || canDeleteDraft);
+              const showDraftActions = isDraftRow && (canEditDraft || canDeleteDraft);
 
               return (
                 <li key={rowKey} className="py-4 first:pt-0 last:pb-0">
@@ -569,19 +558,6 @@ export default function VersionHistoryTab({
                     <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
                       {showDraftActions ? (
                         <div className="flex flex-wrap items-center justify-end gap-1.5">
-                          {canViewDraft ? (
-                            <Button
-                              as={Link}
-                              href={`/miniapps/${miniAppId}`}
-                              variant="outline"
-                              size="sm"
-                              className="h-8 gap-1.5 px-2.5 py-1.5 text-xs"
-                              title={`View ${miniAppName}`}
-                            >
-                              <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                              View
-                            </Button>
-                          ) : null}
                           {canEditDraft ? (
                             <Button
                               as={Link}
@@ -619,16 +595,17 @@ export default function VersionHistoryTab({
                           ) : null}
                         </div>
                       ) : null}
-                      <Link
-                        href={`/miniapps/${miniAppId}/review?base=${encodeURIComponent(
-                          releaseVersion || '1.0.0',
-                        )}&target=${encodeURIComponent(record.version)}`}
-                        title={`Compare ${versionLabel(record.version)} with the current release`}
-                        aria-label={`Compare ${versionLabel(record.version)}`}
-                        className={iconButtonClass}
+                      <Button
+                        as={Link}
+                        href={`/miniapps/${miniAppId}/versions/${encodeURIComponent(record.version)}`}
+                        variant="outline"
+                        size="sm"
+                        className="h-8 gap-1.5 px-2.5 py-1.5 text-xs"
+                        title={`View details for ${versionLabel(record.version)}`}
                       >
-                        <FileDiff className="h-4 w-4" aria-hidden="true" />
-                      </Link>
+                        <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                        Details
+                      </Button>
                       <Link
                         href={`/miniapps/${miniAppId}/security?version=${encodeURIComponent(record.version)}`}
                         title={`Security report for ${versionLabel(record.version)}`}
@@ -691,6 +668,21 @@ export default function VersionHistoryTab({
             })}
           </ul>
         )}
+        <Pagination
+          currentPage={page}
+          totalPages={totalPages}
+          totalItems={totalItems}
+          pageSize={pageSize}
+          onPageChange={setPage}
+          onPageSizeChange={(nextSize) => {
+            setPageSize(nextSize);
+            setPage(1);
+          }}
+          showPageSizeSelector
+          showTotal
+          disabled={loading}
+          className="border-t border-slate-200/70 pt-3 dark:border-slate-800"
+        />
       </DetailSection>
 
       <ReasonPromptModal

@@ -232,6 +232,7 @@ describe('Phase 3: Lifecycle & Governance State Machine Testing', () => {
       );
 
       expect(result.lifecycleStatus).toBe('DRAFT');
+      expect(result.versionStage).toBe('DRAFT');
       expect(result.validationStatus).toBeUndefined();
       expect(mockMiniappRepo.save).toHaveBeenCalledWith(
         expect.objectContaining({ id: 'app-testing-self', lifecycleStatus: 'DRAFT' }),
@@ -279,6 +280,7 @@ describe('Phase 3: Lifecycle & Governance State Machine Testing', () => {
       );
 
       expect(result.appStatus).toBe('LIVE');
+      expect(result.versionStage).toBe('DRAFT');
       expect(result.pendingRevision).toMatchObject({
         version: 'v2.0.0',
         revisionStatus: 'DRAFT',

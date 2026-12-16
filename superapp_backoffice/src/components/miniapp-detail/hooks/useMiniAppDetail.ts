@@ -42,7 +42,6 @@ export function useMiniAppDetail(id: string, can: (permission: string) => boolea
     status: 'building',
   });
   const [revisionModalOpen, setRevisionModalOpen] = useState(false);
-  const [isReviewDiffOpen, setIsReviewDiffOpen] = useState(false);
 
   // Field Validation & Uniqueness check
   useEffect(() => {
@@ -178,6 +177,8 @@ export function useMiniAppDetail(id: string, can: (permission: string) => boolea
         setFormData({
           ...data,
           ...activeOrRev,
+          versionStage:
+            data.pendingRevision?.revisionStatus ?? data.versionStage ?? null,
           pendingRevision: data.pendingRevision,
           homeWidget: activeOrRev.homeWidget ?? null,
           permissions: Array.isArray(activeOrRev.permissions) ? activeOrRev.permissions : [],
@@ -1093,8 +1094,6 @@ export function useMiniAppDetail(id: string, can: (permission: string) => boolea
     setBuildModalState,
     revisionModalOpen,
     setRevisionModalOpen,
-    isReviewDiffOpen,
-    setIsReviewDiffOpen,
     handleChange,
     handleWebViewChange,
     handleFlutterChange,

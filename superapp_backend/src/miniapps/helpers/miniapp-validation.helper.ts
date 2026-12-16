@@ -13,6 +13,11 @@ import {
   formatFailureMessage,
 } from '../../notifications/helpers/failure-diagnosis.helper';
 import {
+  buildIssueNotificationModel,
+  formatIssueNotificationMessage,
+  issueNotificationMetadata,
+} from '../../notifications/helpers/issue-notification.helper';
+import {
   OPERATIONAL_ISSUE_TYPES,
   resolveOperationalIssues,
   upsertOperationalIssue,
@@ -656,19 +661,37 @@ export class MiniappValidationHelper {
       });
       await this.issueRepository.save(issues);
 
-      // Create a notification with full issue details
-      const issuesList = Object.values(errors)
-        .map((msg) => `• ${msg}`)
-        .join('\n');
-      const notificationMessage = issuesList;
+      // Create a structured notification shared by in-app, Telegram and email.
+      const detailsUrl = `${resolveBackofficeBaseUrl(
+        process.env.BACKOFFICE_BASE_URL || process.env.WEBAPP_URL,
+      )}/miniapps/${id}`;
+      const issueModel = buildIssueNotificationModel({
+        appName: app.name || app.appId || 'MiniApp',
+        findings: Object.entries(errors).map(([field, value]) => ({
+          id: `VALIDATION_ERROR_${field}`,
+          title: field
+            .replace(/[._]+/g, ' ')
+            .replace(/\b\w/g, (c) => c.toUpperCase()),
+          description: String(value),
+          category: 'VALIDATION',
+          engineId: 'validation',
+        })),
+        detailsUrl,
+        actionLabel: 'Fix validation issues',
+      });
 
       await this.notificationsService.createNotification(
         app.ownerId || '',
-        'Validation Failed',
-        notificationMessage,
+        `Validation failed — ${issues.length} issue${issues.length === 1 ? '' : 's'}`,
+        formatIssueNotificationMessage(issueModel),
         'VALIDATION_FAILED',
         app.id,
-        { errors, issueCount: issues.length, score: 0 },
+        issueNotificationMetadata(issueModel, {
+          errors,
+          issueCount: issues.length,
+          score: 0,
+          detailsUrl,
+        }),
       );
       if (logActivityFn) {
         await logActivityFn(
@@ -686,11 +709,27 @@ export class MiniappValidationHelper {
       const failEmail =
         (app as any).ownerEmail || app.supportEmail || app.owner?.email;
       if (failEmail) {
-        await this.mailService.sendRegistrationFailureEmail(
-          failEmail,
-          app.name || app.appId || 'Unknown App',
-          errors,
-        );
+        if (typeof this.mailService.sendIssueNotificationEmail === 'function') {
+          try {
+            await this.mailService.sendIssueNotificationEmail(
+              failEmail,
+              app.name || app.appId || 'Unknown App',
+              '',
+              issueModel,
+              detailsUrl,
+            );
+          } catch (mailErr: any) {
+            this.logger.warn(
+              `Failed to deliver issue notification email for ${id}: ${mailErr?.message || mailErr}`,
+            );
+          }
+        } else {
+          await this.mailService.sendRegistrationFailureEmail(
+            failEmail,
+            app.name || app.appId || 'Unknown App',
+            errors,
+          );
+        }
       }
     } else {
       const method = (app.integrationMethod || 'WEBVIEW') as

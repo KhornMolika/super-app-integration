@@ -33,7 +33,7 @@ export type ValidationStageItem = {
 
 export type SubmissionModalState = {
   isOpen: boolean;
-  status: 'loading' | 'success' | 'error';
+  status: 'loading' | 'success' | 'error' | 'failed-scan';
   message?: string;
   errors?: Record<string, string>;
   createdId?: string;
@@ -47,6 +47,7 @@ type SubmissionModalProps = {
   onClose: () => void;
   onRunInBackground: () => void;
   onSuccessContinue: () => void;
+  onOpenSecurityReport?: () => void;
   onFixLater?: () => void;
   mode: 'register' | 'manage';
   securityChecks?: string[];
@@ -87,11 +88,14 @@ export default function SubmissionModal({
   onClose,
   onRunInBackground,
   onSuccessContinue,
+  onOpenSecurityReport,
   mode,
   securityChecks: propSecurityChecks,
   integrationMethod: propIntegrationMethod,
 }: SubmissionModalProps) {
   const router = useRouter();
+
+  const isFailedScan = state.status === 'failed-scan';
 
   const stageList = React.useMemo(() => {
     const rawMethod = (propIntegrationMethod || state.integrationMethod || 'WEBVIEW').toUpperCase();
@@ -182,10 +186,12 @@ export default function SubmissionModal({
       return {
         id: key,
         name: finalName,
-        status: idx === 0 ? 'RUNNING' : 'PENDING',
+        status: idx === 0 ? (isFailedScan ? 'FAILED' : 'RUNNING') : 'PENDING',
         details:
           idx === 0
-            ? (key === 'ssrf'
+            ? (isFailedScan
+                ? (state.message || 'Scan failed before completing all checks.')
+                : key === 'ssrf'
                 ? 'Verifying DNS resolution & private IP routes...'
                 : key === 'ingest'
                 ? 'Unpacking package & verifying cryptographic digest...'
@@ -196,7 +202,7 @@ export default function SubmissionModal({
         order: idx + 1,
       };
     });
-  }, [state.stages, state.securityChecks, state.integrationMethod, propSecurityChecks, propIntegrationMethod]);
+  }, [state.stages, state.securityChecks, state.integrationMethod, state.message, propSecurityChecks, propIntegrationMethod, isFailedScan]);
 
   const completedCount = stageList.filter((s) => s.status === 'COMPLETED').length;
   const failedCount = stageList.filter((s) => s.status === 'FAILED').length;
@@ -209,7 +215,7 @@ export default function SubmissionModal({
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4 sm:p-6">
       <div
         className={`bg-white dark:bg-slate-800 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-700 w-full ${
-          state.status === 'loading' ? 'max-w-4xl' : 'max-w-2xl'
+          state.status === 'loading' || isFailedScan ? 'max-w-4xl' : 'max-w-2xl'
         } max-h-[92vh] flex flex-col relative overflow-hidden animate-in fade-in zoom-in-95 duration-200`}
       >
         <button
@@ -227,24 +233,34 @@ export default function SubmissionModal({
           <XIcon className="w-5 h-5" />
         </button>
 
-        {/* LOADING / AUDIT IN PROGRESS STATE */}
-        {state.status === 'loading' && (
+        {/* LOADING / AUDIT IN PROGRESS OR FAILED SCAN STATE */}
+        {(state.status === 'loading' || isFailedScan) && (
           <>
             {/* Compact Modern Header with Progress */}
             <div className="px-6 pt-5 pb-4 border-b border-slate-100 dark:border-slate-700/60 shrink-0 pr-12">
               <div className="flex items-center gap-3.5">
-                <div className="w-10 h-10 rounded-xl bg-brand-50 dark:bg-brand-900/30 border border-brand-200/70 dark:border-brand-700/50 flex items-center justify-center shrink-0">
-                  <svg className="animate-spin w-5 h-5 text-brand-600 dark:text-brand-400" fill="none" viewBox="0 0 24 24">
-                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                  </svg>
+                <div className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
+                  isFailedScan
+                    ? 'bg-rose-50 dark:bg-rose-900/30 border-rose-200/70 dark:border-rose-700/50 text-rose-600 dark:text-rose-400'
+                    : 'bg-brand-50 dark:bg-brand-900/30 border-brand-200/70 dark:border-brand-700/50'
+                }`}>
+                  {isFailedScan ? (
+                    <AlertTriangleIcon className="w-5 h-5" />
+                  ) : (
+                    <svg className="animate-spin w-5 h-5 text-brand-600 dark:text-brand-400" fill="none" viewBox="0 0 24 24">
+                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                    </svg>
+                  )}
                 </div>
                 <div className="min-w-0 flex-1">
                   <h3 className="text-lg font-bold text-slate-900 dark:text-white tracking-tight">
-                    Automated Security Validation
+                    {isFailedScan ? 'Security Validation Failed' : 'Automated Security Validation'}
                   </h3>
-                  <p className="text-slate-500 dark:text-slate-400 text-xs mt-0.5">
-                    Jenkins automated pipeline is auditing your MiniApp package in real time.
+                  <p className={`text-xs mt-0.5 line-clamp-2 ${isFailedScan ? 'text-rose-600 dark:text-rose-300' : 'text-slate-500 dark:text-slate-400'}`}>
+                    {isFailedScan
+                      ? (state.message || 'The scan found issues that must be fixed before resubmission.')
+                      : 'Jenkins automated pipeline is auditing your MiniApp package in real time.'}
                   </p>
                 </div>
               </div>
@@ -266,7 +282,7 @@ export default function SubmissionModal({
                     className={`h-full rounded-full transition-all duration-500 ease-out ${
                       failedCount > 0 ? 'bg-rose-500' : 'bg-brand-600 dark:bg-brand-500'
                     }`}
-                    style={{ width: `${progressPercent}%` }}
+                    style={{ width: `${Math.max(progressPercent, failedCount > 0 ? 8 : 0)}%` }}
                   />
                 </div>
               </div>
@@ -364,15 +380,36 @@ export default function SubmissionModal({
             </div>
 
             {/* Bottom Footer */}
-            <div className="px-6 py-3.5 bg-slate-50/80 dark:bg-slate-900/60 border-t border-slate-200/80 dark:border-slate-700/80 flex items-center justify-end shrink-0">
-              <Button type="button"
-                variant="outline"
-                onClick={onRunInBackground}
-                className="h-9 px-4 text-xs sm:text-sm font-semibold inline-flex items-center gap-2 shadow-2xs"
-              >
-                <ClockIcon className="w-4 h-4 text-slate-500" />
-                <span>Close & Run in Background</span>
-              </Button>
+            <div className="px-6 py-3.5 bg-slate-50/80 dark:bg-slate-900/60 border-t border-slate-200/80 dark:border-slate-700/80 flex items-center justify-end gap-2 shrink-0">
+              {isFailedScan ? (
+                <>
+                  <Button type="button"
+                    variant="outline"
+                    onClick={onClose}
+                    className="h-9 px-4 text-xs sm:text-sm font-semibold inline-flex items-center gap-2 shadow-2xs"
+                  >
+                    <span>Close</span>
+                  </Button>
+                  {onOpenSecurityReport && (
+                    <Button type="button"
+                      onClick={onOpenSecurityReport}
+                      className="h-9 px-4 text-xs sm:text-sm font-semibold inline-flex items-center gap-2 shadow-2xs"
+                    >
+                      <span>View Security Report</span>
+                      <ArrowRightIcon className="w-4 h-4" />
+                    </Button>
+                  )}
+                </>
+              ) : (
+                <Button type="button"
+                  variant="outline"
+                  onClick={onRunInBackground}
+                  className="h-9 px-4 text-xs sm:text-sm font-semibold inline-flex items-center gap-2 shadow-2xs"
+                >
+                  <ClockIcon className="w-4 h-4 text-slate-500" />
+                  <span>Close & Run in Background</span>
+                </Button>
+              )}
             </div>
           </>
         )}

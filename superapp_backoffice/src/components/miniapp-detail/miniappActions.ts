@@ -84,6 +84,7 @@ export interface MiniAppAllowedActions {
   restore: boolean;
   // Header menu
   edit: boolean;
+  editContact: boolean;
   sandbox: boolean;
   suspend: boolean;
   archive: boolean;
@@ -195,6 +196,7 @@ export function getAllowedActions(
     decideArchive: Boolean(a.decideArchive),
     restore: Boolean(a.restore),
     edit: Boolean(a.edit),
+    editContact: Boolean(a.editContact),
     sandbox: Boolean(a.sandbox),
     suspend: Boolean(a.suspend),
     archive: Boolean(a.archive),
