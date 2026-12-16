@@ -16,6 +16,7 @@ import {
   versionStageOf,
 } from '@/components/miniapp-detail/MiniAppStatusBadges';
 import { miniAppPath } from '@/lib/miniapp-routes';
+import { hasVersionHistory } from '@/lib/miniapp-detail-tabs';
 import { miniAppVersionLines } from '@/lib/miniapp-version-display';
 import { resolveMiniAppPackageName } from '@/lib/release-assembly.helper';
 import { ReleaseAttestationDetails } from './ReleaseAttestationDetails';
@@ -240,6 +241,7 @@ export function ReleaseQueueTable({
               </tr>
             ) : (
               paginatedApps.map((app) => {
+                const hasHistory = hasVersionHistory(app);
                 return (
                   <tr
                     key={app.id}
@@ -275,13 +277,17 @@ export function ReleaseQueueTable({
                       </div>
                     </td>
                     <td className="px-6 py-4 text-right">
-                      <Link
-                        href={miniAppPath(app, '?tab=versions')}
-                        className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-medium text-slate-600 transition-colors hover:text-brand-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/30 dark:text-slate-300 dark:hover:text-brand-300"
-                      >
-                        <span>Version History</span>
-                        <ArrowRightIcon className="h-3 w-3" aria-hidden="true" />
-                      </Link>
+                      {hasHistory ? (
+                        <Link
+                          href={miniAppPath(app, '?tab=versions')}
+                          className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-medium text-slate-600 transition-colors hover:text-brand-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/30 dark:text-slate-300 dark:hover:text-brand-300"
+                        >
+                          <span>Version History</span>
+                          <ArrowRightIcon className="h-3 w-3" aria-hidden="true" />
+                        </Link>
+                      ) : (
+                        <span className="text-xs text-slate-400 dark:text-slate-500">-</span>
+                      )}
                     </td>
                   </tr>
                 );
@@ -328,13 +334,17 @@ export function ReleaseQueueTable({
                     {shouldShowStage(app) && <VersionStageBadge app={app} />}
                     <RunActivityBadge app={app} />
                   </div>
-                  <Link
-                    href={miniAppPath(app, '?tab=versions')}
-                    className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-slate-600 transition-colors hover:text-brand-700 hover:underline dark:text-slate-300 dark:hover:text-brand-300"
-                  >
-                    <span>Version History</span>
-                    <ArrowRightIcon className="h-3 w-3" aria-hidden="true" />
-                  </Link>
+                  {hasVersionHistory(app) ? (
+                    <Link
+                      href={miniAppPath(app, '?tab=versions')}
+                      className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-slate-600 transition-colors hover:text-brand-700 hover:underline dark:text-slate-300 dark:hover:text-brand-300"
+                    >
+                      <span>Version History</span>
+                      <ArrowRightIcon className="h-3 w-3" aria-hidden="true" />
+                    </Link>
+                  ) : (
+                    <span className="shrink-0 text-xs text-slate-400 dark:text-slate-500">-</span>
+                  )}
                 </div>
               </div>
             );
