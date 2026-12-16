@@ -81,6 +81,12 @@ export class NotificationsService {
           ) {
             targetChatIds.push(user.telegramChatId);
           }
+          if (
+            user?.teamTelegramChatId &&
+            !targetChatIds.includes(user.teamTelegramChatId)
+          ) {
+            targetChatIds.push(user.teamTelegramChatId);
+          }
         }
 
         // Check MiniApp team Telegram group & owner's Telegram

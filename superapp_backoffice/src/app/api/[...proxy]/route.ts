@@ -57,6 +57,7 @@ const ALLOWED_ROUTES = [
   'roles',
   'organizations',
   'super-app',
+  'super-app-builds',
   'audit-logs',
   'integrations',
   'release-assembly',

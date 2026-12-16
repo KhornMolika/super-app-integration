@@ -69,7 +69,7 @@ export function formatUserResponse(user: any): FormattedUserResponse {
     telegramChatId: user.telegramChatId || null,
     telegramUsername: user.telegramUsername || null,
     telegramConnectedAt: user.telegramConnectedAt || null,
-    teamTelegramChatId: user.telegramChatId || (user as any).teamTelegramChatId,
+    teamTelegramChatId: user.teamTelegramChatId || null,
     createdAt: user.createdAt,
     updatedAt: user.updatedAt,
   };

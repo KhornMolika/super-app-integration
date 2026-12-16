@@ -11,7 +11,7 @@ function StraightArrow({ className = "text-slate-400" }: { className?: string })
       height="26"
       viewBox="0 0 16 26"
       fill="none"
-      className={className}
+      className={`block shrink-0 ${className}`}
       aria-hidden="true"
     >
       <line x1="8" y1="0" x2="8" y2="21" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
@@ -83,30 +83,30 @@ export default function RuntimeMentalModelFlow({
         }}
       />
 
-      <div className="relative z-10 max-w-2xl mx-auto flex flex-col items-center">
+      <div className="relative z-10 w-full max-w-2xl min-w-0 mx-auto flex flex-col items-center">
         {/* Top Row: Host Shell + Identity & Capabilities */}
-        <div className="w-full grid grid-cols-1 md:grid-cols-[1fr_auto_1fr] items-stretch gap-3">
+        <div className="w-full min-w-0 grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-stretch gap-3">
           {/* Host Shell */}
-          <div className="rounded-xl bg-slate-900 dark:bg-slate-800/95 border border-slate-700/90 px-4 py-3.5 text-white shadow-md flex flex-col justify-center">
+          <div className="min-w-0 overflow-hidden rounded-xl bg-slate-900 dark:bg-slate-800/95 border border-slate-700/90 px-4 py-3.5 text-white shadow-md flex flex-col justify-center">
             <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-slate-400">
               <Layers className="w-3.5 h-3.5 text-brand-400" />
               <span>Host Shell</span>
             </div>
             <div className="text-sm font-bold mt-1">FSA SuperApp Container</div>
-            <div className="text-xs text-slate-300 mt-1">
+            <div className="text-xs text-slate-300 mt-1 break-words">
               Navigation Bar • Capsule [•••|⊙] • Auth Gateway
             </div>
           </div>
 
           {/* Horizontal Connector */}
-          <div className="hidden md:flex items-center justify-center px-1">
+          <div className="hidden md:flex shrink-0 items-center justify-center px-2">
             <div className="w-8 h-0.5 bg-gradient-to-r from-slate-500 to-emerald-500 relative">
               <span className="absolute -top-1 left-1/2 -translate-x-1/2 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-4 ring-emerald-500/20" />
             </div>
           </div>
 
           {/* Identity & Capabilities */}
-          <div className="rounded-xl bg-emerald-50/90 dark:bg-emerald-950/45 border border-emerald-300/80 dark:border-emerald-700/70 px-4 py-3.5 shadow-sm flex flex-col justify-center">
+          <div className="min-w-0 overflow-hidden rounded-xl bg-emerald-50/90 dark:bg-emerald-950/45 border border-emerald-300/80 dark:border-emerald-700/70 px-4 py-3.5 shadow-sm flex flex-col justify-center">
             <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
               <ShieldCheck className="w-3.5 h-3.5" />
               <span>Security &amp; Permissions</span>
@@ -114,19 +114,19 @@ export default function RuntimeMentalModelFlow({
             <div className="text-sm font-bold text-emerald-950 dark:text-emerald-100 mt-1">
               Identity &amp; Capabilities
             </div>
-            <div className="text-xs text-emerald-800/90 dark:text-emerald-300/90 mt-1">
+            <div className="text-xs text-emerald-800/90 dark:text-emerald-300/90 mt-1 break-words">
               {copy.securitySublabel}
             </div>
           </div>
         </div>
 
         {/* Connector 1 */}
-        <div className="flex justify-center py-1">
+        <div className="relative z-10 flex shrink-0 justify-center py-1">
           <StraightArrow className="text-brand-500 dark:text-brand-400" />
         </div>
 
         {/* IPC Layer */}
-        <div className="w-full max-w-md rounded-xl bg-brand-50/95 dark:bg-brand-950/50 border border-brand-400/80 dark:border-brand-600/70 px-4 py-3.5 text-center shadow-sm transition-all">
+        <div className="w-full max-w-md min-w-0 overflow-hidden rounded-xl bg-brand-50/95 dark:bg-brand-950/50 border border-brand-400/80 dark:border-brand-600/70 px-4 py-3.5 text-center shadow-sm transition-colors">
           <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-brand-700 dark:text-brand-400">
             <Cpu className="w-3.5 h-3.5" />
             <span>IPC / Integration Layer</span>
@@ -134,18 +134,18 @@ export default function RuntimeMentalModelFlow({
           <div className="text-sm font-bold text-slate-900 dark:text-white mt-0.5">
             {copy.bridgeLabel}
           </div>
-          <div className="text-xs font-mono text-brand-700 dark:text-brand-300 mt-1">
+          <div className="text-xs font-mono text-brand-700 dark:text-brand-300 mt-1 break-words">
             {copy.bridgeSublabel}
           </div>
         </div>
 
         {/* Connector 2 */}
-        <div className="flex justify-center py-1">
+        <div className="relative z-10 flex shrink-0 justify-center py-1">
           <StraightArrow className="text-sky-500 dark:text-sky-400" />
         </div>
 
         {/* Isolated Runtime */}
-        <div className="w-full max-w-md rounded-xl bg-sky-50/95 dark:bg-sky-950/45 border border-sky-300/90 dark:border-sky-600/70 px-4 py-3.5 text-center shadow-sm transition-all">
+        <div className="w-full max-w-md min-w-0 overflow-hidden rounded-xl bg-sky-50/95 dark:bg-sky-950/45 border border-sky-300/90 dark:border-sky-600/70 px-4 py-3.5 text-center shadow-sm transition-colors">
           <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-sky-700 dark:text-sky-400">
             <Smartphone className="w-3.5 h-3.5" />
             <span>{copy.runtimeBadge}</span>
@@ -153,7 +153,7 @@ export default function RuntimeMentalModelFlow({
           <div className="text-sm font-bold text-slate-900 dark:text-white mt-0.5">
             {copy.runtimeLabel}
           </div>
-          <div className="text-xs text-sky-800/90 dark:text-sky-200/90 mt-1">
+          <div className="text-xs text-sky-800/90 dark:text-sky-200/90 mt-1 break-words">
             {copy.runtimeSublabel}
           </div>
         </div>

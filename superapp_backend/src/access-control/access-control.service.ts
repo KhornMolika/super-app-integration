@@ -656,8 +656,8 @@ export class AccessControlService {
     const identity = this.identityRepository.create({
       name: dto.name,
       email: dto.email.toLowerCase().trim(),
-      telegramChatId:
-        dto.telegramChatId || (dto as any).teamTelegramChatId || undefined,
+      telegramChatId: dto.telegramChatId || undefined,
+      teamTelegramChatId: dto.teamTelegramChatId || undefined,
       telegramUsername: dto.telegramUsername || undefined,
       status: identityStatus,
       passwordHash,
@@ -811,8 +811,8 @@ export class AccessControlService {
       identity.telegramChatId = dto.telegramChatId;
     if (dto.telegramUsername !== undefined)
       identity.telegramUsername = dto.telegramUsername;
-    if (dto.teamTelegramChatId !== undefined && !dto.telegramChatId) {
-      identity.telegramChatId = dto.teamTelegramChatId;
+    if (dto.teamTelegramChatId !== undefined) {
+      identity.teamTelegramChatId = dto.teamTelegramChatId || null;
     }
     if (dto.status !== undefined)
       identity.status = dto.status === 'DEACTIVATED' ? 'INACTIVE' : dto.status;

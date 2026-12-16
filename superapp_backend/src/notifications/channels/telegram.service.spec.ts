@@ -217,11 +217,13 @@ describe('TelegramService & Helper Modules', () => {
       expect(result?.telegramUsername).toBe('tester_tg');
     });
 
-    it('should unlink telegram account from user', async () => {
+    it('should unlink personal telegram account and keep the team channel', async () => {
       const user = {
         id: 'user-1',
         telegramChatId: '123456789',
         telegramUsername: 'tester',
+        telegramConnectedAt: new Date(),
+        teamTelegramChatId: '-100999888',
       };
       mockUserRepo.findOne.mockResolvedValue(user);
 
@@ -230,13 +232,42 @@ describe('TelegramService & Helper Modules', () => {
         getUserRepo(),
       );
       expect(success).toBe(true);
-      expect(user.telegramChatId).toBeUndefined();
-      expect(user.telegramUsername).toBeUndefined();
+      expect(user.telegramChatId).toBeNull();
+      expect(user.telegramUsername).toBeNull();
+      expect(user.telegramConnectedAt).toBeNull();
+      expect(user.teamTelegramChatId).toBe('-100999888');
       expect(mockUserRepo.save).toHaveBeenCalledWith(user);
     });
 
-    it('should save user team chat ID', async () => {
-      const user = { id: 'user-1' } as unknown as User;
+    it('should update personal telegram connection details only', async () => {
+      const user = {
+        id: 'user-1',
+        telegramChatId: '123456789',
+        telegramUsername: 'old_name',
+        teamTelegramChatId: '-100999888',
+      };
+      mockUserRepo.findOne.mockResolvedValue(user);
+
+      const updated = await TelegramUserHelper.updateTelegramConnection(
+        'user-1',
+        '987654321',
+        'new_name',
+        getUserRepo(),
+      );
+
+      expect(updated?.telegramChatId).toBe('987654321');
+      expect(updated?.telegramUsername).toBe('new_name');
+      expect(updated?.teamTelegramChatId).toBe('-100999888');
+      expect(updated?.telegramConnectedAt).toBeInstanceOf(Date);
+      expect(mockUserRepo.save).toHaveBeenCalledWith(user);
+    });
+
+    it('should save the team chat ID without overwriting the personal connection', async () => {
+      const user = {
+        id: 'user-1',
+        telegramChatId: '123456789',
+        telegramUsername: 'tester',
+      };
       mockUserRepo.findOne.mockResolvedValue(user);
 
       const updated = await TelegramUserHelper.saveUserTeamChatId(
@@ -244,8 +275,26 @@ describe('TelegramService & Helper Modules', () => {
         '-100999888',
         getUserRepo(),
       );
-      expect(updated?.telegramChatId).toBe('-100999888');
+      expect(updated?.telegramChatId).toBe('123456789');
+      expect(updated?.teamTelegramChatId).toBe('-100999888');
       expect(mockUserRepo.save).toHaveBeenCalledWith(user);
+    });
+
+    it('should clear the team chat ID with null', async () => {
+      const user = {
+        id: 'user-1',
+        telegramChatId: '123456789',
+        teamTelegramChatId: '-100999888',
+      };
+      mockUserRepo.findOne.mockResolvedValue(user);
+
+      const updated = await TelegramUserHelper.saveUserTeamChatId(
+        'user-1',
+        null,
+        getUserRepo(),
+      );
+      expect(updated?.telegramChatId).toBe('123456789');
+      expect(updated?.teamTelegramChatId).toBeNull();
     });
   });
 

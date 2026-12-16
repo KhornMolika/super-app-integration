@@ -1,4 +1,4 @@
-import { apiClient } from './client';
+import { apiClient, RequestOptions } from './client';
 
 export interface TelegramStatus {
   isConnected?: boolean;
@@ -32,89 +32,149 @@ export interface TelegramBotChat {
   isDirectUser?: boolean;
 }
 
+/**
+ * Backend responses are wrapped as { success, statusCode, data }.
+ * Return the payload consistently so callers can read fields directly.
+ */
+function unwrapTelegramPayload<T>(res: any): T {
+  if (
+    res &&
+    typeof res === 'object' &&
+    Object.prototype.hasOwnProperty.call(res, 'data')
+  ) {
+    return res.data as T;
+  }
+  return res as T;
+}
+
+function telegramRequest<T>(
+  endpoint: string,
+  options?: RequestOptions,
+): Promise<T> {
+  return apiClient<any>(endpoint, options).then((res) =>
+    unwrapTelegramPayload<T>(res),
+  );
+}
+
 export const telegramApi = {
-  getStatus: () =>
-    apiClient<any>('/api/telegram/status').then((res) =>
-      res?.data && res?.configured === undefined ? res.data : res,
-    ),
+  getStatus: () => telegramRequest<any>('/api/telegram/status'),
 
-  getRecentChats: () =>
-    apiClient<any>('/api/telegram/recent-chats').then((res) =>
-      res?.data && res?.chats === undefined ? res.data : res,
-    ),
+  getRecentChats: () => telegramRequest<any>('/api/telegram/recent-chats'),
 
-  getUserGroups: () =>
-    apiClient<any>('/api/telegram/user-groups').then((res) =>
-      res?.data && res?.groups === undefined ? res.data : res,
-    ),
+  getUserGroups: () => telegramRequest<any>('/api/telegram/user-groups'),
 
-  getRecentGroups: () =>
-    apiClient<any>('/api/telegram/recent-groups').then((res) =>
-      res?.data && res?.groups === undefined ? res.data : res,
-    ),
+  getRecentGroups: () => telegramRequest<any>('/api/telegram/recent-groups'),
 
   validateChat: (chatId: string) =>
-    apiClient<{ valid: boolean; title?: string }>('/api/telegram/validate-chat', {
-      params: { chatId },
-    }),
+    telegramRequest<{ valid: boolean; title?: string }>(
+      '/api/telegram/validate-chat',
+      { params: { chatId } },
+    ),
 
   testTeamAlert: (chatId: string, miniAppName: string, message?: string) =>
-    apiClient<{ success: boolean; message?: string }>('/api/telegram/test-team', {
-      method: 'POST',
-      body: { chatId, miniAppName, message },
-    }),
+    telegramRequest<{ success: boolean; message?: string }>(
+      '/api/telegram/test-team',
+      {
+        method: 'POST',
+        body: { chatId, miniAppName, message },
+      },
+    ),
 
   testUserAlert: () =>
-    apiClient<{ success: boolean; message?: string }>('/api/telegram/test-user', {
-      method: 'POST',
-    }),
+    telegramRequest<{ success: boolean; message?: string }>(
+      '/api/telegram/test-user',
+      { method: 'POST' },
+    ),
 
   testEmail: (email: string) =>
-    apiClient<{ success: boolean; message?: string; error?: string }>('/api/mail/test', {
-      method: 'POST',
-      body: { email },
-    }),
+    telegramRequest<{ success: boolean; message?: string; error?: string }>(
+      '/api/mail/test',
+      {
+        method: 'POST',
+        body: { email },
+      },
+    ),
 
   getConnectUrl: () =>
-    apiClient<{ url: string }>('/api/telegram/connect-url'),
+    telegramRequest<{ url: string }>('/api/telegram/connect-url'),
+
+  getAddGroupUrl: () =>
+    telegramRequest<{ url: string }>('/api/telegram/add-group-url'),
 
   checkSync: () =>
-    apiClient<{ linked: boolean; message?: string }>('/api/telegram/check-sync', {
-      method: 'POST',
-    }),
+    telegramRequest<{ linked: boolean; message?: string }>(
+      '/api/telegram/check-sync',
+      { method: 'POST' },
+    ),
 
   manualConnect: (data: { chatId: string; username?: string }) =>
-    apiClient<{ success: boolean; message?: string }>('/api/telegram/manual-connect', {
-      method: 'POST',
-      body: data,
-    }),
+    telegramRequest<{ success: boolean; message?: string }>(
+      '/api/telegram/manual-connect',
+      {
+        method: 'POST',
+        body: data,
+      },
+    ),
+
+  updateConnection: (data: { chatId: string; username?: string }) =>
+    telegramRequest<{ success: boolean; message?: string }>(
+      '/api/telegram/update-connection',
+      {
+        method: 'POST',
+        body: data,
+      },
+    ),
 
   saveTeamChat: (data: { teamTelegramChatId: string }) =>
-    apiClient<{ success: boolean; message?: string }>('/api/telegram/save-team-chat', {
-      method: 'POST',
-      body: data,
-    }),
+    telegramRequest<{ success: boolean; message?: string }>(
+      '/api/telegram/save-team-chat',
+      {
+        method: 'POST',
+        body: data,
+      },
+    ),
 
   disconnect: () =>
-    apiClient<{ success: boolean; message?: string }>('/api/telegram/disconnect', {
-      method: 'POST',
-    }),
+    telegramRequest<{ success: boolean; message?: string }>(
+      '/api/telegram/disconnect',
+      { method: 'POST' },
+    ),
 
   reassignGroup: (data: { oldChatId: string; newChatId: string | null }) =>
-    apiClient<{ success: boolean; message?: string }>('/api/telegram/reassign-group', {
+    telegramRequest<{
+      success: boolean;
+      message?: string;
+      updatedCount?: number;
+      botLeft?: boolean;
+      remainingReferences?: number;
+    }>('/api/telegram/reassign-group', {
       method: 'POST',
       body: data,
+    }),
+
+  disconnectTeamChannel: () =>
+    telegramRequest<{
+      success: boolean;
+      message?: string;
+      updatedCount?: number;
+      botLeft?: boolean;
+      remainingReferences?: number;
+    }>('/api/telegram/disconnect-team-channel', {
+      method: 'POST',
     }),
 
   assignAppGroup: (data: { miniAppId: string; newChatId: string | null }) =>
-    apiClient<{ success: boolean; message?: string }>('/api/telegram/assign-app-group', {
-      method: 'POST',
-      body: data,
-    }),
+    telegramRequest<{ success: boolean; message?: string }>(
+      '/api/telegram/assign-app-group',
+      {
+        method: 'POST',
+        body: data,
+      },
+    ),
 
   cleanupInactive: () =>
-    apiClient<{ success: boolean; message?: string }>('/api/telegram/cleanup-inactive', {
-      method: 'POST',
-    }),
+    telegramRequest<{ success: boolean; message?: string }>(
+      '/api/telegram/cleanup-inactive',
+      { method: 'POST' },
+    ),
 };
-

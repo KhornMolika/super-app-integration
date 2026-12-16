@@ -453,7 +453,7 @@
 | :--- | :--- | :--- |
 | `POST` | `/mail/test` | `sendTestEmail()` |
 
-### TelegramController (17 routes)
+### TelegramController (18 routes)
 - **Source:** `superapp_backend/src/notifications/channels/telegram.controller.ts`
 - **Mount Prefixes:** `/telegram`, `/api/telegram`
 
@@ -469,6 +469,7 @@
 | `GET` | `/telegram/validate-chat` | `validateChat()` |
 | `POST` | `/telegram/check-sync` | `checkSync()` |
 | `POST` | `/telegram/manual-connect` | `manualConnect()` |
+| `POST` | `/telegram/update-connection` | `updateConnection()` |
 | `POST` | `/telegram/save-team-chat` | `saveTeamChat()` |
 | `POST` | `/telegram/disconnect` | `disconnect()` |
 | `POST` | `/telegram/test-user` | `testUserAlert()` |

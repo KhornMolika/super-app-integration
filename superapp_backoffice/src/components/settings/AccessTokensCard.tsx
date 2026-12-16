@@ -208,7 +208,7 @@ export function AccessTokensCard() {
               <span>Local Registry Configuration Snippets (.npmrc &amp; Dart Pub)</span>
             </button>
             <a
-              href="/guidelines#section-04-pillar-0"
+              href="/guidelines#sdk-contract"
               className="text-xs font-medium text-brand-600 dark:text-brand-400 hover:underline"
             >
               SDK Documentation &rarr;

@@ -29,6 +29,7 @@ export class TelegramGroupHelper {
     botId?: number | null,
     defaultChatId?: string,
     logger?: TelegramLogger,
+    includeDiscovered = false,
   ): Promise<TelegramGroupItem[]> {
     const groupsMap = new Map<string, TelegramGroupItem>();
 
@@ -41,12 +42,7 @@ export class TelegramGroupHelper {
     }
 
     // 1. User's saved profile team chat ID (only if it is a group/channel ID, not a personal DM)
-    const profileTeamChatId = (
-      (dbUser as { teamTelegramChatId?: string } | null)?.teamTelegramChatId ||
-      (dbUser?.telegramChatId?.trim().startsWith('-')
-        ? dbUser.telegramChatId
-        : undefined)
-    )?.trim();
+    const profileTeamChatId = dbUser?.teamTelegramChatId?.trim() || undefined;
     if (profileTeamChatId) {
       groupsMap.set(profileTeamChatId, {
         id: profileTeamChatId,
@@ -64,11 +60,11 @@ export class TelegramGroupHelper {
       });
     }
 
-    // 2. Scan the mini apps this user administers: all (SUPER_ADMIN), their
-    // organization's (ADMIN) or the ones they own
+    // 2. Scan only the MiniApps owned by this user. Telegram settings are
+    // personal: never expose groups that belong to another user's apps.
     let miniApps: MiniApp[] = [];
     if (miniAppRepository) {
-      const where = adminAppScope(dbUser, userId);
+      const where = ownedAppScope(userId);
       miniApps = where === null ? [] : await miniAppRepository.find({ where });
     }
 
@@ -111,7 +107,9 @@ export class TelegramGroupHelper {
       }
     }
 
-    // 3. Load persistently stored groups from SettingsService
+    // 3. Enrich only groups already linked to this user from the cache.
+    // The cache is shared across the platform, so it must never add another
+    // user's group to this user's list.
     if (settingsService) {
       try {
         const cached = await settingsService.getSetting<
@@ -119,17 +117,11 @@ export class TelegramGroupHelper {
         >('TELEGRAM_DISCOVERED_GROUPS', []);
         if (Array.isArray(cached)) {
           for (const g of cached) {
-            if (g?.id && !groupsMap.has(g.id)) {
-              groupsMap.set(g.id, {
-                id: g.id,
-                title: g.title || 'Saved Telegram Group',
-                type: g.type || 'group',
-                isLive: true,
-                associatedWith: g.associatedWith || [
-                  { type: 'BOT_SCAN', label: 'Persisted Telegram Group' },
-                ],
-              });
-            }
+            if (!g?.id) continue;
+            const existing = groupsMap.get(g.id);
+            if (!existing) continue;
+            if (g.title) existing.title = g.title;
+            if (g.type) existing.type = g.type;
           }
         }
       } catch (cErr: unknown) {
@@ -165,6 +157,19 @@ export class TelegramGroupHelper {
               if (chat.title) existing.title = chat.title;
               if (chat.type) existing.type = chat.type;
             } else {
+              // Bot updates are global. Add a newly discovered chat only when
+              // this user's connected Telegram account is a member of it.
+              const userTelegramId = dbUser?.telegramChatId?.trim();
+              if (!userTelegramId || !/^\d+$/.test(userTelegramId)) {
+                continue;
+              }
+              const userIsMember = await TelegramApiHelper.isUserInChat(
+                botToken,
+                chatId,
+                userTelegramId,
+              );
+              if (!userIsMember) continue;
+
               newlyFound = true;
               groupsMap.set(chatId, {
                 id: chatId,
@@ -264,6 +269,13 @@ export class TelegramGroupHelper {
             invalidOrPrivateChatIds.add(chatId);
             continue;
           }
+          const belongsToUser =
+            group.isDefaultProfileChat ||
+            isLinkedToMiniApp ||
+            includeDiscovered;
+          if (!belongsToUser) {
+            continue;
+          }
           resultList.push({
             ...group,
             id: chatId,
@@ -273,8 +285,10 @@ export class TelegramGroupHelper {
           });
         } else {
           invalidOrPrivateChatIds.add(chatId);
-          // Only keep an inaccessible/deleted group if MiniApps still point to it (so admins can migrate/unlink)
-          if (isLinkedToMiniApp) {
+          // Keep an inaccessible/deleted group when it is the user's saved
+          // team channel or when MiniApps still point to it, so the UI can
+          // explain the problem and let the user replace or unlink it.
+          if (isLinkedToMiniApp || group.isDefaultProfileChat) {
             resultList.push({
               ...group,
               id: chatId,
@@ -509,12 +523,12 @@ export class TelegramGroupHelper {
         where: { id: userId },
         relations: { staffProfile: { role: true } },
       });
-      const where = adminAppScope(user, userId);
+      const where = ownedAppScope(userId);
       userApps = where === null ? [] : await miniAppRepository.find({ where });
 
-      // Update user profile telegramChatId if matching
-      if (user && user.telegramChatId?.trim() === trimmedOld) {
-        user.telegramChatId = trimmedNew || undefined;
+      // Update the user's default team channel if matching
+      if (user && user.teamTelegramChatId?.trim() === trimmedOld) {
+        user.teamTelegramChatId = trimmedNew || null;
         await userRepository.save(user);
       }
     } else {
@@ -551,7 +565,9 @@ export class TelegramGroupHelper {
           const remainingIds = ids.filter((id) => id !== trimmedOld);
           const finalVal =
             remainingIds.length > 0 ? remainingIds.join(',') : null;
-          app.alertTelegramChatId = finalVal || undefined;
+          // Use null, not undefined: TypeORM skips undefined on save() and
+          // would leave the old chat ID in the database.
+          app.alertTelegramChatId = finalVal;
           (app as any).teamTelegramChatId = finalVal;
           if (pendingRev) {
             pendingRev.teamTelegramChatId = finalVal;
@@ -622,7 +638,7 @@ export class TelegramGroupHelper {
     }
 
     const trimmedNew = newChatId?.trim() || null;
-    app.alertTelegramChatId = trimmedNew || undefined;
+    app.alertTelegramChatId = trimmedNew;
     (app as any).teamTelegramChatId = trimmedNew;
     const pendingRev = app.pendingRevision as
       | { teamTelegramChatId?: string | null; [key: string]: unknown }
@@ -642,6 +658,67 @@ export class TelegramGroupHelper {
         ? `MiniApp "${app.name}" assigned to group ${trimmedNew} successfully!`
         : `Telegram group unlinked from MiniApp "${app.name}".`,
     };
+  }
+
+  /**
+   * Counts this user's MiniApps and default team channel that still point at
+   * the group. Telegram connections are personal: other users' references do
+   * not keep the bot in a group for this user.
+   */
+  static async countChatReferences(
+    chatId: string,
+    userRepository: Repository<Identity>,
+    miniAppRepository: Repository<MiniApp>,
+    ownerUserId?: string,
+  ): Promise<number> {
+    const target = chatId.trim();
+    if (!target) return 0;
+
+    const users = await userRepository.find({
+      where: ownerUserId
+        ? { id: ownerUserId, teamTelegramChatId: target }
+        : { teamTelegramChatId: target },
+    });
+
+    const apps = await miniAppRepository.find({
+      where: ownerUserId ? { ownerId: ownerUserId } : {},
+      select: { id: true, alertTelegramChatId: true },
+    });
+    const appReferences = apps.filter((app) =>
+      String(app.alertTelegramChatId || '')
+        .split(',')
+        .map((id) => id.trim())
+        .filter(Boolean)
+        .includes(target),
+    ).length;
+
+    return users.length + appReferences;
+  }
+
+  /**
+   * Removes a disconnected group from the shared discovered-groups cache.
+   */
+  static async removeDiscoveredGroup(
+    settingsService: SettingsService | undefined,
+    chatId: string,
+  ): Promise<void> {
+    if (!settingsService || !chatId) return;
+    try {
+      const cached = await settingsService.getSetting<
+        TelegramDiscoveredGroup[]
+      >('TELEGRAM_DISCOVERED_GROUPS', []);
+      if (!Array.isArray(cached) || cached.length === 0) return;
+      const pruned = cached.filter((g) => g?.id !== chatId);
+      if (pruned.length !== cached.length) {
+        await settingsService.setSetting(
+          'TELEGRAM_DISCOVERED_GROUPS',
+          pruned,
+          'Persistently discovered Telegram groups and channels',
+        );
+      }
+    } catch {
+      // Cache cleanup is best-effort
+    }
   }
 
   /**
@@ -692,17 +769,11 @@ export class TelegramGroupHelper {
 }
 
 /**
- * The mini apps whose Telegram alerts a user administers: every app for
- * SUPER_ADMIN ({}), their organization's for ORG_ADMIN, otherwise the ones they own.
- * null when there is nothing to match on.
+ * Telegram settings are personal. Only MiniApps owned by the current user
+ * contribute groups to that user's list, regardless of role.
  */
-function adminAppScope(
-  user: any,
+function ownedAppScope(
   userId: string | undefined,
 ): Record<string, string> | null {
-  const role = user?.staffProfile?.role?.name;
-  if (role === 'SUPER_ADMIN') return {};
-  const orgId = user?.staffProfile?.organizationId;
-  if (role === 'ORG_ADMIN') return orgId ? { organizationId: orgId } : null;
   return userId ? { ownerId: userId } : null;
 }

@@ -4,6 +4,12 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { superAppApi } from '@/api';
 import { useConfirm } from '@/components/ui/ConfirmationProvider';
 import { toast } from '@/components/ui/Toast';
+import {
+  CheckCircleIcon,
+  EyeIcon,
+  PackageIcon,
+  RefreshIcon,
+} from '@/components/ui/Icons';
 import { useLiveEvent, useLiveRefresh } from '@/lib/realtime';
 
 /**
@@ -20,11 +26,15 @@ interface WebBuildInfo {
   builtAt?: string;
 }
 
-const unwrap = <T,>(res: any): T => (res && res.data !== undefined && res.available === undefined ? res.data : res);
+const unwrap = <T,>(res: any): T =>
+  res && res.data !== undefined && res.available === undefined ? res.data : res;
 
 function when(iso?: string) {
   if (!iso) return '';
-  return new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  return new Date(iso).toLocaleString(undefined, {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  });
 }
 
 export function SuperAppRebuildPanel() {
@@ -32,6 +42,7 @@ export function SuperAppRebuildPanel() {
   const [web, setWeb] = useState<WebBuildInfo | null>(null);
   const [busy, setBusy] = useState<'test' | 'web' | null>(null);
   const [lastResult, setLastResult] = useState<string | null>(null);
+  const [showWeb, setShowWeb] = useState(false);
 
   const loadWeb = useCallback(async () => {
     try {
@@ -67,8 +78,14 @@ export function SuperAppRebuildPanel() {
     setBusy(kind);
     setLastResult(null);
     try {
-      const res: any = unwrap(kind === 'test' ? await superAppApi.rebuildTestBuild() : await superAppApi.rebuildWebPreview());
-      if (res?.success === false) throw new Error(res?.message || 'Jenkins did not accept the build.');
+      const res: any = unwrap(
+        kind === 'test'
+          ? await superAppApi.rebuildTestBuild()
+          : await superAppApi.rebuildWebPreview(),
+      );
+      if (res?.success === false) {
+        throw new Error(res?.message || 'Jenkins did not accept the build.');
+      }
       const msg =
         kind === 'test'
           ? `Test build ${res?.version || ''} started. The APK and preview update when Jenkins finishes.`
@@ -82,61 +99,78 @@ export function SuperAppRebuildPanel() {
     }
   };
 
+  const webSummary =
+    web === null
+      ? 'Checking web preview status...'
+      : web.available
+        ? `Web preview ${web.version || 'build'}${web.build ? ` #${web.build}` : ''}${
+            web.builtAt ? `, built ${when(web.builtAt)}` : ''
+          }`
+        : 'No web preview is currently served';
+
   return (
-    <div className="relative rounded-xl border border-dashed border-sky-300/90 dark:border-sky-800/70 bg-gradient-to-r from-sky-50/80 via-slate-50/60 to-transparent dark:from-sky-950/30 dark:via-slate-900/40 dark:to-transparent px-4 py-3">
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="min-w-0 space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex h-2 w-2 rounded-full bg-sky-500" aria-hidden="true" />
+    <div className="flex h-full flex-col">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex items-baseline gap-2">
             <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-              Test &amp; Preview Builds
+              Test builds
             </h2>
-            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold tracking-wide uppercase bg-sky-100 text-sky-800 dark:bg-sky-900/60 dark:text-sky-300 border border-sky-200/80 dark:border-sky-800/80">
-              Non-Production
+            <span className="text-xs text-slate-400 dark:text-slate-500">
+              Non-production
             </span>
-            {web?.available && (
-              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs font-mono bg-white/80 dark:bg-slate-900/80 text-slate-700 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700/80">
-                <span>{web.version || 'build'}</span>
-                <span className="text-slate-400">#{web.build}</span>
-              </span>
-            )}
           </div>
-          <p className="text-xs text-slate-600 dark:text-slate-400">
-            {web === null
-              ? 'Checking the web preview status...'
-              : web.available
-                ? `Latest web preview${web.builtAt ? ` built ${when(web.builtAt)}` : ''} — triggers QA/sandbox builds without changing any MiniApp stage.`
-                : 'No web preview is currently served. Rebuild the web preview so Backoffice Sandbox Preview works.'}
+          <p className="mt-1 max-w-[44ch] text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+            Build a test APK or refresh the web preview without changing any MiniApp stage.
           </p>
-          {lastResult && (
-            <p className="text-xs font-medium text-emerald-600 dark:text-emerald-400">{lastResult}</p>
-          )}
         </div>
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => run('web')}
-            disabled={busy !== null}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white/90 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-sky-300 dark:hover:border-sky-700 hover:text-sky-700 dark:hover:text-sky-300 disabled:opacity-50 transition-colors"
-          >
-            <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-            </svg>
-            <span>{busy === 'web' ? 'Starting...' : 'Rebuild Web Preview'}</span>
-          </button>
+
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => run('test')}
             disabled={busy !== null}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-600 hover:bg-sky-700 text-white shadow-sm disabled:opacity-50 transition-colors"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/30 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
           >
-            <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" />
-            </svg>
-            <span>{busy === 'test' ? 'Starting...' : 'New Test Build'}</span>
+            <PackageIcon className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+            <span>{busy === 'test' ? 'Starting...' : 'New test build'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowWeb((v) => !v)}
+            aria-expanded={showWeb}
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/30 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+          >
+            <EyeIcon className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{showWeb ? 'Hide web preview' : 'Web preview'}</span>
           </button>
         </div>
       </div>
+
+      {lastResult && (
+        <p className="mt-2 inline-flex items-start gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+          <CheckCircleIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>{lastResult}</span>
+        </p>
+      )}
+
+      {showWeb && (
+        <div className="mt-3 flex flex-col gap-3 border-t border-slate-200/80 pt-3 sm:flex-row sm:items-center sm:justify-between dark:border-slate-800">
+          <p className="min-w-0 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+            {webSummary}
+            {web?.available ? '. Used by Backoffice preview.' : ''}
+          </p>
+          <button
+            type="button"
+            onClick={() => run('web')}
+            disabled={busy !== null}
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 self-start rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/30 disabled:cursor-not-allowed disabled:opacity-50 sm:self-auto dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+          >
+            <RefreshIcon className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+            <span>{busy === 'web' ? 'Starting...' : 'Rebuild web preview'}</span>
+          </button>
+        </div>
+      )}
     </div>
   );
 }

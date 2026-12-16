@@ -4,7 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { ProtectedRoute } from '@/components/ProtectedRoute';
 import { useAuth } from '@/lib/auth';
 import { toast } from '@/components/ui/Toast';
-import { UserProfileCard, SettingsPageHeader } from '@/components/settings';
+import { UserProfileCard, SettingsPageHeader, SettingsSectionNav } from '@/components/settings';
 import { telegramApi, usersApi } from '@/api';
 
 export default function ProfileSettingsPage() {
@@ -59,11 +59,11 @@ export default function ProfileSettingsPage() {
     <ProtectedRoute>
       <div className="w-full min-w-0 space-y-6 pb-12 animate-in fade-in slide-in-from-bottom-3 duration-500 ease-out">
         <SettingsPageHeader
-          section="Account Identity"
+          section="Account"
           title="Profile & Account"
-          description="Manage your personal details, administrative authority tier, and security preferences."
-          badge={{ label: 'Session Active', tone: 'emerald', pulse: true }}
+          description="View your account details and update your personal information."
         />
+        <SettingsSectionNav />
 
         {/* Profile Content */}
         <div>

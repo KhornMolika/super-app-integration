@@ -35,8 +35,8 @@ import {
   AppStatusBadge,
   RunActivityBadge,
   VersionStageBadge,
-  versionStageOf,
 } from '@/components/miniapp-detail/MiniAppStatusBadges';
+import { miniAppVersionLines } from '@/lib/miniapp-version-display';
 import { useAuth } from '@/lib/auth';
 import { toast } from '@/components/ui/Toast';
 import ActionMenu, { type ActionMenuItem } from '@/components/ui/ActionMenu';
@@ -260,14 +260,14 @@ function writeState(s: ListState, defaultScope: Scope): string {
   return p.toString();
 }
 
-/** "3h ago", "2d ago", then a date. The full timestamp is in the title. */
+/** "5mn ago", "3h ago", "2d ago", then a date. The full timestamp is in the title. */
 function relativeTime(iso?: string): string {
   if (!iso) return '-';
   const d = new Date(iso);
   if (isNaN(d.getTime())) return '-';
   const mins = Math.round((Date.now() - d.getTime()) / 60000);
   if (mins < 1) return 'just now';
-  if (mins < 60) return `${mins}m ago`;
+  if (mins < 60) return `${mins}mn ago`;
   const hours = Math.round(mins / 60);
   if (hours < 24) return `${hours}h ago`;
   const days = Math.round(hours / 24);
@@ -823,22 +823,44 @@ function MiniAppsContent() {
         headerClassName: 'hidden xl:table-cell',
         className: 'hidden xl:table-cell',
         cell: (app) => {
-          const live = app.currentReleaseVersion;
-          // activeTestVersion is kept after activation for preview/history; it is
-          // only "under test" while the working version is in TESTING.
-          const test =
-            versionStageOf(app) === 'TESTING'
-              ? (app as any).activeTestVersion
-              : null;
-          if (!live && !test) return <span className="text-xs text-slate-400">-</span>;
+          const lines = miniAppVersionLines(app);
+          if (lines.length === 0) {
+            return <span className="text-xs text-slate-400">-</span>;
+          }
           return (
-            <div className="text-xs font-mono text-slate-600 dark:text-slate-300 space-y-0.5">
-              {live && <div title="Live version">{live}</div>}
-              {test && test !== live && (
-                <div className="text-slate-400" title="Version under test">
-                  test {test}
+            <div className="space-y-1">
+              {lines.map((line) => (
+                <div
+                  key={`${line.role}-${line.version}`}
+                  className="flex items-center gap-1.5 text-xs whitespace-nowrap"
+                  title={
+                    line.role === 'live'
+                      ? 'Version currently released to users'
+                      : line.role === 'next'
+                        ? 'Next or working version'
+                        : 'Working version'
+                  }
+                >
+                  <span
+                    className={`text-[10px] font-medium uppercase tracking-wide ${
+                      line.role === 'live'
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-slate-400'
+                    }`}
+                  >
+                    {line.label}
+                  </span>
+                  <span
+                    className={`font-mono ${
+                      line.role === 'live'
+                        ? 'font-semibold text-slate-700 dark:text-slate-200'
+                        : 'text-slate-500 dark:text-slate-400'
+                    }`}
+                  >
+                    {line.version}
+                  </span>
                 </div>
-              )}
+              ))}
             </div>
           );
         },

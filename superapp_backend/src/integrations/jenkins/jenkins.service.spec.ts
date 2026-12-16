@@ -62,22 +62,26 @@ describe('JenkinsService.triggerSuperAppBuild CODEGEN_MR_IID', () => {
       svc: JenkinsService,
       buildType?: string,
       apiBaseUrl?: string,
+      miniAppSet?: 'test' | 'release',
     ) => {
       await svc.triggerSuperAppBuild({
         releaseVersion: 'v1',
         buildType,
         apiBaseUrl,
+        miniAppSet,
       });
       const call = [...fetchSpy.mock.calls]
         .reverse()
         .find((c) => String(c[0]).includes('buildWithParameters'));
       // Parameters travel in the POST body
-    return new URL(`${call![0]}?${call![1]?.body ?? ""}`);
+      return new URL(`${call![0]}?${call![1]?.body ?? ""}`);
     };
 
     it('sends MOBILE_API_BASE_URL (trailing slash trimmed)', async () => {
       const u = await url(
         makeWith({ MOBILE_API_BASE_URL: 'https://api.example.com/' }),
+        'release',
+        undefined,
         'release',
       );
       expect(u.searchParams.get('API_BASE_URL')).toBe(
@@ -85,14 +89,35 @@ describe('JenkinsService.triggerSuperAppBuild CODEGEN_MR_IID', () => {
       );
     });
 
-    it('allows http for debug builds only', async () => {
+    it('allows an http backend for test builds even when compiled in Flutter release mode', async () => {
+      const svc = makeWith({
+        MOBILE_API_BASE_URL: 'http://192.168.10.28:3000',
+      });
+      const u = await url(svc, 'release', undefined, 'test');
+      expect(u.searchParams.get('API_BASE_URL')).toBe(
+        'http://192.168.10.28:3000',
+      );
+      expect(u.searchParams.has('API_BASE_URL')).toBe(true);
+    });
+
+    it('still allows http for debug test builds', async () => {
       const svc = makeWith({ MOBILE_API_BASE_URL: 'http://10.0.2.2:3000' });
-      expect((await url(svc, 'debug')).searchParams.get('API_BASE_URL')).toBe(
-        'http://10.0.2.2:3000',
-      );
-      expect((await url(svc, 'release')).searchParams.has('API_BASE_URL')).toBe(
-        false,
-      );
+      expect(
+        (await url(svc, 'debug', undefined, 'test')).searchParams.get(
+          'API_BASE_URL',
+        ),
+      ).toBe('http://10.0.2.2:3000');
+    });
+
+    it('requires https for an official release build', async () => {
+      const svc = makeWith({
+        MOBILE_API_BASE_URL: 'http://192.168.10.28:3000',
+      });
+      expect(
+        (await url(svc, 'release', undefined, 'release')).searchParams.has(
+          'API_BASE_URL',
+        ),
+      ).toBe(false);
     });
 
     it('omits it when unset or malformed', async () => {

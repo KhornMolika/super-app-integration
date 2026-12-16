@@ -95,6 +95,10 @@ export class Identity {
   @Column({ type: 'timestamptz', nullable: true })
   telegramConnectedAt?: Date | null;
 
+  /** Default team group/channel; separate from the personal DM chat ID above. */
+  @Column({ type: 'varchar', nullable: true })
+  teamTelegramChatId?: string | null;
+
   @OneToOne(() => StaffProfile, (sp) => sp.identity, { cascade: true })
   staffProfile?: StaffProfile;
 

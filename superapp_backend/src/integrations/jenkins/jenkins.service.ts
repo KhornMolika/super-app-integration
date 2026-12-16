@@ -504,23 +504,26 @@ export class JenkinsService {
       NEXUS_PASSWORD: nexusPassword,
       MINIAPP_SET: options.miniAppSet === 'release' ? 'release' : 'test',
     });
-    // Backend URL baked into the app. Release builds must be https (the app refuses cleartext).
+    // Backend URL baked into the app. Test builds may be compiled in Flutter
+    // release mode but are still non-production: allow an HTTP LAN/local
+    // backend (Jenkins adds ALLOW_CLEARTEXT=true). Only an official release
+    // build must use HTTPS so production never ships a cleartext endpoint.
     const apiBaseUrl = (options.apiBaseUrl ?? this.mobileApiBaseUrl).trim();
     if (apiBaseUrl) {
       const ok =
         /^https?:\/\/[A-Za-z0-9._:-]+(?:\/[A-Za-z0-9._~%/-]*)?$/.test(
           apiBaseUrl,
         ) &&
-        (buildType !== 'release' || apiBaseUrl.startsWith('https://'));
+        (!isRelease || apiBaseUrl.startsWith('https://'));
       if (ok) params.set('API_BASE_URL', apiBaseUrl.replace(/\/+$/, ''));
       else {
         this.logger.warn(
-          `Ignoring invalid MOBILE_API_BASE_URL for a ${buildType} build (must be http(s) URL; https for release)`,
+          `Ignoring invalid MOBILE_API_BASE_URL for a ${isRelease ? 'production release' : 'test'} build (must be http(s) URL; https is required for production releases)`,
         );
       }
     } else if (buildType === 'release') {
       this.logger.warn(
-        'MOBILE_API_BASE_URL is not set: the release app build will refuse to talk to the backend',
+        'MOBILE_API_BASE_URL is not set: the release-mode app build will default to its built-in backend URL',
       );
     }
     // Only sent when known; the Jenkinsfile defaults it to '' and accepts digits only.

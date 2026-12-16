@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { ProtectedRoute } from '@/components/ProtectedRoute';
-import { PipelineTimingCard, SettingsPageHeader } from '@/components/settings';
+import { PipelineTimingCard, SettingsPageHeader, SettingsSectionNav } from '@/components/settings';
 import { PipelineTimingSettings, DEFAULT_PIPELINE_TIMING } from '@/types/settings.types';
 import { settingsApi } from '@/api';
 import { toast } from '@/components/ui/Toast';
@@ -89,11 +89,12 @@ export default function PipelineTimingPage() {
     <ProtectedRoute requiredRole="SUPER_ADMIN">
       <div className="w-full min-w-0 space-y-6 pb-12 animate-in fade-in slide-in-from-bottom-3 duration-500 ease-out">
         <SettingsPageHeader
-          section="Platform Governance & Automation"
-          title="CI/CD Pipeline Timing"
-          description="Configure system-wide automated verification pacing, security scan execution delays, and build trigger speeds."
-          badge={{ label: 'Super Admin Restricted', tone: 'emerald', pulse: true }}
+          section="Automation"
+          title="Pipeline Timing"
+          description="Control how long validation, security scans, and builds wait between steps."
+          badge={{ label: 'Super Admin only', tone: 'slate' }}
         />
+        <SettingsSectionNav />
 
         {/* Timing Content */}
         <div>

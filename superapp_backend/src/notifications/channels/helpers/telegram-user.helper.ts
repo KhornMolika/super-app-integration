@@ -23,7 +23,7 @@ export class TelegramUserHelper {
     }
 
     user.telegramChatId = chatId.toString();
-    user.telegramUsername = username || undefined;
+    user.telegramUsername = username || null;
     user.telegramConnectedAt = new Date();
     await userRepository.save(user);
 
@@ -50,7 +50,30 @@ export class TelegramUserHelper {
   }
 
   /**
-   * Unlinks Telegram credentials from a user profile
+   * Updates personal connection details without touching the team channel.
+   */
+  static async updateTelegramConnection(
+    userId: string,
+    chatId: string | number,
+    username: string | undefined,
+    userRepository: Repository<Identity>,
+  ): Promise<Identity | null> {
+    const user = await userRepository.findOne({ where: { id: userId } });
+    if (!user) return null;
+
+    user.telegramChatId = chatId.toString();
+    user.telegramUsername = username || null;
+    user.telegramConnectedAt = new Date();
+    await userRepository.save(user);
+    return user;
+  }
+
+  /**
+   * Unlinks personal Telegram credentials from a user profile.
+   * Team channel configuration is intentionally preserved.
+   *
+   * Use null (not undefined): TypeORM skips undefined properties on save(),
+   * which left the old chat ID in the database after a "successful" disconnect.
    */
   static async unlinkTelegramAccount(
     userId: string,
@@ -59,15 +82,16 @@ export class TelegramUserHelper {
     const user = await userRepository.findOne({ where: { id: userId } });
     if (!user) return false;
 
-    user.telegramChatId = undefined;
-    user.telegramUsername = undefined;
-    user.telegramConnectedAt = undefined;
+    user.telegramChatId = null;
+    user.telegramUsername = null;
+    user.telegramConnectedAt = null;
     await userRepository.save(user);
     return true;
   }
 
   /**
-   * Updates the default team Telegram chat ID for a user
+   * Updates the default team Telegram chat ID for a user without touching
+   * their personal connection.
    */
   static async saveUserTeamChatId(
     userId: string,
@@ -77,7 +101,7 @@ export class TelegramUserHelper {
     const user = await userRepository.findOne({ where: { id: userId } });
     if (!user) return null;
 
-    user.telegramChatId = teamChatId ? teamChatId.trim() : undefined;
+    user.teamTelegramChatId = teamChatId?.trim() || null;
     await userRepository.save(user);
     return user;
   }

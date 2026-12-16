@@ -615,6 +615,7 @@ pipeline {
                             'Uploading the APK to Sonatype Nexus...',
                             "Published ${apkName()} to apk-test-builds/${params.APP_NAME}/${params.RELEASE_VERSION}/.") {
                         withEnv(["APK_URL=${apkUrl()}", "BUILD_WEB=${p('BUILD_WEB') ? 'true' : 'false'}",
+                                 "API_BASE_URL=${p('API_BASE_URL') ?: ''}",
                                  "WEB_BASE=${params.NEXUS_URL}/repository/superapp-artifacts/superapp-web"]) {
                             sh '''
                                 set -e +x  # no trace: keeps the callback token and passwords out of the console log
@@ -631,14 +632,21 @@ pipeline {
                                 if [ -f "$MOBILE_DIR/native_sdks.json" ]; then upload "$MOBILE_DIR/native_sdks.json" "$LIST_URL"; echo "Uploaded $LIST_URL"; fi
                                 # Web build of this same version, published only after the APK, so the
                                 # previews never show a build whose APK failed. latest.json last.
+                                # Only publish when the backend URL is explicit: a web build without
+                                # API_BASE_URL falls back to the browser host/production backend and
+                                # would list a different catalog than the APK it was built with.
                                 if [ "$BUILD_WEB" = "true" ] && [ -f superapp-web.tar.gz ]; then
-                                    DIR="$RELEASE_VERSION-b$BUILD_NUMBER"
-                                    COMMIT=$(git -C "$MOBILE_DIR" rev-parse --short HEAD 2>/dev/null || echo unknown)
-                                    upload superapp-web.tar.gz "$WEB_BASE/$DIR/superapp-web.tar.gz"
-                                    printf '{"build":%s,"version":"%s","archive":"superapp-web/%s/superapp-web.tar.gz","commit":"%s","builtAt":"%s"}\\n' \
-                                        "$BUILD_NUMBER" "$RELEASE_VERSION" "$DIR" "$COMMIT" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > latest.json
-                                    upload latest.json "$WEB_BASE/latest.json"
-                                    echo "Web build $RELEASE_VERSION published: the Backoffice preview and /preview/ switch to it within a minute"
+                                    if [ -z "${API_BASE_URL:-}" ]; then
+                                        echo "WARNING: skipping web preview publish because API_BASE_URL is empty"
+                                    else
+                                        DIR="$RELEASE_VERSION-b$BUILD_NUMBER"
+                                        COMMIT=$(git -C "$MOBILE_DIR" rev-parse --short HEAD 2>/dev/null || echo unknown)
+                                        upload superapp-web.tar.gz "$WEB_BASE/$DIR/superapp-web.tar.gz"
+                                        printf '{"build":%s,"version":"%s","archive":"superapp-web/%s/superapp-web.tar.gz","commit":"%s","builtAt":"%s"}\\n' \
+                                            "$BUILD_NUMBER" "$RELEASE_VERSION" "$DIR" "$COMMIT" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > latest.json
+                                        upload latest.json "$WEB_BASE/latest.json"
+                                        echo "Web build $RELEASE_VERSION published: the Backoffice preview and /preview/ switch to it within a minute"
+                                    fi
                                 fi
                             '''
                         }

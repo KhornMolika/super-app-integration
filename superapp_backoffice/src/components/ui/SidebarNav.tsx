@@ -153,62 +153,9 @@ const mainNavGroups: NavGroup[] = [
       },
       {
         name: 'Settings',
-        href: '/settings/profile',
+        href: '/settings',
         icon: (
           <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
-        ),
-      },
-    ]
-  }
-];
-
-
-const settingsNavGroups: NavGroup[] = [
-  {
-    label: 'SETTINGS',
-    items: [
-      {
-        name: 'Profile & Account',
-        href: '/settings/profile',
-        icon: (
-          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" /></svg>
-        ),
-      },
-      {
-        name: 'Developer Tokens (PAT)',
-        href: '/settings/tokens',
-        icon: (
-          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" /></svg>
-        ),
-      },
-      {
-        name: 'Telegram & Alerts',
-        href: '/settings/telegram',
-        icon: (
-          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" /></svg>
-        ),
-      },
-      {
-        name: 'CI/CD Timing',
-        href: '/settings/cicd',
-        requiredRole: ['SUPER_ADMIN'],
-        icon: (
-          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
-        ),
-      },
-      {
-        name: 'Storage Retention',
-        href: '/settings/retention',
-        requiredRole: ['SUPER_ADMIN'],
-        icon: (
-          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4" /></svg>
-        ),
-      },
-      {
-        name: 'Guide & Rules',
-        href: '/settings/guide',
-        icon: (
-          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" /></svg>
         ),
       },
     ]
@@ -287,7 +234,6 @@ function SidebarNavContent() {
   const isCollapsed = desktopCollapsed && !isMobileOpen;
 
 
-  const isSettingsMode = pathname.startsWith('/settings');
   const isCapabilityDetailMode =
     pathname.startsWith('/capabilities/') &&
     pathname !== '/capabilities' &&
@@ -297,40 +243,14 @@ function SidebarNavContent() {
   const currentTab = searchParams?.get('tab') || (isCapabilityDetailMode ? 'specs' : 'overview');
 
 
-  let activeNavGroups: (NavGroup | NavGroupWithTab)[] = mainNavGroups;
-  if (isSettingsMode) {
-    activeNavGroups = settingsNavGroups;
-  } else if (isCapabilityDetailMode) {
-    activeNavGroups = getCapabilityNavGroups(capabilityId, capabilityView.text.appsUsingIt);
-  }
+  const activeNavGroups: (NavGroup | NavGroupWithTab)[] =
+    isCapabilityDetailMode
+      ? getCapabilityNavGroups(capabilityId, capabilityView.text.appsUsingIt)
+      : mainNavGroups;
 
 
   return (
     <nav className={`flex-1 ${isCollapsed ? 'px-2' : 'px-4'} mt-4 overflow-y-auto overflow-x-hidden no-scrollbar pb-6 space-y-4 transition-all duration-300`}>
-      {/* Contextual Back Button when inside Settings */}
-      {isSettingsMode && (
-        <div className="mb-2 pb-2 border-b border-brand-900/60 dark:border-slate-800/80">
-          <Link
-            href="/"
-            title={isCollapsed ? 'Back to Main Menu' : undefined}
-            className={`flex items-center ${
-              isCollapsed ? 'justify-center p-2' : 'gap-2.5 px-3 py-2'
-            } rounded-lg text-sm font-semibold text-brand-200 hover:text-white hover:bg-white/10 transition-all duration-200 group`}
-          >
-            <svg
-              className="w-4 h-4 text-brand-400 group-hover:text-white transition-transform duration-200 group-hover:-translate-x-1 shrink-0"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-            >
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-            </svg>
-            {!isCollapsed && <span className="tracking-wide">Back to Main Menu</span>}
-          </Link>
-        </div>
-      )}
-
-
       {/* Contextual Back Button when inside Capability Detail */}
       {isCapabilityDetailMode && (
         <div className="mb-2 pb-2 border-b border-brand-900/60 dark:border-slate-800/80">

@@ -141,11 +141,26 @@ export class TelegramApiHelper {
         }
       }
 
-      let response = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
+      const sendWithRetry = async (): Promise<Response> => {
+        let lastError: unknown;
+        for (let attempt = 1; attempt <= 2; attempt++) {
+          try {
+            return await fetch(url, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload),
+            });
+          } catch (err) {
+            lastError = err;
+            if (attempt < 2) {
+              await new Promise((resolve) => setTimeout(resolve, 300));
+            }
+          }
+        }
+        throw lastError;
+      };
+
+      let response = await sendWithRetry();
 
       // Auto-retry without reply_markup if Telegram API rejects inline buttons
       if (!response.ok && payload.reply_markup) {
@@ -160,11 +175,7 @@ export class TelegramApiHelper {
             `Telegram API rejected inline keyboard (${errorText}). Retrying message delivery without inline buttons to ${targetChat}...`,
           );
           delete payload.reply_markup;
-          response = await fetch(url, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload),
-          });
+          response = await sendWithRetry();
         }
       }
 
@@ -221,13 +232,19 @@ export class TelegramApiHelper {
       };
     } catch (error: unknown) {
       logger?.error?.('Failed to send Telegram notification:', error);
-      const message =
+      const raw =
         error instanceof Error
           ? error.message
           : 'Network error sending Telegram notification.';
+      const isNetworkError =
+        /fetch failed|econnreset|econnrefused|etimedout|enotfound|eai_again|socket/i.test(
+          raw,
+        );
       return {
         success: false,
-        message,
+        message: isNetworkError
+          ? 'Telegram could not be reached. Check the server network connection and try again.'
+          : raw,
       };
     }
   }
@@ -356,6 +373,55 @@ export class TelegramApiHelper {
         isValid: false,
         error: message,
       };
+    }
+  }
+
+  /**
+   * Removes the bot from a Telegram group/channel it no longer needs to monitor.
+   */
+  static async leaveChat(
+    botToken: string,
+    chatId: string,
+    logger?: TelegramLogger,
+  ): Promise<{ success: boolean; message?: string }> {
+    if (!botToken || !chatId) {
+      return { success: false, message: 'Bot token or chat ID is missing.' };
+    }
+    try {
+      const res = await fetch(
+        `https://api.telegram.org/bot${botToken}/leaveChat`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ chat_id: chatId }),
+        },
+      );
+      const data = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        description?: string;
+      } | null;
+      if (!res.ok || !data?.ok) {
+        const description = data?.description || `HTTP ${res.status}`;
+        if (
+          /chat not found|member not found|user not found|participant/i.test(
+            description,
+          )
+        ) {
+          return { success: true };
+        }
+        logger?.warn?.(
+          `Could not remove bot from Telegram group ${chatId}: ${description}`,
+        );
+        return { success: false, message: description };
+      }
+      logger?.log?.(`Removed bot from Telegram group ${chatId}`);
+      return { success: true };
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
+      logger?.warn?.(
+        `Failed to remove bot from Telegram group ${chatId}: ${message}`,
+      );
+      return { success: false, message };
     }
   }
 

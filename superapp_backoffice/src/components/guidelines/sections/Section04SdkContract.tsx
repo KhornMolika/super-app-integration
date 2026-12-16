@@ -165,7 +165,7 @@ export function Section04SdkContract({
             </p>
             <div className="p-3 bg-slate-900 text-slate-200 font-mono text-xs rounded-lg space-y-1 border border-slate-800 overflow-x-auto">
               <p className="text-slate-400"># 1. Log into FSA BackOffice</p>
-              <p className="text-brand-300"># 2. Go to: Settings &gt; Developer Tokens (PAT)</p>
+              <p className="text-brand-300"># 2. Go to: Settings &gt; Developer Tokens &gt; Personal Access Tokens</p>
               <p className="text-emerald-400"># 3. Copy your Developer Token: fsa_pat_****************</p>
             </div>
           </div>

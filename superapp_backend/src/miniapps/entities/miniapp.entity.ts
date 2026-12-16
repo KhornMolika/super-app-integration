@@ -205,8 +205,8 @@ export class MiniApp {
   @Column({ nullable: true })
   supportEmail!: string;
 
-  @Column({ nullable: true })
-  alertTelegramChatId?: string;
+  @Column({ type: 'varchar', nullable: true })
+  alertTelegramChatId?: string | null;
 
   @Column({
     type: 'varchar',

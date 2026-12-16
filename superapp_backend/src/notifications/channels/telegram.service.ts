@@ -322,13 +322,87 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
     newChatId: string | null,
     userId?: string,
   ): Promise<TelegramReassignResult> {
-    return TelegramGroupHelper.reassignTelegramGroup(
+    const result = await TelegramGroupHelper.reassignTelegramGroup(
       oldChatId,
       newChatId,
       userId,
       this.userRepository,
       this.miniAppRepository,
     );
+    if (result.success && oldChatId.trim() !== (newChatId || '').trim()) {
+      const cleanup = await this.removeBotFromGroupIfUnused(oldChatId);
+      return {
+        ...result,
+        botLeft: cleanup.botLeft,
+        remainingReferences: cleanup.remainingReferences,
+      };
+    }
+    return result;
+  }
+
+  async disconnectTeamChannel(
+    userId: string,
+  ): Promise<TelegramReassignResult & { botLeft: boolean; remainingReferences: number }> {
+    const user = await this.getUser(userId);
+    const target = user?.teamTelegramChatId?.trim();
+    if (!target) {
+      return {
+        success: false,
+        updatedCount: 0,
+        botLeft: false,
+        remainingReferences: 0,
+        message: 'No saved team channel to disconnect.',
+      };
+    }
+
+    const result = await TelegramGroupHelper.reassignTelegramGroup(
+      target,
+      null,
+      userId,
+      this.userRepository,
+      this.miniAppRepository,
+    );
+    const cleanup = await this.removeBotFromGroupIfUnused(target);
+    return {
+      ...result,
+      botLeft: cleanup.botLeft,
+      remainingReferences: cleanup.remainingReferences,
+    };
+  }
+
+  private async removeBotFromGroupIfUnused(
+    chatId?: string | null,
+  ): Promise<{ botLeft: boolean; remainingReferences: number }> {
+    const target = chatId?.trim();
+    if (!target) return { botLeft: false, remainingReferences: 0 };
+    try {
+      const remainingReferences = await TelegramGroupHelper.countChatReferences(
+        target,
+        this.userRepository,
+        this.miniAppRepository,
+      );
+      if (remainingReferences > 0 || !this.botToken) {
+        return { botLeft: false, remainingReferences };
+      }
+      const left = await TelegramApiHelper.leaveChat(
+        this.botToken,
+        target,
+        this.logger,
+      );
+      if (left.success) {
+        await TelegramGroupHelper.removeDiscoveredGroup(
+          this.settingsService,
+          target,
+        );
+      }
+      return { botLeft: left.success, remainingReferences };
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
+      this.logger.warn(
+        `Could not clean up disconnected Telegram group ${target}: ${message}`,
+      );
+      return { botLeft: false, remainingReferences: 0 };
+    }
   }
 
   async assignMiniAppToGroup(
@@ -372,6 +446,19 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
     );
   }
 
+  async updateTelegramConnection(
+    userId: string,
+    chatId: string | number,
+    username?: string,
+  ): Promise<Identity | null> {
+    return TelegramUserHelper.updateTelegramConnection(
+      userId,
+      chatId,
+      username,
+      this.userRepository,
+    );
+  }
+
   async checkAndSyncUserUpdates(
     userId: string,
   ): Promise<TelegramSyncUserResult> {
@@ -393,7 +480,10 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
     );
   }
 
-  async getUserTelegramGroups(userId?: string): Promise<TelegramGroupItem[]> {
+  async getUserTelegramGroups(
+    userId?: string,
+    includeDiscovered = false,
+  ): Promise<TelegramGroupItem[]> {
     return TelegramGroupHelper.getUserTelegramGroups(
       userId,
       this.userRepository,
@@ -403,6 +493,7 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
       this.botId,
       this.defaultChatId,
       this.logger,
+      includeDiscovered,
     );
   }
 
@@ -416,7 +507,7 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
       error?: string;
     }>
   > {
-    const userGroups = await this.getUserTelegramGroups(userId);
+    const userGroups = await this.getUserTelegramGroups(userId, true);
     return userGroups.map((g) => ({
       id: g.id,
       title: g.title,
@@ -448,11 +539,17 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
     userId: string,
     teamChatId?: string | null,
   ): Promise<Identity | null> {
-    return TelegramUserHelper.saveUserTeamChatId(
+    const previous = (await this.getUser(userId))?.teamTelegramChatId?.trim();
+    const user = await TelegramUserHelper.saveUserTeamChatId(
       userId,
       teamChatId,
       this.userRepository,
     );
+    const next = teamChatId?.trim() || null;
+    if (previous && previous !== next) {
+      await this.removeBotFromGroupIfUnused(previous);
+    }
+    return user;
   }
 
   private static readonly MUTED_PROGRESS_TYPES = new Set([
