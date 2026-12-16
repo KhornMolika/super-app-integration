@@ -1572,7 +1572,7 @@ export default function ValidationReportTab({
               Execution status, tool configurations, and cardinality-aware findings across all active security engines:
             </p>
 
-            <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+            <div className="space-y-3">
               {activeStages.map((st) => {
                 const recorded = st.recorded;
                 let stageStatus = 'PENDING';
@@ -1612,7 +1612,7 @@ export default function ValidationReportTab({
                             : 'bg-white dark:bg-slate-900 border-slate-100 dark:border-slate-800 opacity-80'
                       }`}
                   >
-                    <div className="flex flex-col gap-3 p-4 xl:flex-row xl:items-start xl:justify-between">
+                    <div className="flex items-start justify-between p-4">
                       <div className="flex items-start gap-3 flex-1 min-w-0">
                         <div className="mt-0.5 flex-shrink-0 text-brand-600 dark:text-brand-400">
                           {getStageIcon(st.id, "w-5 h-5")}
@@ -1662,7 +1662,7 @@ export default function ValidationReportTab({
                         </div>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2 xl:ml-3 xl:flex-shrink-0">
+                      <div className="flex items-center gap-2 flex-shrink-0 ml-3">
                         {/* Stage Status Badge */}
                         <span className={`text-xs sm:text-sm px-2.5 py-1 rounded-full font-mono font-semibold uppercase flex items-center gap-1.5 ${isRunning
                             ? 'bg-brand-100 text-brand-700 dark:bg-brand-950 dark:text-brand-300 border border-brand-300 dark:border-brand-700 animate-pulse'
