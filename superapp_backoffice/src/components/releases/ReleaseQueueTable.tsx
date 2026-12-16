@@ -240,9 +240,6 @@ export function ReleaseQueueTable({
               </tr>
             ) : (
               paginatedApps.map((app) => {
-                const hasNext = miniAppVersionLines(app).some(
-                  (line) => line.role === 'next',
-                );
                 return (
                   <tr
                     key={app.id}
@@ -282,7 +279,7 @@ export function ReleaseQueueTable({
                         href={miniAppPath(app, '?tab=versions')}
                         className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-medium text-slate-600 transition-colors hover:text-brand-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/30 dark:text-slate-300 dark:hover:text-brand-300"
                       >
-                        <span>{hasNext ? 'Compare versions' : 'View versions'}</span>
+                        <span>Version History</span>
                         <ArrowRightIcon className="h-3 w-3" aria-hidden="true" />
                       </Link>
                     </td>
@@ -303,9 +300,6 @@ export function ReleaseQueueTable({
           </div>
         ) : (
           paginatedApps.map((app) => {
-            const hasNext = miniAppVersionLines(app).some(
-              (line) => line.role === 'next',
-            );
             return (
               <div key={app.id} className="space-y-3 p-4">
                 <div className="flex items-start justify-between gap-3">
@@ -338,7 +332,7 @@ export function ReleaseQueueTable({
                     href={miniAppPath(app, '?tab=versions')}
                     className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-slate-600 transition-colors hover:text-brand-700 hover:underline dark:text-slate-300 dark:hover:text-brand-300"
                   >
-                    <span>{hasNext ? 'Compare' : 'Versions'}</span>
+                    <span>Version History</span>
                     <ArrowRightIcon className="h-3 w-3" aria-hidden="true" />
                   </Link>
                 </div>

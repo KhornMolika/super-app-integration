@@ -1,5 +1,10 @@
 # scripts/build-sandbox.ps1
-# Automates compiling Flutter Web and syncing to the Backoffice superapp-sandbox directory
+# Local fallback: compiles Flutter Web for the Super App.
+#
+# The Backoffice preview serves the newest build published to Nexus by Jenkins
+# (superapp-web/latest.json). This script MUST NOT copy into
+# superapp_backoffice/public/superapp-sandbox: Next.js would serve those stale
+# static files before the /superapp-sandbox proxy route and hide newer builds.
 
 $ErrorActionPreference = "Stop"
 
@@ -19,13 +24,6 @@ if ($MobileAppDir -and (Test-Path $MobileAppDir)) {
     $MobileAppDir = Join-Path $ProjectRoot "super-app"
 }
 
-$BackofficeDir = Join-Path $ProjectRoot "superapp_backoffice"
-if (-not (Test-Path $BackofficeDir)) {
-    $BackofficeDir = Join-Path $ProjectRoot "dps_webapp_backoffice"
-}
-
-$SandboxDestDir = Join-Path $BackofficeDir "public/superapp-sandbox"
-
 $env:Path = [System.Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [System.Environment]::GetEnvironmentVariable('Path', 'User')
 
 $FlutterBin = "flutter"
@@ -40,12 +38,20 @@ try {
     }
 } catch {}
 
+$ApiBaseUrl = ""
+if ($env:API_BASE_URL) {
+    $ApiBaseUrl = $env:API_BASE_URL.Trim()
+} elseif ($env:MOBILE_API_BASE_URL) {
+    $ApiBaseUrl = $env:MOBILE_API_BASE_URL.Trim()
+}
+$ApiBaseUrl = $ApiBaseUrl.TrimEnd('/')
+
 Write-Host "=========================================" -ForegroundColor Cyan
-Write-Host "[BUILD] Compiling Flutter Web Super App Sandbox" -ForegroundColor Cyan
+Write-Host "[BUILD] Compiling Flutter Web Super App Sandbox (local fallback)" -ForegroundColor Cyan
 Write-Host " Flutter Executable : $FlutterBin" -ForegroundColor Cyan
 Write-Host " Working Directory  : $MobileAppDir" -ForegroundColor Cyan
-if ($env:GIT_SSH_COMMAND) {
-    Write-Host " Git SSH Command    : Configured (Deploy Keys Active)" -ForegroundColor Cyan
+if ($ApiBaseUrl) {
+    Write-Host " API Base URL       : $ApiBaseUrl" -ForegroundColor Cyan
 }
 Write-Host "=========================================" -ForegroundColor Cyan
 
@@ -57,18 +63,26 @@ if ($LASTEXITCODE -ne 0) {
     exit 1
 }
 
-Write-Host "Running: flutter build web --base-href /superapp-sandbox/ --release --no-tree-shake-icons" -ForegroundColor Yellow
-& $FlutterBin build web --base-href /superapp-sandbox/ --release --no-tree-shake-icons
+$buildArgs = @(
+    "build", "web",
+    "--base-href", "/superapp-sandbox/",
+    "--release",
+    "--no-tree-shake-icons",
+    "--dart-define=SUPERAPP_BUILD=debug"
+)
+if ($ApiBaseUrl) {
+    $buildArgs += "--dart-define=API_BASE_URL=$ApiBaseUrl"
+    if ($ApiBaseUrl.StartsWith("http://")) {
+        $buildArgs += "--dart-define=ALLOW_CLEARTEXT=true"
+    }
+}
 
+Write-Host "Running: flutter $($buildArgs -join ' ')" -ForegroundColor Yellow
+& $FlutterBin @buildArgs
 if ($LASTEXITCODE -ne 0) {
     Write-Error "Flutter web build failed!"
     exit 1
 }
 
-Write-Host "Syncing build artifacts to $SandboxDestDir..." -ForegroundColor Yellow
-if (-not (Test-Path $SandboxDestDir)) {
-    New-Item -ItemType Directory -Path $SandboxDestDir -Force | Out-Null
-}
-Copy-Item -Path "$MobileAppDir/build/web/*" -Destination $SandboxDestDir -Recurse -Force
-
-Write-Host "[SUCCESS] Flutter Web Super App Sandbox compiled and synced successfully!" -ForegroundColor Green
+Write-Host "[SUCCESS] Local build written to $MobileAppDir\build\web" -ForegroundColor Green
+Write-Host "The Backoffice preview serves the latest build published to Nexus by Jenkins." -ForegroundColor Green

@@ -126,11 +126,12 @@ export class SandboxBuildManagerService {
       if (this.state !== 'BUILDING' || polls >= maxPolls) {
         clearInterval(interval);
         if (this.state === 'BUILDING') {
-          this.state = 'SUCCESS';
+          this.state = 'FAILED';
           this.durationMs = Date.now() - startTime;
           this.lastBuildTime = new Date().toISOString();
-          this.message = `Sandbox pipeline completed in ${(this.durationMs / 1000).toFixed(1)}s.`;
-          this.appendLog(`✅ ${this.message}`);
+          this.message =
+            'Jenkins superapp-sandbox-build did not finish in time. Check Jenkins for status.';
+          this.appendLog(`[WARN] ${this.message}`);
         }
         return;
       }
@@ -157,25 +158,15 @@ export class SandboxBuildManagerService {
             this.lastBuildTime = new Date().toISOString();
 
             if (jStatus.result === 'SUCCESS') {
-              this.appendLog(
-                `✅ Jenkins superapp-sandbox-build completed successfully in ${(this.durationMs / 1000).toFixed(1)}s.`,
-              );
-              if (!this.currentProcess) {
-                this.state = 'SUCCESS';
-                this.message = `Jenkins superapp-sandbox-build completed successfully in ${(this.durationMs / 1000).toFixed(1)}s.`;
-                this.appendLog(`✅ ${this.message}`);
-                this.logger.log(this.message);
-              } else {
-                this.appendLog(
-                  'Local Flutter Web sandbox compilation is progressing in background...',
-                );
-              }
-            } else if (jStatus.result === 'FAILURE') {
-              this.appendLog(
-                '❌ Jenkins superapp-sandbox-build pipeline failed. Awaiting local fallback build...',
-              );
+              this.state = 'SUCCESS';
+              this.message = `Jenkins superapp-sandbox-build completed successfully in ${(this.durationMs / 1000).toFixed(1)}s.`;
+              this.appendLog(`[OK] ${this.message}`);
+              this.logger.log(this.message);
             } else {
-              this.appendLog('Jenkins sandbox build completed.');
+              this.state = 'FAILED';
+              this.message = `Jenkins superapp-sandbox-build finished with ${String(jStatus.result || 'FAILURE')}. Check the Jenkins log for details.`;
+              this.appendLog(`[ERROR] ${this.message}`);
+              this.logger.warn(this.message);
             }
           }
         }
@@ -222,6 +213,16 @@ export class SandboxBuildManagerService {
       }
     } catch (err: any) {
       this.appendLog(`[WARN] Failed to trigger Jenkins: ${err.message}`);
+    }
+
+    // Jenkins accepted the build: it is the single source of truth. Never run the
+    // local fallback alongside it; a stale local checkout would overwrite the
+    // status and can shadow the preview with an old web bundle.
+    if (jenkinsTriggered) {
+      return {
+        success: true,
+        message: 'Jenkins sandbox pipeline triggered.',
+      };
     }
 
     // The local build-sandbox.ps1 compiles in the live super-app checkout: opt-in only.
@@ -349,10 +350,18 @@ export class SandboxBuildManagerService {
       : ['-c', `sh ${resolvedScript}`];
 
     try {
+      const apiBaseUrl = (
+        process.env.MOBILE_API_BASE_URL ||
+        process.env.API_BASE_URL ||
+        ''
+      )
+        .trim()
+        .replace(/\/+$/, '');
       this.currentProcess = child_process.spawn(shell, shellArgs, {
         cwd: path.dirname(resolvedScript),
         env: {
           ...process.env,
+          ...(apiBaseUrl ? { API_BASE_URL: apiBaseUrl } : {}),
           ...(gitSshCommand ? { GIT_SSH_COMMAND: gitSshCommand } : {}),
         },
       });
