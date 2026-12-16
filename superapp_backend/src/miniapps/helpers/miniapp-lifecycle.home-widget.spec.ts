@@ -3,16 +3,28 @@ import AdmZip from 'adm-zip';
 import { MiniApp } from '../entities/miniapp.entity';
 
 function setup(deps: Record<string, any> = {}) {
-  const repo = { save: jest.fn((entity: MiniApp) => Promise.resolve(entity)) };
+  const repo = {
+    save: jest.fn((entity: MiniApp) => Promise.resolve(entity)),
+    findOne: jest.fn().mockResolvedValue(null),
+  };
   const notifications = { createNotification: jest.fn().mockResolvedValue({}) };
+  const pipelinePacerService = deps.pipelinePacerService ?? {
+    paceBuildTrigger: jest.fn().mockResolvedValue(undefined),
+  };
+  const jenkinsService = deps.jenkinsService ?? {
+    triggerSuperAppBuild: jest.fn().mockResolvedValue({ success: true, queueId: 1 }),
+    trackTestBuild: jest.fn(() => ({
+      poll: jest.fn().mockResolvedValue({ available: false }),
+    })),
+  };
   const helper = new MiniappLifecycleHelper(
     repo as any,
     notifications as any,
     { sendMiniAppApprovedEmail: jest.fn().mockResolvedValue({}) } as any,
-    {} as any,
+    jenkinsService as any,
     { getAndRegisterNextVersion: jest.fn().mockResolvedValue('v1.1.9') } as any,
     {} as any,
-    {} as any,
+    pipelinePacerService as any,
     (deps.gitService ?? {}) as any,
     (deps.pubspecService ?? {}) as any,
     deps.storageService,
@@ -302,6 +314,9 @@ describe('MiniappLifecycleHelper and homeWidget', () => {
         passedScanAtForVersion: jest.fn().mockResolvedValue(new Date('2026-01-01T00:00:00.000Z')),
         promoteRevisionScan: jest.fn().mockResolvedValue(undefined),
         syncScan: jest.fn().mockResolvedValue(undefined),
+        buildInProgressSince: jest.fn().mockResolvedValue(null),
+        syncBuildFromApp: jest.fn().mockResolvedValue(undefined),
+        attach: jest.fn().mockResolvedValue(undefined),
       };
       const versions = {
         findRollbackTarget: jest.fn(async (_id: string, target: string) => ({
@@ -380,7 +395,7 @@ describe('MiniappLifecycleHelper and homeWidget', () => {
 
       const result = await helper.approve(pkgApp(), 'super-admin', log);
 
-      expect(result.status).toBe('TESTING');
+      expect(result.status).toBe('PENDING_REVIEW');
       expect(result.homeWidget).toEqual({ widgetClass: 'HrHomeWidget' });
     });
 
@@ -390,7 +405,7 @@ describe('MiniappLifecycleHelper and homeWidget', () => {
 
       const result = await helper.approve(pkgApp(), 'super-admin', log);
 
-      expect(result.status).toBe('TESTING');
+      expect(result.status).toBe('PENDING_REVIEW');
       expect(result.homeWidget).toEqual({ widgetClass: 'HrHomeWidget' });
     });
 
@@ -403,7 +418,8 @@ describe('MiniappLifecycleHelper and homeWidget', () => {
       const result = await helper.approve(app, 'super-admin', log);
 
       expect(result.homeWidget?.verifiedClass).toBe('HrHomeWidget');
-      expect(storageService.getObjectBuffer).toHaveBeenCalledTimes(1); // publish read only
+      // approve reads the archive once; starting the test build checks it again.
+      expect(storageService.getObjectBuffer).toHaveBeenCalledTimes(2);
     });
 
     it('approve: does not verify non-FLUTTER_PACKAGE apps or apps without a widgetClass', async () => {
@@ -858,16 +874,17 @@ describe('MiniappLifecycleHelper: package checks (MinIO to approve, Nexus to bui
     getObjectBuffer: jest.fn().mockResolvedValue(archive),
   });
 
-  it('approve checks the archive in MinIO and does not touch Nexus', async () => {
+  it('approve checks the archive in MinIO and queues the test build', async () => {
     const artifactPublisher = { ensureFlutterPackagePublished: jest.fn() };
     const storageService = storageWith(hrZip());
     const { helper, log } = setup({ artifactPublisher, pubspecService, storageService });
 
     const result = await helper.approve(flutterApp(), 'super-admin', log);
 
-    expect(result.status).toBe('TESTING');
+    expect(result.status).toBe('PENDING_REVIEW');
     expect(storageService.getObjectBuffer).toHaveBeenCalledWith('bucket', 'p.zip');
-    expect(artifactPublisher.ensureFlutterPackagePublished).not.toHaveBeenCalled();
+    // The approval-triggered test build confirms the package is available in Nexus.
+    expect(artifactPublisher.ensureFlutterPackagePublished).toHaveBeenCalled();
   });
 
   it('approve stops, without saving APPROVED, when the archive is not in MinIO', async () => {
@@ -904,7 +921,7 @@ describe('MiniappLifecycleHelper: package checks (MinIO to approve, Nexus to bui
 
     const result = await helper.approve(app, 'super-admin', log);
 
-    expect(result.status).toBe('TESTING');
+    expect(result.status).toBe('PENDING_REVIEW');
   });
 
   it('activate (production release build) stops when the package cannot be confirmed in Nexus', async () => {

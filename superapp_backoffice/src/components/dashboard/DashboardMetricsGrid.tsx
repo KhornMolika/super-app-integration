@@ -203,7 +203,7 @@ export default function DashboardMetricsGrid({
         <p className="text-xs text-slate-400 mt-1">Total registered packages</p>
       </div>
 
-      {/* In Review / Submitted */}
+      {/* Pending Review */}
       <div className="bg-white dark:bg-slate-800 p-6 rounded-2xl shadow-sm border border-amber-200 dark:border-amber-900/50 hover:shadow-md transition-shadow">
         <div className="w-12 h-12 rounded-xl bg-amber-50 dark:bg-amber-500/10 flex items-center justify-center mb-4 text-amber-600 dark:text-amber-400">
           <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -212,7 +212,7 @@ export default function DashboardMetricsGrid({
         </div>
         <div className="flex items-center justify-between">
           <h3 className="text-slate-500 dark:text-slate-400 font-semibold text-xs uppercase tracking-wider">
-            In Review
+            Pending Review
           </h3>
           {myPendingAppsCount > 0 && (
             <span className="px-2 py-0.5 text-xs font-bold rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">
@@ -223,10 +223,10 @@ export default function DashboardMetricsGrid({
         <div className="mt-2 flex items-baseline space-x-2">
           <p className="text-3xl font-extrabold text-slate-800 dark:text-slate-100">{myPendingAppsCount}</p>
         </div>
-        <p className="text-xs text-slate-400 mt-1">Submissions undergoing review</p>
+        <p className="text-xs text-slate-400 mt-1">Versions awaiting review</p>
       </div>
 
-      {/* Published / Active */}
+      {/* Live */}
       <div className="bg-white dark:bg-slate-800 p-6 rounded-2xl shadow-sm border border-emerald-200 dark:border-emerald-900/50 hover:shadow-md transition-shadow">
         <div className="w-12 h-12 rounded-xl bg-emerald-50 dark:bg-emerald-500/10 flex items-center justify-center mb-4 text-emerald-600 dark:text-emerald-400">
           <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -234,12 +234,12 @@ export default function DashboardMetricsGrid({
           </svg>
         </div>
         <h3 className="text-slate-500 dark:text-slate-400 font-semibold text-xs uppercase tracking-wider">
-          Active &amp; Published
+          Live
         </h3>
         <div className="mt-2 flex items-baseline space-x-2">
           <p className="text-3xl font-extrabold text-slate-800 dark:text-slate-100">{myPublishedAppsCount}</p>
         </div>
-        <p className="text-xs text-slate-400 mt-1">Live in SuperApp ecosystem</p>
+        <p className="text-xs text-slate-400 mt-1">Available in the Super App</p>
       </div>
 
       {/* Direct Telegram Alerts */}

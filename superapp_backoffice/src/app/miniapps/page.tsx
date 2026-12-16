@@ -35,6 +35,7 @@ import {
   AppStatusBadge,
   RunActivityBadge,
   VersionStageBadge,
+  versionStageOf,
 } from '@/components/miniapp-detail/MiniAppStatusBadges';
 import { useAuth } from '@/lib/auth';
 import { toast } from '@/components/ui/Toast';
@@ -823,7 +824,12 @@ function MiniAppsContent() {
         className: 'hidden xl:table-cell',
         cell: (app) => {
           const live = app.currentReleaseVersion;
-          const test = (app as any).activeTestVersion;
+          // activeTestVersion is kept after activation for preview/history; it is
+          // only "under test" while the working version is in TESTING.
+          const test =
+            versionStageOf(app) === 'TESTING'
+              ? (app as any).activeTestVersion
+              : null;
           if (!live && !test) return <span className="text-xs text-slate-400">-</span>;
           return (
             <div className="text-xs font-mono text-slate-600 dark:text-slate-300 space-y-0.5">

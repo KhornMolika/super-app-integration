@@ -85,7 +85,7 @@ export default function DistributionDonutChart({
           </div>
 
           {tabs.length > 1 && (
-            <div className="inline-flex rounded-xl bg-slate-100 dark:bg-slate-900/60 p-1 border border-slate-200/60 dark:border-slate-700/60 shrink-0 self-start sm:self-auto">
+            <div className="inline-flex flex-wrap rounded-xl bg-slate-100 dark:bg-slate-900/60 p-1 border border-slate-200/60 dark:border-slate-700/60 shrink-0 self-start sm:self-auto">
               {tabs.map((tab) => {
                 const isActive = tab.id === currentTabId;
                 return (

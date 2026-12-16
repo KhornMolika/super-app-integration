@@ -13,7 +13,7 @@ export default function DashboardHeader({
 }: DashboardHeaderProps) {
   const reviewHref =
     pendingReviews > 0 || pendingProposals === 0
-      ? '/miniapps?stage=IN_REVIEW'
+      ? '/miniapps?stage=PENDING_REVIEW'
       : '/capabilities?tab=proposals';
   const reviewLabel =
     pendingReviews > 0

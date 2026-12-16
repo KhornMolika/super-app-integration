@@ -22,7 +22,10 @@ import {
   generateOrgStats,
   calculateUserCounts,
 } from '../utils/analytics.utils';
-import { versionStageOf } from '@/components/miniapp-detail/MiniAppStatusBadges';
+import {
+  appStatusOf,
+  versionStageOf,
+} from '@/components/miniapp-detail/MiniAppStatusBadges';
 import { MINIAPP_TOPICS, useLiveRefresh } from '@/lib/realtime';
 
 export function useDashboardData() {
@@ -58,7 +61,7 @@ export function useDashboardData() {
 
       // Base calls accessible by all authorized backoffice sessions
       const calls: Promise<any>[] = [
-        miniappsApi.getAll().catch((err) => {
+        miniappsApi.getAll({ limit: 100 }).catch((err) => {
           if (isBackendUnreachableError(err)) isDown = true;
           return [];
         }),
@@ -126,11 +129,10 @@ export function useDashboardData() {
       const rawOrgs = unwrapData<Organization>(orgsRes);
       setOrganizationsList(rawOrgs);
 
-      // Pending MiniApps needing review (working stages)
-      const pendingApps = rawApps.filter((a: any) => {
-        const stage = versionStageOf(a);
-        return stage === 'IN_REVIEW' || stage === 'SUBMITTED';
-      });
+      // Pending MiniApps needing review (canonical working stage)
+      const pendingApps = rawApps.filter(
+        (a: any) => versionStageOf(a) === 'PENDING_REVIEW',
+      );
 
       // Pending Permission Proposals needing review
       const rawProposals = unwrapData<any>(proposalsRes);
@@ -194,25 +196,15 @@ export function useDashboardData() {
 
   const isTelegramConnected = Boolean(telegramInfo?.user?.isConnected || telegramInfo?.isConnected);
 
-  // MA Developer specific counts
+  // MA Developer specific counts (canonical app status / version stage)
   const myPendingAppsCount = useMemo(() => {
-    return miniAppsList.filter((a: any) => {
-      const s = (a.status || '').toUpperCase();
-      const vs = (a.versionStage || '').toUpperCase();
-      return (
-        ['IN_REVIEW', 'SUBMITTED', 'CHANGES_REQUESTED', 'APPROVED', 'TESTING', 'TEST_PASSED', 'BUILDING'].includes(s) ||
-        ['IN_REVIEW', 'SUBMITTED', 'CHANGES_REQUESTED'].includes(vs)
-      );
-    }).length;
+    return miniAppsList.filter(
+      (a: any) => versionStageOf(a) === 'PENDING_REVIEW',
+    ).length;
   }, [miniAppsList]);
 
   const myPublishedAppsCount = useMemo(() => {
-    return miniAppsList.filter((a: any) => {
-      const appStatus = (a.appStatus || '').toUpperCase();
-      const status = (a.status || '').toUpperCase();
-      const availability = (a.availabilityStatus || '').toUpperCase();
-      return appStatus === 'LIVE' || status === 'LIVE' || status === 'ACTIVE' || availability === 'PRODUCTION';
-    }).length;
+    return miniAppsList.filter((a: any) => appStatusOf(a) === 'LIVE').length;
   }, [miniAppsList]);
 
   // Analytics datasets

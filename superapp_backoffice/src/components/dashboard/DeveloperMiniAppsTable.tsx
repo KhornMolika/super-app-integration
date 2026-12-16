@@ -7,6 +7,7 @@ import {
   AppStatusBadge,
   RunActivityBadge,
   VersionStageBadge,
+  releaseVersionOf,
   versionStageOf,
 } from '@/components/miniapp-detail/MiniAppStatusBadges';
 import { miniAppPath } from '@/lib/miniapp-routes';
@@ -79,11 +80,11 @@ export default function DeveloperMiniAppsTable({ miniAppsList }: DeveloperMiniAp
                   </td>
                   <td className="py-3.5 px-4">
                     <span className="px-2 py-0.5 rounded text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
-                      {app.type || 'FLUTTER_PACKAGE'}
+                      {(app.integrationMethod || app.type || 'FLUTTER_PACKAGE').replace(/_/g, ' ')}
                     </span>
                   </td>
                   <td className="py-3.5 px-4 font-mono font-semibold text-slate-700 dark:text-slate-300">
-                    {app.version || 'v1.0.0'}
+                    {releaseVersionOf(app) || app.version || '-'}
                   </td>
                   <td className="py-3.5 px-4">
                     <div className="flex flex-wrap items-center gap-1.5">
