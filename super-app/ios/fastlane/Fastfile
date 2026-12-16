@@ -1,0 +1,37 @@
+default_platform(:ios)
+
+# Store publishing lane for the Super App. Run from super-app/ios on a macOS
+# Jenkins agent with Xcode, CocoaPods and Fastlane installed.
+platform :ios do
+  desc "Upload an already-built .ipa to TestFlight or App Store Connect. Pass ipa:<file> and track:<testflight|appstore>."
+  lane :deploy_store do |options|
+    ipa_path = options[:ipa].to_s.strip
+    if ipa_path.empty?
+      candidates = Dir[File.expand_path("../../build/ios/ipa/*.ipa", __dir__)]
+      UI.user_error!("No .ipa found under build/ios/ipa; build the archive first") if candidates.empty?
+      ipa_path = candidates.first
+    end
+    UI.user_error!("IPA artifact not found at #{ipa_path}") unless File.exist?(ipa_path)
+
+    destination = (options[:track] || ENV["STORE_TRACK"] || "testflight").to_s.strip.downcase
+    unless %w[testflight appstore].include?(destination)
+      UI.user_error!("Invalid iOS store destination '#{destination}'. Use testflight or appstore.")
+    end
+
+    if destination == "appstore"
+      deliver(
+        ipa: ipa_path,
+        submit_for_review: false,
+        automatic_release: false,
+        force: true
+      )
+      UI.success("Uploaded #{ipa_path} to App Store Connect (App Store).")
+    else
+      pilot(
+        ipa: ipa_path,
+        skip_waiting_for_build_processing: true
+      )
+      UI.success("Uploaded #{ipa_path} to TestFlight.")
+    end
+  end
+end

@@ -7,6 +7,7 @@ import { SuperAppRebuildPanel } from '@/components/releases/SuperAppRebuildPanel
 import { ReleaseTrack } from '@/components/releases/ReleaseTrack';
 import { ReleaseBuildPanel } from '@/components/releases/ReleaseBuildPanel';
 import { ReleaseQueueTable } from '@/components/releases/ReleaseQueueTable';
+import { StorePublishPanel } from '@/components/releases/StorePublishPanel';
 import { useAuth } from '@/lib/auth';
 import { forMiniApp, useLiveEvent, useLiveRefresh } from '@/lib/realtime';
 import { isReleaseQueueEligible, resolveMiniAppPackageName, resolveMiniAppReleaseVersion } from '@/lib/release-assembly.helper';
@@ -24,6 +25,7 @@ export default function ReleasesPage() {
   // Rebuilding the Super App is super_app:manage: Super Admin only
   const { hasRole } = useAuth();
   const isPlatformAdmin = hasRole('SUPER_ADMIN');
+  const canManageStore = isPlatformAdmin || hasRole('PLATFORM_ADMIN');
   const [apps, setApps] = useState<MiniApp[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [releaseVersion, setReleaseVersion] = useState('v0.0.3');
@@ -422,6 +424,8 @@ export default function ReleasesPage() {
           )}
         </div>
       </section>
+
+      {canManageStore && <StorePublishPanel canManage={canManageStore} />}
 
       {verifyError && (
         <div className="flex items-start justify-between gap-3 border-y border-rose-200 bg-rose-50/70 px-4 py-3 text-xs text-rose-900 dark:border-rose-900/60 dark:bg-rose-950/20 dark:text-rose-200">

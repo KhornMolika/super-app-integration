@@ -19,6 +19,7 @@ export interface ArtifactRetentionPolicy {
   retentionDays: number; // e.g. 14 days
   maxTestBuildsPerApp: number; // e.g. 3 (Dual protection: keep at least 3 latest builds)
   pruneSuperAppTestBuilds: boolean; // apk-test-builds/superapp/*
+  pruneSuperAppReleaseBuilds: boolean; // apk-releases/superapp/* (internal release APK/AAB, not store submissions)
   pruneMiniAppArtifacts: boolean; // Stale package uploads
   lastRunAt?: string | null;
   lastFreedBytes?: number;
@@ -35,6 +36,7 @@ export const DEFAULT_RETENTION_POLICY: ArtifactRetentionPolicy = {
   retentionDays: 14,
   maxTestBuildsPerApp: 3,
   pruneSuperAppTestBuilds: true,
+  pruneSuperAppReleaseBuilds: true,
   pruneMiniAppArtifacts: true,
   lastRunAt: null,
   lastFreedBytes: 0,
@@ -384,6 +386,7 @@ export class ArtifactRetentionService implements OnModuleInit {
     let releaseSizeMb = 0;
     let prunableCount = 0;
     let prunableSizeMb = 0;
+    const maxKeep = Math.max(1, policy.maxTestBuildsPerApp || 3);
 
     try {
       // Fetch assets from apk-test-builds with pagination
@@ -395,7 +398,6 @@ export class ArtifactRetentionService implements OnModuleInit {
       testCount = items.length;
 
       const appGroups = this.groupAssetsByAppAndVersion(items);
-      const maxKeep = Math.max(1, policy.maxTestBuildsPerApp || 3);
 
       for (const appName of Object.keys(appGroups)) {
         const versions = this.sortVersions(appGroups[appName]);
@@ -436,8 +438,10 @@ export class ArtifactRetentionService implements OnModuleInit {
       );
     }
 
+    let retainedReleaseCount = 0;
     try {
-      // Fetch official releases (PERMANENTLY PROTECTED)
+      // Internal release artifacts (APK/AAB) are not store submissions and
+      // are prunable under the same keep-latest + age rules as test builds.
       const relItems = await this.fetchAllRepositoryAssets(
         baseUrl,
         'apk-releases',
@@ -451,6 +455,33 @@ export class ArtifactRetentionService implements OnModuleInit {
             : 55 * 1024 * 1024;
         releaseSizeMb += size / (1024 * 1024);
       }
+      const relAppGroups = this.groupAssetsByAppAndVersion(relItems);
+      if (policy.pruneSuperAppReleaseBuilds !== false) {
+        for (const appName of Object.keys(relAppGroups)) {
+          const versions = this.sortVersions(relAppGroups[appName]);
+          const candidates = versions.slice(maxKeep);
+          for (const verObj of candidates) {
+            for (const item of verObj.items) {
+              prunableCount++;
+              const size =
+                typeof item.fileSize === 'number'
+                  ? item.fileSize
+                  : 55 * 1024 * 1024;
+              prunableSizeMb += size / (1024 * 1024);
+            }
+          }
+        }
+      }
+      // protectedReleaseCount is kept as the retained release-asset count for
+      // compatibility; compute it from retained versions directly.
+      let retainedReleaseAssets = 0;
+      for (const appName of Object.keys(relAppGroups)) {
+        const versions = this.sortVersions(relAppGroups[appName]);
+        for (const verObj of versions.slice(0, maxKeep)) {
+          retainedReleaseAssets += verObj.items.length;
+        }
+      }
+      retainedReleaseCount = retainedReleaseAssets;
     } catch (err: any) {
       this.logger.warn(
         `Could not query Nexus apk-releases assets: ${err.message}`,
@@ -483,7 +514,7 @@ export class ArtifactRetentionService implements OnModuleInit {
       nexusTestBuildsSizeMb: Math.round(testSizeMb * 10) / 10,
       nexusReleasesCount: releaseCount,
       nexusReleasesSizeMb: Math.round(releaseSizeMb * 10) / 10,
-      protectedReleaseCount: releaseCount,
+      protectedReleaseCount: retainedReleaseCount,
       estimatedPrunableMb: Math.round(prunableSizeMb * 10) / 10,
       estimatedPrunableCount: prunableCount,
       lastRunAt: policy.lastRunAt || null,
@@ -532,99 +563,59 @@ export class ArtifactRetentionService implements OnModuleInit {
           'apk-test-builds',
           authHeaders,
         );
-
-        // Group assets by application and version directory
-        const appGroups = this.groupAssetsByAppAndVersion(items);
-
-        // Enforce dual-rule: protect last N build versions per app, delete older versions
-        for (const appName of Object.keys(appGroups)) {
-          if (appName === 'superapp' && !policy.pruneSuperAppTestBuilds) {
-            continue;
-          }
-          if (appName !== 'superapp' && !policy.pruneMiniAppArtifacts) {
-            continue;
-          }
-
-          const versions = this.sortVersions(appGroups[appName]);
-
-          // Retain top N build versions unconditionally
-          const protectedVersions = versions.slice(0, maxKeep);
-          for (const verObj of protectedVersions) {
-            for (const item of verObj.items) {
-              const size =
-                typeof item.fileSize === 'number'
-                  ? item.fileSize
-                  : 50 * 1024 * 1024;
-              details.push({
-                path: item.path || 'apk-test-builds/' + item.id,
-                size: `${Math.round((size / (1024 * 1024)) * 10) / 10} MB`,
-                status: 'RETAINED_RECENT_BUILD',
-              });
-            }
-          }
-
-          // Inspect remainder versions for age cutoff or manual pruning
-          const remainderVersions = versions.slice(maxKeep);
-          for (const verObj of remainderVersions) {
-            const isOlder = verObj.time < cutoffDate.getTime();
-            const shouldPrune =
-              triggerSource === 'MANUAL' ||
-              triggerSource === 'SCHEDULED_SPECIFIC_DATETIME' ||
-              isOlder;
-
-            for (const item of verObj.items) {
-              const size =
-                typeof item.fileSize === 'number'
-                  ? item.fileSize
-                  : 50 * 1024 * 1024;
-              if (shouldPrune) {
-                try {
-                  const delRes = await fetch(
-                    `${baseUrl}/service/rest/v1/assets/${encodeURIComponent(item.id)}`,
-                    { method: 'DELETE', headers: authHeaders },
-                  );
-                  if (delRes.ok || delRes.status === 204) {
-                    prunedCount++;
-                    freedBytes += size;
-                    details.push({
-                      path: item.path || item.id,
-                      size: `${Math.round((size / (1024 * 1024)) * 10) / 10} MB`,
-                      status: 'PRUNED_SUCCESS',
-                    });
-                  } else {
-                    this.logger.warn(
-                      `Failed to delete asset ${item.id} (${item.path}): HTTP ${delRes.status} ${delRes.statusText}`,
-                    );
-                    details.push({
-                      path: item.path || item.id,
-                      size: `${Math.round((size / (1024 * 1024)) * 10) / 10} MB`,
-                      status: `FAILED_HTTP_${delRes.status}`,
-                    });
-                  }
-                } catch (delErr: any) {
-                  this.logger.warn(
-                    `Failed to delete asset ${item.id}: ${delErr.message}`,
-                  );
-                  details.push({
-                    path: item.path || item.id,
-                    size: `${Math.round((size / (1024 * 1024)) * 10) / 10} MB`,
-                    status: 'DELETE_ERROR',
-                  });
-                }
-              } else {
-                details.push({
-                  path: item.path || item.id,
-                  size: `${Math.round((size / (1024 * 1024)) * 10) / 10} MB`,
-                  status: 'RETAINED_WITHIN_AGE_LIMIT',
-                });
-              }
-            }
-          }
-        }
+        const result = await this.pruneVersionGroups(
+          this.groupAssetsByAppAndVersion(items),
+          {
+            repository: 'apk-test-builds',
+            baseUrl,
+            authHeaders,
+            maxKeep,
+            cutoffDate,
+            triggerSource,
+            canPruneApp: (appName) =>
+              appName === 'superapp'
+                ? policy.pruneSuperAppTestBuilds
+                : policy.pruneMiniAppArtifacts,
+            retainedStatus: 'RETAINED_RECENT_BUILD',
+            details,
+          },
+        );
+        prunedCount += result.prunedCount;
+        freedBytes += result.freedBytes;
       }
     } catch (err: any) {
       this.logger.warn(
-        `Storage pruning encountering Nexus error: ${err.message}`,
+        `Storage pruning encountering Nexus error (apk-test-builds): ${err.message}`,
+      );
+    }
+
+    try {
+      if (policy.pruneSuperAppReleaseBuilds !== false) {
+        const releaseItems = await this.fetchAllRepositoryAssets(
+          baseUrl,
+          'apk-releases',
+          authHeaders,
+        );
+        const result = await this.pruneVersionGroups(
+          this.groupAssetsByAppAndVersion(releaseItems),
+          {
+            repository: 'apk-releases',
+            baseUrl,
+            authHeaders,
+            maxKeep,
+            cutoffDate,
+            triggerSource,
+            canPruneApp: () => true,
+            retainedStatus: 'RETAINED_RECENT_RELEASE',
+            details,
+          },
+        );
+        prunedCount += result.prunedCount;
+        freedBytes += result.freedBytes;
+      }
+    } catch (err: any) {
+      this.logger.warn(
+        `Storage pruning encountering Nexus error (apk-releases): ${err.message}`,
       );
     }
 
@@ -638,14 +629,12 @@ export class ArtifactRetentionService implements OnModuleInit {
 
     const freedMbStr = (freedBytes / (1024 * 1024)).toFixed(1);
     this.logger.log(
-      `Artifact pruning completed: Freed ${freedMbStr} MB (${prunedCount} test APKs removed). Official release APKs remained permanently protected.`,
+      `Artifact pruning completed: Freed ${freedMbStr} MB (${prunedCount} internal build asset(s) removed). Store-published builds are tracked separately from Nexus release artifacts.`,
     );
 
     const latestStats = await this.getStorageStats().catch(() => null);
-    const protectedCount =
-      latestStats?.protectedReleaseCount ??
-      latestStats?.nexusReleasesCount ??
-      0;
+    const retainedReleaseCount =
+      latestStats?.protectedReleaseCount ?? 0;
 
     return {
       success: true,
@@ -653,9 +642,105 @@ export class ArtifactRetentionService implements OnModuleInit {
       prunedCount,
       freedBytes,
       freedMb: `${freedMbStr} MB`,
-      message: `Successfully pruned ${prunedCount} old test build(s), freeing ${freedMbStr} MB of storage. All official releases (${protectedCount} in apk-releases) remain fully protected.`,
-      protectedReleasesPreserved: protectedCount,
+      message: `Successfully pruned ${prunedCount} old test/release build asset(s), freeing ${freedMbStr} MB of storage. ${retainedReleaseCount} recent release asset(s) were retained per policy; store-published builds are tracked separately.`,
+      protectedReleasesPreserved: retainedReleaseCount,
       details,
     };
+  }
+
+  private async pruneVersionGroups(
+    appGroups: Record<string, Record<string, any[]>>,
+    options: {
+      repository: 'apk-test-builds' | 'apk-releases';
+      baseUrl: string;
+      authHeaders: Record<string, string>;
+      maxKeep: number;
+      cutoffDate: Date;
+      triggerSource: string;
+      canPruneApp: (appName: string) => boolean;
+      retainedStatus: string;
+      details: Array<{ path: string; size: string; status: string }>;
+    },
+  ): Promise<{ prunedCount: number; freedBytes: number }> {
+    let prunedCount = 0;
+    let freedBytes = 0;
+
+    // Enforce dual-rule: retain the latest N versions per app, prune older
+    // versions on manual/specific runs or once they pass the age cutoff.
+    for (const appName of Object.keys(appGroups)) {
+      if (!options.canPruneApp(appName)) continue;
+
+      const versions = this.sortVersions(appGroups[appName]);
+      for (const verObj of versions.slice(0, options.maxKeep)) {
+        for (const item of verObj.items) {
+          const size =
+            typeof item.fileSize === 'number'
+              ? item.fileSize
+              : 50 * 1024 * 1024;
+          options.details.push({
+            path: item.path || `${options.repository}/${item.id}`,
+            size: `${Math.round((size / (1024 * 1024)) * 10) / 10} MB`,
+            status: options.retainedStatus,
+          });
+        }
+      }
+
+      for (const verObj of versions.slice(options.maxKeep)) {
+        const isOlder = verObj.time < options.cutoffDate.getTime();
+        const shouldPrune =
+          options.triggerSource === 'MANUAL' ||
+          options.triggerSource === 'SCHEDULED_SPECIFIC_DATETIME' ||
+          isOlder;
+        for (const item of verObj.items) {
+          const size =
+            typeof item.fileSize === 'number'
+              ? item.fileSize
+              : 50 * 1024 * 1024;
+          if (!shouldPrune) {
+            options.details.push({
+              path: item.path || `${options.repository}/${item.id}`,
+              size: `${Math.round((size / (1024 * 1024)) * 10) / 10} MB`,
+              status: 'RETAINED_WITHIN_AGE_LIMIT',
+            });
+            continue;
+          }
+          try {
+            const delRes = await fetch(
+              `${options.baseUrl}/service/rest/v1/assets/${encodeURIComponent(item.id)}`,
+              { method: 'DELETE', headers: options.authHeaders },
+            );
+            if (delRes.ok || delRes.status === 204) {
+              prunedCount++;
+              freedBytes += size;
+              options.details.push({
+                path: item.path || `${options.repository}/${item.id}`,
+                size: `${Math.round((size / (1024 * 1024)) * 10) / 10} MB`,
+                status: 'PRUNED_SUCCESS',
+              });
+            } else {
+              this.logger.warn(
+                `Failed to delete asset ${item.id} (${item.path}): HTTP ${delRes.status} ${delRes.statusText}`,
+              );
+              options.details.push({
+                path: item.path || `${options.repository}/${item.id}`,
+                size: `${Math.round((size / (1024 * 1024)) * 10) / 10} MB`,
+                status: `FAILED_HTTP_${delRes.status}`,
+              });
+            }
+          } catch (delErr: any) {
+            this.logger.warn(
+              `Failed to delete asset ${item.id}: ${delErr.message}`,
+            );
+            options.details.push({
+              path: item.path || `${options.repository}/${item.id}`,
+              size: `${Math.round((size / (1024 * 1024)) * 10) / 10} MB`,
+              status: 'DELETE_ERROR',
+            });
+          }
+        }
+      }
+    }
+
+    return { prunedCount, freedBytes };
   }
 }

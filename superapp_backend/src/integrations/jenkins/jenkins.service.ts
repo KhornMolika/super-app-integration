@@ -593,6 +593,127 @@ export class JenkinsService {
   }
 
   /**
+   * Triggers the superapp-store-publish pipeline for a verified official
+   * release. The store marketing version and store build number are passed
+   * separately from the internal release tag so `--build-name` and
+   * `--build-number` can be set on the Flutter build.
+   */
+  async triggerStorePublish(options: {
+    appName?: string;
+    sourceReleaseVersion: string;
+    storeVersionName: string;
+    storeBuildNumber: number;
+    platform: 'ANDROID' | 'IOS';
+    track: string;
+  }): Promise<{ success: boolean; message: string; queueId?: number }> {
+    const jobName =
+      this.configService.get<string>('JENKINS_STORE_PUBLISH_JOB') ||
+      process.env.JENKINS_STORE_PUBLISH_JOB ||
+      'superapp-store-publish';
+    const callbackUrl = this.getCallbackUrl(
+      '/release-assembly/store-publish-callback',
+    );
+    const apiBaseUrl = this.mobileApiBaseUrl.trim().replace(/\/+$/, '');
+    if (
+      !/^https:\/\/[A-Za-z0-9._:-]+(?:\/[A-Za-z0-9._~%/-]*)?$/.test(
+        apiBaseUrl,
+      )
+    ) {
+      return {
+        success: false,
+        message:
+          'MOBILE_API_BASE_URL must be an https:// URL for store publishing builds.',
+      };
+    }
+
+    const params = new URLSearchParams({
+      APP_NAME: options.appName || 'superapp',
+      SOURCE_RELEASE_VERSION: options.sourceReleaseVersion,
+      STORE_VERSION_NAME: options.storeVersionName,
+      STORE_BUILD_NUMBER: String(options.storeBuildNumber),
+      PLATFORM: options.platform,
+      TRACK: options.track,
+      CALLBACK_URL: callbackUrl,
+      CALLBACK_TOKEN: this.callbackToken(),
+      NEXUS_URL: this.jenkinsNexusUrl,
+      NEXUS_USER: process.env.NEXUS_ADMIN_USER || 'admin',
+      NEXUS_PASSWORD:
+        this.configService.get<string>('NEXUS_ADMIN_PASSWORD') ||
+        process.env.NEXUS_ADMIN_PASSWORD ||
+        process.env.NEXUS_PASSWORD ||
+        '',
+      API_BASE_URL: apiBaseUrl,
+    });
+    const pubGatewayUrl = (
+      this.configService.get<string>('SUPER_APP_PUB_URL') || ''
+    )
+      .trim()
+      .replace(/\/+$/, '');
+    if (
+      /^https?:\/\/[A-Za-z0-9._:-]+(?:\/[A-Za-z0-9._~%/-]*)?$/.test(
+        pubGatewayUrl,
+      )
+    ) {
+      params.set('PUB_GATEWAY_URL', pubGatewayUrl);
+    }
+
+    const triggerUrl = `${this.jenkinsUrl}/job/${jobName}/buildWithParameters`;
+    this.logger.log(
+      `Triggering Jenkins SuperApp store publish pipeline: ${triggerUrl}`,
+    );
+
+    try {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/x-www-form-urlencoded',
+      };
+      const authHeader = this.getAuthHeader();
+      if (authHeader) headers['Authorization'] = authHeader;
+      const crumbData = await this.getCrumb();
+      if (crumbData) {
+        headers[crumbData.headerName] = crumbData.crumb;
+        if (crumbData.cookie) headers['Cookie'] = crumbData.cookie;
+      }
+
+      const response = await fetch(triggerUrl, {
+        method: 'POST',
+        headers,
+        body: params.toString(),
+      });
+      if (response.status === 201 || response.status === 200) {
+        const queueMatch = /\/queue\/item\/(\d+)\/?$/.exec(
+          response.headers?.get?.('location') || '',
+        );
+        const queueId = queueMatch ? Number(queueMatch[1]) : undefined;
+        this.logger.log(
+          `Jenkins job "${jobName}" triggered successfully for store ${options.storeVersionName} (${options.storeBuildNumber}) on ${options.platform}` +
+            (queueId ? ` (queue item ${queueId})` : ''),
+        );
+        return {
+          success: true,
+          message: 'SuperApp store publish pipeline triggered successfully',
+          queueId,
+        };
+      }
+      const responseBody = await response.text();
+      this.logger.warn(
+        `Jenkins store publish trigger returned HTTP ${response.status}: ${responseBody.substring(0, 300)}`,
+      );
+      return {
+        success: false,
+        message: `Jenkins returned HTTP ${response.status}: ${responseBody.substring(15)}`,
+      };
+    } catch (err: any) {
+      this.logger.error(
+        `Failed to trigger Jenkins store publish build: ${err.message}`,
+      );
+      return {
+        success: false,
+        message: `Could not connect to Jenkins: ${err.message}`,
+      };
+    }
+  }
+
+  /**
    * Triggers the superapp-sandbox-build parameterized pipeline in Jenkins
    */
   async triggerSuperAppSandboxBuild(options?: {

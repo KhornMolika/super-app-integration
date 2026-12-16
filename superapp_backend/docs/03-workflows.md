@@ -139,6 +139,11 @@ sequenceDiagram
 | **Test Build** | `POST /super-app-builds/test` | `miniAppSet: 'test'` (`LIVE` + `pendingRevision`, `TESTING`, building) | `app-test` `.apk` + `native_sdks.json` → Nexus `apk-test-builds` |
 | **Web Preview** | `POST /super-app-builds/web` | Sandbox web preview | Triggers `superapp-sandbox-build` |
 | **Release Build** | `POST /release-assembly/verify` / `compile-apk` | `ACTIVE` versions only | Signed `.apk` + `.aab` + `native_sdks.json` → `apk-releases`; `superapp-web.tar.gz` → `superapp-artifacts` |
+| **Store Publish** | `POST /release-assembly/store-publish` | Current Live official release only | Store `.aab` / `.ipa` built with separate `storeVersionName` + monotonic `storeBuildNumber` → Google Play / App Store / TestFlight; recorded in `superapp_store_releases` |
+
+### 4.2 Store publishing versioning
+
+Internal release/test versions (`v1.0.0` → `v2.0.0` in `superapp_capabilities.superAppVersion`) never dictate store versions. Store submissions carry their own marketing version (`storeVersionName`, first publish defaults to `1.0.0`) and a per-platform monotonic build number (`storeBuildNumber`, first submission build `1`; Play `versionCode` / Apple `CFBundleVersion`). The pipeline passes them to Flutter as `--build-name` / `--build-number`, and a verified internal release such as `v2.0.0` can be published to stores as `1.0.0 (1)`.
 
 ---
 

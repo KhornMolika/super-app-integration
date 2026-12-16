@@ -72,5 +72,23 @@ export const superAppApi = {
     apiClient<any>(
       `/api/super-app/releases/compare?base=${encodeURIComponent(base)}&target=${encodeURIComponent(target)}`,
     ).then((res) => (res?.data !== undefined ? res.data : res)),
+
+  /** Store publishing submissions, next build numbers and current Live official release. */
+  getStoreReleases: () =>
+    apiClient<any>('/api/release-assembly/store-releases').then((res) =>
+      res?.data !== undefined ? res.data : res,
+    ),
+
+  /** Promote the current Live official release to Google Play or App Store / TestFlight. */
+  triggerStorePublish: (payload: {
+    platform: 'ANDROID' | 'IOS';
+    storeVersionName?: string;
+    sourceReleaseVersion?: string;
+    track?: string;
+  }) =>
+    apiClient<any>('/api/release-assembly/store-publish', {
+      method: 'POST',
+      body: payload,
+    }).then((res) => (res?.data !== undefined ? res.data : res)),
 };
 

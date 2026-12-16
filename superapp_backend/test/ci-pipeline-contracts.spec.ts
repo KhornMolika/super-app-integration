@@ -10,6 +10,7 @@ const JENKINSFILES = {
   release: path.join(BACKEND_ROOT, 'ci/jenkins/Jenkinsfile.superapp-release-build'),
   test: path.join(BACKEND_ROOT, 'ci/jenkins/Jenkinsfile.superapp-test-build'),
   sandbox: path.join(BACKEND_ROOT, 'ci/jenkins/Jenkinsfile.superapp-sandbox-build'),
+  store: path.join(BACKEND_ROOT, 'ci/jenkins/Jenkinsfile.superapp-store-publish'),
   superappBuild: path.join(POC_ROOT, 'super-app/scripts/jenkins/Jenkinsfile.superapp-build'),
 } as const;
 
@@ -80,6 +81,7 @@ describe('CI Pipeline & Provisioning Contracts (M2 F6)', () => {
       ['release', JENKINSFILES.release],
       ['test', JENKINSFILES.test],
       ['sandbox', JENKINSFILES.sandbox],
+      ['store', JENKINSFILES.store],
       ['superappBuild', JENKINSFILES.superappBuild],
     ])('%s Jenkinsfile enforces fail-fast syncMiniApps() without exit 0 or silent returns', (_name, filePath) => {
       const content = readText(filePath);
@@ -205,6 +207,7 @@ describe('CI Pipeline & Provisioning Contracts (M2 F6)', () => {
           modeScm: mod.resolveSyncMode({ scm: true, legacyFreestyle: false }),
           modeFreestyle: mod.resolveSyncMode({ scm: false, legacyFreestyle: true }),
           releaseParamsXml: mod.buildJobParametersXml('superapp-release-build'),
+          storeParamsXml: mod.buildJobParametersXml('superapp-store-publish'),
           defaultXml: mod.buildDefaultJobXml('superapp-release-build', 'pipeline { agent any }'),
         };
         process.stdout.write(JSON.stringify(out));
@@ -224,6 +227,16 @@ describe('CI Pipeline & Provisioning Contracts (M2 F6)', () => {
       expect(releaseParamsXml).toContain('<name>BUILD_AAB</name>');
       expect(releaseParamsXml).toContain('<name>REQUIRE_NON_EMPTY_MINIAPPS</name>');
 
+      const storeParamsXml: string = mod.storeParamsXml;
+      expect(storeParamsXml).toContain('<name>SOURCE_RELEASE_VERSION</name>');
+      expect(storeParamsXml).toContain('<name>STORE_VERSION_NAME</name>');
+      expect(storeParamsXml).toContain('<name>STORE_BUILD_NUMBER</name>');
+      expect(storeParamsXml).toContain('<name>PLATFORM</name>');
+      expect(storeParamsXml).toContain('store-publish-callback');
+      expect(readText(SYNC_JENKINS_MJS)).toContain(
+        "syncJob('superapp-store-publish'",
+      );
+
       const buildTypeBlock = releaseParamsXml.match(
         /<hudson\.model\.ChoiceParameterDefinition>\s*<name>BUILD_TYPE<\/name>[\s\S]*?<\/hudson\.model\.ChoiceParameterDefinition>/,
       )?.[0];
@@ -242,6 +255,7 @@ describe('CI Pipeline & Provisioning Contracts (M2 F6)', () => {
       ['release', JENKINSFILES.release],
       ['test', JENKINSFILES.test],
       ['sandbox', JENKINSFILES.sandbox],
+      ['store', JENKINSFILES.store],
       ['superappBuild', JENKINSFILES.superappBuild],
     ])(
       '%s gitConfigJs() processes SSH (github/gitlab), token, and legacy repositoryUrl payloads',

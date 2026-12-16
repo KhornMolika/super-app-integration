@@ -696,6 +696,61 @@ export class MailTemplateHelper {
     };
   }
 
+  public static renderStorePublishResultEmail(params: {
+    sourceReleaseVersion: string;
+    storeVersionName: string;
+    storeBuildNumber: number;
+    platform: string;
+    track: string;
+    status: 'COMPLETED' | 'FAILED';
+    errorMessage?: string;
+    consoleUrl: string;
+  }): { subject: string; html: string } {
+    const displayVersion = `${params.storeVersionName} (${params.storeBuildNumber})`;
+    const failed = params.status === 'FAILED';
+    const escConsoleUrl = this.escapeHtml(params.consoleUrl);
+    const escVersion = this.escapeHtml(displayVersion);
+    const escPlatform = this.escapeHtml(params.platform);
+    const escTrack = this.escapeHtml(params.track || 'store');
+    const escSource = this.escapeHtml(params.sourceReleaseVersion);
+    const escError = params.errorMessage
+      ? this.escapeHtml(params.errorMessage)
+      : '';
+    const contentHtml = `
+      <p style="font-size: 14px; line-height: 1.6; margin-top: 0;">Hello,</p>
+      <p style="font-size: 14px; line-height: 1.6;">
+        SuperApp store publishing for <strong>${escPlatform}</strong> store version
+        <code>${escVersion}</code> on <code>${escTrack}</code>
+        ${failed ? 'failed' : 'completed'}.
+      </p>
+      <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 20px; margin: 24px 0 0 0;">
+        <div style="font-size: 12px; color: #64748b;">Source internal release</div>
+        <div style="font-size: 13px; color: #334155; margin-bottom: 8px;">${escSource}</div>
+        <div style="font-size: 12px; color: #64748b;">Store version / build</div>
+        <div style="font-size: 13px; color: #334155; margin-bottom: 8px;">${escVersion}</div>
+        <div style="font-size: 12px; color: #64748b;">Track</div>
+        <div style="font-size: 13px; color: #334155; margin-bottom: 8px;">${escTrack}</div>
+        ${escError ? `<div style="font-size: 12px; color: #64748b;">Error</div><div style="font-size: 13px; color: #b91c1c;">${escError}</div>` : ''}
+        <div style="margin-top: 16px;">
+          <a href="${escConsoleUrl}" style="display: inline-block; background: #166534; color: #ffffff; text-decoration: none; padding: 10px 18px; border-radius: 6px; font-weight: 600; font-size: 13px;">
+            Open SuperApp Releases
+          </a>
+        </div>
+      </div>
+    `;
+    return {
+      subject: `SuperApp Store Publish ${failed ? 'Failed' : 'Completed'}: ${escPlatform} ${displayVersion}`,
+      html: this.renderEmailLayout({
+        category: 'Store Publishing',
+        categoryColor: failed ? '#ef4444' : '#22c55e',
+        title: failed ? 'Store Publish Failed' : 'Store Publish Completed',
+        borderAccentColor: failed ? '#dc2626' : '#16a34a',
+        contentHtml,
+        signatureTeam: 'SuperApp Release Operations',
+      }),
+    };
+  }
+
   public static renderIssueNotificationEmail(
     appName: string,
     version: string,

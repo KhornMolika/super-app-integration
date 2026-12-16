@@ -157,6 +157,92 @@ describe('ArtifactRetentionService', () => {
       expect(prunedDetails.length).toBe(2);
     });
 
+    it('prunes older internal release APK/AAB assets in apk-releases while keeping the latest versions', async () => {
+      const svc = make({
+        NEXUS_BASE_URL: 'http://test-nexus:8081',
+        NEXUS_ADMIN_USER: 'admin',
+        NEXUS_ADMIN_PASSWORD: 'secretpassword',
+      });
+
+      const releaseAssets = [
+        { id: 'r1', path: '/superapp/v2.0.0/app-release.apk', fileSize: 50 * 1024 * 1024, lastModified: '2026-11-16T03:00:00Z' },
+        { id: 'r2', path: '/superapp/v1.2.0/app-release.apk', fileSize: 50 * 1024 * 1024, lastModified: '2026-11-15T03:00:00Z' },
+        { id: 'r3', path: '/superapp/v1.1.0/app-release.apk', fileSize: 50 * 1024 * 1024, lastModified: '2026-11-14T03:00:00Z' },
+        { id: 'r4', path: '/superapp/v1.0.0/app-release.apk', fileSize: 50 * 1024 * 1024, lastModified: '2026-10-01T03:00:00Z' },
+      ];
+      const deletedAssetIds: string[] = [];
+      global.fetch = jest.fn().mockImplementation((url: string, init?: any) => {
+        const urlStr = url.toString();
+        if (urlStr.includes('/service/rest/v1/status')) {
+          return Promise.resolve({ ok: true, status: 200 });
+        }
+        if (urlStr.includes('/service/rest/v1/assets?repository=apk-test-builds')) {
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            json: async () => ({ items: [], continuationToken: null }),
+          });
+        }
+        if (urlStr.includes('/service/rest/v1/assets?repository=apk-releases')) {
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            json: async () => ({ items: releaseAssets, continuationToken: null }),
+          });
+        }
+        if (init?.method === 'DELETE') {
+          const match = urlStr.match(/\/service\/rest\/v1\/assets\/(.+)$/);
+          if (match) deletedAssetIds.push(decodeURIComponent(match[1]));
+          return Promise.resolve({ ok: true, status: 204 });
+        }
+        return Promise.resolve({ ok: true, status: 200, json: async () => ({}) });
+      }) as any;
+
+      const result = await svc.executePruning('MANUAL');
+
+      expect(result.success).toBe(true);
+      // Latest 3 release versions (v2.0.0, v1.2.0, v1.1.0) retained; old v1.0.0 pruned.
+      expect(deletedAssetIds).toEqual(['r4']);
+      expect(result.prunedCount).toBe(1);
+      expect(result.freedBytes).toBe(50 * 1024 * 1024);
+      expect(result.protectedReleasesPreserved).toBe(3);
+      expect(result.details.some((d) => d.status === 'RETAINED_RECENT_RELEASE')).toBe(true);
+      expect(result.details.some((d) => d.path.includes('v1.0.0') && d.status === 'PRUNED_SUCCESS')).toBe(true);
+    });
+
+    it('counts prunable internal release assets in getStorageStats', async () => {
+      const svc = make({
+        NEXUS_BASE_URL: 'http://test-nexus:8081',
+        NEXUS_ADMIN_USER: 'admin',
+        NEXUS_ADMIN_PASSWORD: 'secretpassword',
+      });
+      const releaseAssets = [
+        { id: 'r1', path: '/superapp/v2.0.0/app-release.apk', fileSize: 50 * 1024 * 1024, lastModified: '2026-11-16T03:00:00Z' },
+        { id: 'r2', path: '/superapp/v1.2.0/app-release.apk', fileSize: 50 * 1024 * 1024, lastModified: '2026-11-15T03:00:00Z' },
+        { id: 'r3', path: '/superapp/v1.1.0/app-release.apk', fileSize: 50 * 1024 * 1024, lastModified: '2026-11-14T03:00:00Z' },
+        { id: 'r4', path: '/superapp/v1.0.0/app-release.apk', fileSize: 50 * 1024 * 1024, lastModified: '2026-10-01T03:00:00Z' },
+      ];
+      global.fetch = jest.fn().mockImplementation((url: string) => {
+        const urlStr = url.toString();
+        if (urlStr.includes('/service/rest/v1/status')) {
+          return Promise.resolve({ ok: true, status: 200 });
+        }
+        if (urlStr.includes('/service/rest/v1/assets?repository=apk-test-builds')) {
+          return Promise.resolve({ ok: true, status: 200, json: async () => ({ items: [], continuationToken: null }) });
+        }
+        if (urlStr.includes('/service/rest/v1/assets?repository=apk-releases')) {
+          return Promise.resolve({ ok: true, status: 200, json: async () => ({ items: releaseAssets, continuationToken: null }) });
+        }
+        return Promise.resolve({ ok: true, status: 200, json: async () => ({}) });
+      }) as any;
+
+      const stats = await svc.getStorageStats();
+      expect(stats.nexusReleasesCount).toBe(4);
+      expect(stats.estimatedPrunableCount).toBe(1);
+      expect(stats.estimatedPrunableMb).toBe(50);
+      expect(stats.protectedReleaseCount).toBe(3);
+    });
+
     it('estimates prunable storage accurately in getStorageStats', async () => {
       const svc = make({
         NEXUS_BASE_URL: 'http://test-nexus:8081',

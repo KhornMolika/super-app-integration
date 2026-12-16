@@ -320,6 +320,32 @@ export class MailService {
     });
   }
 
+  async sendStorePublishEmail(
+    toEmail: string,
+    params: {
+      sourceReleaseVersion: string;
+      storeVersionName: string;
+      storeBuildNumber: number;
+      platform: string;
+      track: string;
+      status: 'COMPLETED' | 'FAILED';
+      errorMessage?: string;
+      consoleUrl: string;
+    },
+  ): Promise<MailDispatchResult> {
+    const template = {
+      ...MailTemplateHelper.renderStorePublishResultEmail(params),
+      from: `SuperApp Platform <${this.fromEmail}>`,
+    };
+    const version = `${params.storeVersionName} (${params.storeBuildNumber})`;
+    return this.dispatchLifecycleNotification(toEmail, template, {
+      dummyLog: `[DUMMY] Would have sent Store Publish Email to ${toEmail} for ${params.platform} ${version} (${params.status})`,
+      skippedLog: `[SKIPPED] Skipped Store Publish Email to mock/test address: ${toEmail}`,
+      successLog: `Store publish email sent to ${toEmail} for ${params.platform} ${version}`,
+      errorLog: `Failed to send store publish email to ${toEmail}`,
+    });
+  }
+
   async sendIssueNotificationEmail(
     toEmail: string,
     appName: string,

@@ -362,6 +362,144 @@ function buildJobParametersXml(jobName, branch = defaultBranch) {
         </hudson.model.PasswordParameterDefinition>`;
   }
 
+  if (jobName === 'superapp-store-publish') {
+    return `${scmTokenParam}
+        <hudson.model.StringParameterDefinition>
+          <name>APP_NAME</name>
+          <defaultValue>superapp</defaultValue>
+          <trim>true</trim>
+        </hudson.model.StringParameterDefinition>
+        <hudson.model.StringParameterDefinition>
+          <name>SOURCE_RELEASE_VERSION</name>
+          <defaultValue></defaultValue>
+          <trim>true</trim>
+        </hudson.model.StringParameterDefinition>
+        <hudson.model.StringParameterDefinition>
+          <name>STORE_VERSION_NAME</name>
+          <description>Store marketing version, x.y.z without leading v (e.g. 1.0.0)</description>
+          <defaultValue></defaultValue>
+          <trim>true</trim>
+        </hudson.model.StringParameterDefinition>
+        <hudson.model.StringParameterDefinition>
+          <name>STORE_BUILD_NUMBER</name>
+          <description>Monotonic store build number (Play versionCode / Apple CFBundleVersion)</description>
+          <defaultValue></defaultValue>
+          <trim>true</trim>
+        </hudson.model.StringParameterDefinition>
+        <hudson.model.ChoiceParameterDefinition>
+          <name>PLATFORM</name>
+          <description>Store platform</description>
+          <choices class="java.util.Arrays$ArrayList">
+            <a class="string-array">
+              <string>ANDROID</string>
+              <string>IOS</string>
+            </a>
+          </choices>
+        </hudson.model.ChoiceParameterDefinition>
+        <hudson.model.ChoiceParameterDefinition>
+          <name>TRACK</name>
+          <description>Store destination/track</description>
+          <choices class="java.util.Arrays$ArrayList">
+            <a class="string-array">
+              <string>internal</string>
+              <string>alpha</string>
+              <string>beta</string>
+              <string>production</string>
+              <string>testflight</string>
+              <string>appstore</string>
+            </a>
+          </choices>
+        </hudson.model.ChoiceParameterDefinition>
+        <hudson.model.StringParameterDefinition>
+          <name>CALLBACK_URL</name>
+          <defaultValue>https://app.fintechcenterfsa.com/api/release-assembly/store-publish-callback</defaultValue>
+          <trim>true</trim>
+        </hudson.model.StringParameterDefinition>
+        <hudson.model.StringParameterDefinition>
+          <name>CALLBACK_TOKEN</name>
+          <defaultValue>${escapeXmlScript(releaseCallbackToken)}</defaultValue>
+          <trim>true</trim>
+        </hudson.model.StringParameterDefinition>
+        <hudson.model.StringParameterDefinition>
+          <name>NEXUS_URL</name>
+          <defaultValue>https://app.fintechcenterfsa.com/nexus</defaultValue>
+          <trim>true</trim>
+        </hudson.model.StringParameterDefinition>
+        <hudson.model.StringParameterDefinition>
+          <name>NEXUS_USER</name>
+          <defaultValue>admin</defaultValue>
+          <trim>true</trim>
+        </hudson.model.StringParameterDefinition>
+        <hudson.model.PasswordParameterDefinition>
+          <name>NEXUS_PASSWORD</name>
+          <defaultValue></defaultValue>
+        </hudson.model.PasswordParameterDefinition>
+        <hudson.model.StringParameterDefinition>
+          <name>API_BASE_URL</name>
+          <defaultValue>https://app.fintechcenterfsa.com/api</defaultValue>
+          <trim>true</trim>
+        </hudson.model.StringParameterDefinition>
+        <hudson.model.StringParameterDefinition>
+          <name>MOBILE_REPO_URL</name>
+          <defaultValue>https://git.fintechcenterfsa.com/frontend/super-app.git</defaultValue>
+          <trim>true</trim>
+        </hudson.model.StringParameterDefinition>
+        <hudson.model.StringParameterDefinition>
+          <name>MOBILE_BRANCH</name>
+          <defaultValue>development</defaultValue>
+          <trim>true</trim>
+        </hudson.model.StringParameterDefinition>
+        <hudson.model.StringParameterDefinition>
+          <name>GIT_CREDENTIALS_ID</name>
+          <defaultValue>git-action</defaultValue>
+          <trim>true</trim>
+        </hudson.model.StringParameterDefinition>
+        <hudson.model.StringParameterDefinition>
+          <name>NATIVE_SDK_MANIFEST_URL</name>
+          <defaultValue></defaultValue>
+          <trim>true</trim>
+        </hudson.model.StringParameterDefinition>
+        <hudson.model.StringParameterDefinition>
+          <name>FLUTTER_IMAGE</name>
+          <defaultValue>ghcr.io/cirruslabs/flutter:3.44.0</defaultValue>
+          <trim>true</trim>
+        </hudson.model.StringParameterDefinition>
+        <hudson.model.StringParameterDefinition>
+          <name>PUB_GATEWAY_URL</name>
+          <defaultValue>https://app.fintechcenterfsa.com/pub</defaultValue>
+          <trim>true</trim>
+        </hudson.model.StringParameterDefinition>
+        <hudson.model.StringParameterDefinition>
+          <name>PRIVATE_GIT_DEPS</name>
+          <defaultValue></defaultValue>
+          <trim>true</trim>
+        </hudson.model.StringParameterDefinition>
+        <hudson.model.StringParameterDefinition>
+          <name>BUILD_CREDENTIALS_URL</name>
+          <defaultValue></defaultValue>
+          <trim>true</trim>
+        </hudson.model.StringParameterDefinition>
+        <hudson.model.StringParameterDefinition>
+          <name>MINIAPPS_URL</name>
+          <defaultValue></defaultValue>
+          <trim>true</trim>
+        </hudson.model.StringParameterDefinition>
+        <hudson.model.BooleanParameterDefinition>
+          <name>REQUIRE_NON_EMPTY_MINIAPPS</name>
+          <defaultValue>false</defaultValue>
+        </hudson.model.BooleanParameterDefinition>
+        <hudson.model.StringParameterDefinition>
+          <name>PLAY_SERVICE_ACCOUNT_CREDENTIALS_ID</name>
+          <defaultValue>google-play-json-key</defaultValue>
+          <trim>true</trim>
+        </hudson.model.StringParameterDefinition>
+        <hudson.model.StringParameterDefinition>
+          <name>ANDROID_KEYSTORE_CREDENTIALS_ID</name>
+          <defaultValue></defaultValue>
+          <trim>true</trim>
+        </hudson.model.StringParameterDefinition>`;
+  }
+
   if (jobName === 'superapp-test-build' || jobName === 'superapp-release-build') {
     const isRelease = jobName === 'superapp-release-build';
     const buildTypeChoices = isRelease
@@ -1217,6 +1355,7 @@ async function main() {
   await syncJob('superapp-sandbox-build', resolveScript('Jenkinsfile.superapp-sandbox-build'), defaultBackendRepo, defaultBranch, 'ci/jenkins/Jenkinsfile.superapp-sandbox-build');
   await syncJob('superapp-test-build', resolveScript('Jenkinsfile.superapp-test-build'), defaultBackendRepo, defaultBranch, 'ci/jenkins/Jenkinsfile.superapp-test-build');
   await syncJob('superapp-release-build', resolveScript('Jenkinsfile.superapp-release-build'), defaultBackendRepo, defaultBranch, 'ci/jenkins/Jenkinsfile.superapp-release-build');
+  await syncJob('superapp-store-publish', resolveScript('Jenkinsfile.superapp-store-publish'), defaultBackendRepo, defaultBranch, 'ci/jenkins/Jenkinsfile.superapp-store-publish');
   await syncJob('publish-sdks-to-nexus', resolveScript('Jenkinsfile.publish-sdks-to-nexus'), defaultBackendRepo, defaultBranch, 'ci/jenkins/Jenkinsfile.publish-sdks-to-nexus');
   
   // Container build pipelines retired from Jenkins due to Harbor network isolation.

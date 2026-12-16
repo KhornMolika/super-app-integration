@@ -80,6 +80,7 @@ export function effectivePermissions(user: any): Set<string> | null {
       'permission_proposal:review',
       'permission_proposal:approve',
       'super_app:read',
+      'super_app:manage',
       'user:read',
       'user:manage',
       'role:read',

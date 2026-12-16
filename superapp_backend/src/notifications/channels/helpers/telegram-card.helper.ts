@@ -374,6 +374,45 @@ ${cleanIssue}
         return { text, buttons };
       }
 
+      case 'STORE_PUBLISH_STARTED':
+      case 'STORE_PUBLISH_SUCCEEDED':
+      case 'STORE_PUBLISH_FAILED': {
+        const storeVersion = `${(metadata?.storeVersionName as string) || '1.0.0'} ${(metadata?.storeBuildNumber as string | number) || 1}`;
+        const storePlatform = String(metadata?.platform || 'ANDROID');
+        const storeTrack = String(metadata?.track || 'store');
+        const sourceRelease = String(
+          metadata?.releaseVersion || metadata?.version || '',
+        );
+        const failed = type === 'STORE_PUBLISH_FAILED';
+        const started = type === 'STORE_PUBLISH_STARTED';
+        const heading = failed
+          ? '🔴 <b>SUPER APP STORE PUBLISH FAILED</b>'
+          : started
+            ? '🔵 <b>SUPER APP STORE PUBLISH STARTED</b>'
+            : '🟢 <b>SUPER APP STORE PUBLISH SUBMITTED</b>';
+        const statusLine = failed
+          ? '- Status       : Failed'
+          : started
+            ? '! Status       : Building & uploading'
+            : '+ Status       : Submitted to store';
+        const text = `
+${heading}
+
+🏪 <b>Platform:</b> <code>${storePlatform}</code>
+🏷️ <b>Store version:</b> <code>${storeVersion}</code>
+🎯 <b>Track:</b> <code>${storeTrack}</code>
+📦 <b>Internal source:</b> <code>${sourceRelease}</code>
+
+<pre><code class="language-diff">
+${statusLine}
+</code></pre>
+
+<blockquote>${message}</blockquote>
+        `.trim();
+        buttons.push([{ text: '🚀 View Releases', url: `${baseUrl}/releases` }]);
+        return { text, buttons };
+      }
+
       case 'TEST_BUILD_READY': {
         const rawVer =
           (metadata?.version as string) ||
