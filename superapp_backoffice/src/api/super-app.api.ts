@@ -65,12 +65,14 @@ export const superAppApi = {
 
   /** SuperApp version + MiniApp inventory for the Store releases page. */
   getReleaseInventory: (params?: {
+    scope?: 'official' | 'all';
     superAppVersion?: string;
     appStatus?: string;
     method?: string;
     q?: string;
   }) => {
     const query = new URLSearchParams();
+    if (params?.scope) query.set('scope', params.scope);
     if (params?.superAppVersion) query.set('superAppVersion', params.superAppVersion);
     if (params?.appStatus) query.set('appStatus', params.appStatus);
     if (params?.method) query.set('method', params.method);
@@ -80,12 +82,6 @@ export const superAppApi = {
       (res) => (res?.data !== undefined ? res.data : res),
     );
   },
-
-  /** SuperApp release history (used by internal build downloads). */
-  getReleaseHistory: () =>
-    apiClient<any>('/api/super-app/releases/history').then((res) =>
-      res?.data && !Array.isArray(res) ? res.data : res,
-    ),
 
   /** Store publishing submissions, next build numbers and current Live official release. */
   getStoreReleases: () =>

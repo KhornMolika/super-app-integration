@@ -776,6 +776,7 @@ export class SuperAppService implements OnApplicationBootstrap {
    * Supports filtering by SuperApp version, MiniApp status, method and search.
    */
   async getReleaseInventory(params?: {
+    scope?: 'official' | 'all';
     superAppVersion?: string;
     appStatus?: string;
     method?: string;
@@ -813,7 +814,15 @@ export class SuperAppService implements OnApplicationBootstrap {
       };
     };
 
-    const versions = releases.map((release: any) => {
+    const visibleReleases =
+      params?.scope === 'official'
+        ? releases.filter(
+            (release: any) =>
+              release.type === 'LIVE_OFFICIAL' || release.type === 'ARCHIVED',
+          )
+        : releases;
+
+    const versions = visibleReleases.map((release: any) => {
       const rows = storeRows.filter(
         (row) => row.sourceReleaseVersion === release.version,
       );

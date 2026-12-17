@@ -1,6 +1,11 @@
-import { IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
 
 export class QueryReleaseInventoryDto {
+  /** official = only uploaded official releases (LIVE_OFFICIAL / ARCHIVED); all = test builds too. */
+  @IsOptional()
+  @IsIn(['official', 'all'])
+  scope?: 'official' | 'all';
+
   /** SuperApp version tag (e.g. v2.0.0), or PENDING for MiniApps not shipped yet. */
   @IsOptional()
   @IsString()

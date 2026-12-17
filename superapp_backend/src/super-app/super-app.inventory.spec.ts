@@ -177,6 +177,16 @@ describe('SuperAppService getReleaseInventory', () => {
     expect(result.total).toBe(3);
   });
 
+  it('can return only official SuperApp releases for the Store releases page', async () => {
+    const { svc } = build();
+    const result = await svc.getReleaseInventory({ scope: 'official' });
+    expect(result.versions.map((v: any) => v.version)).toEqual([
+      'v2.0.0',
+      'v1.5.0',
+    ]);
+    expect(result.versions.every((v: any) => v.type !== 'TEST_BUILD' && v.type !== 'CANDIDATE_ASSEMBLY')).toBe(true);
+  });
+
   it('filters by SuperApp version, MiniApp status, method, search and pending state', async () => {
     const { svc } = build();
 
