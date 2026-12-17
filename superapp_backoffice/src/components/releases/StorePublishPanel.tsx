@@ -47,6 +47,11 @@ interface StoreOverview {
   releases: StoreRelease[];
 }
 
+type StorePlatformDefaults = Record<
+  StorePlatform,
+  { storeVersionName: string; nextBuildNumber: number; track: string }
+>;
+
 const ANDROID_TRACKS = [
   { value: 'internal', label: 'Internal testing' },
   { value: 'alpha', label: 'Closed alpha' },
@@ -58,11 +63,6 @@ const IOS_TRACKS = [
   { value: 'testflight', label: 'TestFlight' },
   { value: 'appstore', label: 'App Store review' },
 ];
-
-type StorePlatformDefaults = Record<
-  StorePlatform,
-  { storeVersionName: string; nextBuildNumber: number; track: string }
->;
 
 const FALLBACK_DEFAULTS: StorePlatformDefaults = {
   ANDROID: { storeVersionName: '1.0.0', nextBuildNumber: 1, track: 'internal' },
@@ -77,12 +77,17 @@ function formatDate(iso?: string | null) {
   });
 }
 
+function statusLabel(status: StoreRelease['status']) {
+  if (status === 'COMPLETED') return 'Submitted';
+  if (status === 'FAILED') return 'Failed';
+  if (status === 'BUILDING') return 'Building & uploading';
+  return 'Queued';
+}
+
 function statusTone(status: StoreRelease['status']) {
   if (status === 'COMPLETED') return 'text-emerald-700 dark:text-emerald-400';
   if (status === 'FAILED') return 'text-rose-600 dark:text-rose-400';
-  if (status === 'BUILDING' || status === 'PENDING')
-    return 'text-sky-600 dark:text-sky-400';
-  return 'text-slate-500 dark:text-slate-400';
+  return 'text-sky-600 dark:text-sky-400';
 }
 
 function trackLabel(platform: StorePlatform, track?: string | null) {
@@ -90,11 +95,72 @@ function trackLabel(platform: StorePlatform, track?: string | null) {
   return options.find((t) => t.value === track)?.label || track || 'Store';
 }
 
-export function StorePublishPanel({
-  canManage,
+function StoreLaneSummary({
+  title,
+  icon,
+  lines,
 }: {
-  canManage: boolean;
+  title: string;
+  icon: React.ReactNode;
+  lines: Array<{
+    label: string;
+    release: StoreRelease | null;
+    destination: string;
+  }>;
 }) {
+  return (
+    <div className="rounded-xl border border-slate-200 bg-white/80 p-4 dark:border-slate-800 dark:bg-slate-900/40">
+      <div className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200">
+        {icon}
+        <span>{title}</span>
+      </div>
+      <div className="mt-3 space-y-2">
+        {lines.map(({ label, release, destination }) => (
+          <div
+            key={label}
+            className="flex flex-col gap-1 border-t border-slate-100 pt-2 first:border-t-0 first:pt-0 sm:flex-row sm:items-center sm:justify-between"
+          >
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  {label}
+                </span>
+                {release ? (
+                  <>
+                    <span className="font-mono text-xs font-semibold tabular-nums text-slate-900 dark:text-white">
+                      {release.displayVersion ||
+                        `${release.storeVersionName} (${release.storeBuildNumber})`}
+                    </span>
+                    <span className="text-[11px] text-slate-400 dark:text-slate-500">
+                      {destination}
+                    </span>
+                    <span className={`text-[11px] font-medium ${statusTone(release.status)}`}>
+                      {statusLabel(release.status)}
+                    </span>
+                  </>
+                ) : (
+                  <span className="text-[11px] text-slate-400 dark:text-slate-500">
+                    Not submitted yet
+                  </span>
+                )}
+              </div>
+              {release?.sourceReleaseVersion && (
+                <p className="mt-0.5 text-[11px] text-slate-400 dark:text-slate-500">
+                  Source <span className="font-mono">{release.sourceReleaseVersion}</span>
+                  {release.completedAt || release.createdAt
+                    ? ` · ${formatDate(release.completedAt || release.createdAt)}`
+                    : ''}
+                </p>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function StorePublishPanel({ canManage }: { canManage: boolean }) {
   const [overview, setOverview] = useState<StoreOverview | null>(null);
   const [platform, setPlatform] = useState<StorePlatform>('ANDROID');
   const [versionName, setVersionName] = useState('1.0.0');
@@ -133,6 +199,14 @@ export function StorePublishPanel({
   const nextBuildNumber = platformDefaults.nextBuildNumber || 1;
   const officialVersion = overview?.officialReleaseVersion || null;
   const releases = overview?.releases || [];
+  const androidLatest = releases.find((r) => r.platform === 'ANDROID') || null;
+  const iosTestFlightLatest =
+    releases.find(
+      (r) =>
+        r.platform === 'IOS' && (r.track || 'testflight') === 'testflight',
+    ) || null;
+  const iosAppStoreLatest =
+    releases.find((r) => r.platform === 'IOS' && r.track === 'appstore') || null;
 
   const selectPlatform = (next: StorePlatform) => {
     setPlatform(next);
@@ -163,7 +237,7 @@ export function StorePublishPanel({
         track,
       });
       toast.success(
-        `${platform === 'ANDROID' ? 'Google Play' : 'App Store'} store publish ${trimmedVersion} (build ${nextBuildNumber}) started from ${officialVersion}.`,
+        `${platform === 'ANDROID' ? 'Google Play' : trackLabel('IOS', track)} store publish ${trimmedVersion} (build ${nextBuildNumber}) started from ${officialVersion}.`,
         'Store publish started',
       );
       await load();
@@ -181,11 +255,17 @@ export function StorePublishPanel({
   };
 
   const trackOptions = platform === 'ANDROID' ? ANDROID_TRACKS : IOS_TRACKS;
+  const actionLabel =
+    platform === 'ANDROID'
+      ? `Publish to Google Play`
+      : track === 'testflight'
+        ? 'Upload to TestFlight'
+        : 'Submit to App Store';
 
   return (
     <section
       aria-label="Store publishing"
-      className="border-y border-slate-200 bg-white/70 px-4 py-5 sm:px-6 dark:border-slate-800 dark:bg-slate-900/30"
+      className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6 dark:border-slate-800 dark:bg-slate-900"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-2.5">
@@ -194,10 +274,10 @@ export function StorePublishPanel({
             <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
               Store publishing
             </h2>
-            <p className="mt-0.5 max-w-[68ch] text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-              Store versions are independent from internal release tags. Publish the current
-              official release as a store marketing version and a monotonic build number
-              (first publish defaults to 1.0.0 build 1).
+            <p className="mt-0.5 max-w-[72ch] text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+              Publish the current Live official SuperApp release to Google Play or Apple
+              TestFlight / App Store. Store versions are independent from internal release
+              tags; the first publish defaults to 1.0.0 build 1.
             </p>
           </div>
         </div>
@@ -212,10 +292,43 @@ export function StorePublishPanel({
         </button>
       </div>
 
+      <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <StoreLaneSummary
+          title="Google Play"
+          icon={<AndroidIcon className="h-4 w-4 text-slate-400" aria-hidden="true" />}
+          lines={[
+            {
+              label: 'Latest Play submission',
+              release: androidLatest,
+              destination: trackLabel(
+                'ANDROID',
+                androidLatest?.track || androidLatest?.playStoreTrack,
+              ),
+            },
+          ]}
+        />
+        <StoreLaneSummary
+          title="Apple iOS"
+          icon={<AppleIcon className="h-4 w-4 text-slate-400" aria-hidden="true" />}
+          lines={[
+            {
+              label: 'TestFlight',
+              release: iosTestFlightLatest,
+              destination: 'TestFlight',
+            },
+            {
+              label: 'App Store',
+              release: iosAppStoreLatest,
+              destination: 'App Store review',
+            },
+          ]}
+        />
+      </div>
+
       {!officialVersion ? (
         <div className="mt-4 flex items-start gap-2 border-t border-amber-200 pt-4 text-xs text-amber-800 dark:border-amber-900/60 dark:text-amber-200">
           <AlertTriangleIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span>No official release is live yet. Verify and build an official release before publishing to stores.</span>
+          <span>No official release is live yet. Verify and build an official release in Internal builds first.</span>
         </div>
       ) : canManage ? (
         <form onSubmit={submit} className="mt-4 space-y-4 border-t border-slate-200 pt-4 dark:border-slate-800">
@@ -254,7 +367,7 @@ export function StorePublishPanel({
                       }`}
                     >
                       <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>{p === 'ANDROID' ? 'Google Play' : 'App Store'}</span>
+                      <span>{p === 'ANDROID' ? 'Google Play' : 'Apple iOS'}</span>
                     </button>
                   );
                 })}
@@ -299,7 +412,7 @@ export function StorePublishPanel({
                 htmlFor="store-track"
                 className="block text-xs font-medium text-slate-500 dark:text-slate-400"
               >
-                {platform === 'ANDROID' ? 'Play track' : 'App Store destination'}
+                {platform === 'ANDROID' ? 'Play track' : 'iOS destination'}
               </label>
               <select
                 id="store-track"
@@ -331,8 +444,8 @@ export function StorePublishPanel({
                 <code className="font-mono">--build-number={nextBuildNumber}</code> from{' '}
                 <code className="font-mono">{officialVersion}</code>.{' '}
                 {platform === 'IOS'
-                  ? 'iOS publishing requires a macOS Jenkins agent with Xcode.'
-                  : 'Android builds enforce release signing before upload.'}
+                  ? 'Requires a macOS Jenkins agent, App Store Connect API key, and Apple signing configured.'
+                  : 'Android builds enforce release signing before uploading the AAB to Play.'}
               </span>
             </p>
             <button
@@ -341,11 +454,7 @@ export function StorePublishPanel({
               className="inline-flex h-10 shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-brand-600 px-4 text-xs font-semibold text-white transition-colors hover:bg-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <RocketIcon className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>
-                {busy
-                  ? 'Starting...'
-                  : `Publish ${versionName || '1.0.0'} (${nextBuildNumber})`}
-              </span>
+              <span>{busy ? 'Starting...' : actionLabel}</span>
             </button>
           </div>
         </form>
@@ -395,19 +504,13 @@ export function StorePublishPanel({
                             `${release.storeVersionName} (${release.storeBuildNumber})`}
                         </span>
                         <span className="text-xs text-slate-500 dark:text-slate-400">
-                          {release.platform === 'ANDROID' ? 'Google Play' : 'App Store'}
+                          {release.platform === 'ANDROID' ? 'Google Play' : 'Apple iOS'}
                         </span>
                         <span className="text-xs text-slate-400 dark:text-slate-500">
                           {trackLabel(release.platform, release.track || release.playStoreTrack)}
                         </span>
                         <span className={`text-xs font-medium ${statusTone(release.status)}`}>
-                          {release.status === 'PENDING'
-                            ? 'Queued'
-                            : release.status === 'BUILDING'
-                              ? 'Building & uploading'
-                              : release.status === 'COMPLETED'
-                                ? 'Submitted'
-                                : 'Failed'}
+                          {statusLabel(release.status)}
                         </span>
                       </div>
                       <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">

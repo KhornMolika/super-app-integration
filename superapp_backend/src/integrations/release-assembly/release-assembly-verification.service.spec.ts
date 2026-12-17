@@ -472,14 +472,14 @@ describe('ReleaseAssemblyVerificationService', () => {
         'v1.0.0',
         expect.stringContaining('type=release&version=v1.0.0'),
         expect.arrayContaining(['Flutter Artifact']),
-        expect.stringContaining('/releases'),
+        expect.stringContaining('/internal-builds'),
       );
       expect((mailService as any).sendReleaseReadyEmail).toHaveBeenCalledWith(
         'ops@platform.com',
         'v1.0.0',
         expect.stringContaining('type=release&version=v1.0.0'),
         expect.arrayContaining(['Flutter Artifact']),
-        expect.stringContaining('/releases'),
+        expect.stringContaining('/internal-builds'),
       );
       expect((mailService as any).sendReleaseReadyEmail).not.toHaveBeenCalledWith(
         'o@x.com',

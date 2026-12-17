@@ -63,6 +63,30 @@ export const superAppApi = {
       body: { licenseKey },
     }).then((res) => (res?.data !== undefined ? res.data : res)),
 
+  /** SuperApp version + MiniApp inventory for the Store releases page. */
+  getReleaseInventory: (params?: {
+    superAppVersion?: string;
+    appStatus?: string;
+    method?: string;
+    q?: string;
+  }) => {
+    const query = new URLSearchParams();
+    if (params?.superAppVersion) query.set('superAppVersion', params.superAppVersion);
+    if (params?.appStatus) query.set('appStatus', params.appStatus);
+    if (params?.method) query.set('method', params.method);
+    if (params?.q) query.set('q', params.q);
+    const suffix = query.toString() ? `?${query.toString()}` : '';
+    return apiClient<any>(`/api/super-app/releases/inventory${suffix}`).then(
+      (res) => (res?.data !== undefined ? res.data : res),
+    );
+  },
+
+  /** SuperApp release history (used by internal build downloads). */
+  getReleaseHistory: () =>
+    apiClient<any>('/api/super-app/releases/history').then((res) =>
+      res?.data && !Array.isArray(res) ? res.data : res,
+    ),
+
   /** Store publishing submissions, next build numbers and current Live official release. */
   getStoreReleases: () =>
     apiClient<any>('/api/release-assembly/store-releases').then((res) =>

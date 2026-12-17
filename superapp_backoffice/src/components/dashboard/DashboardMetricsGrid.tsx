@@ -131,7 +131,7 @@ export default function DashboardMetricsGrid({
 
         {/* SuperApp Test Build Version */}
         <Link
-          href="/releases"
+          href="/internal-builds"
           className="bg-white dark:bg-slate-800 p-5 rounded-2xl shadow-sm border border-amber-200 dark:border-amber-800/40 hover:shadow-md hover:border-amber-400 dark:hover:border-amber-600 transition-all relative overflow-hidden group"
         >
           <div className="flex items-center justify-between mb-3">

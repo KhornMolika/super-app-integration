@@ -1,6 +1,7 @@
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { Controller, Get, Param, Query, UseGuards } from '@nestjs/common';
 import { SuperAppService } from './super-app.service';
+import { QueryReleaseInventoryDto } from './dto/query-release-inventory.dto';
 
 @Controller(['super-app', 'api/super-app'])
 @UseGuards(JwtAuthGuard)
@@ -22,6 +23,11 @@ export class SuperAppController {
     const nextVersion = await this.superAppService.getNextSuggestedVersion();
     const nextReleaseVersion = await this.superAppService.getNextOfficialReleaseVersion();
     return { nextVersion, nextReleaseVersion };
+  }
+
+  @Get('releases/inventory')
+  async getReleaseInventory(@Query() query: QueryReleaseInventoryDto) {
+    return this.superAppService.getReleaseInventory(query);
   }
 
   @Get('releases/history')

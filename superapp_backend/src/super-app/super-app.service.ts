@@ -12,6 +12,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as crypto from 'crypto';
 import { SuperAppCapability } from './entities/super-app-capability.entity';
+import { SuperAppStoreRelease } from './entities/super-app-store-release.entity';
 import { MiniApp } from '../miniapps/entities/miniapp.entity';
 import { CapabilitiesService } from '../capabilities/capabilities.service';
 
@@ -27,6 +28,9 @@ export class SuperAppService implements OnApplicationBootstrap {
     private configService: ConfigService,
     private capabilitiesService: CapabilitiesService,
     @Optional() private readonly runs?: MiniAppRunsService,
+    @Optional()
+    @InjectRepository(SuperAppStoreRelease)
+    private readonly storeReleaseRepository?: Repository<SuperAppStoreRelease>,
   ) {}
 
   async onApplicationBootstrap() {
@@ -761,6 +765,166 @@ export class SuperAppService implements OnApplicationBootstrap {
     }
 
     return releases;
+  }
+
+  /**
+   * SuperApp version + MiniApp inventory for the Store releases page:
+   * - versions: each SuperApp release/version with its status, APK link and
+   *   latest store submissions (Google Play, TestFlight, App Store).
+   * - apps: MiniApps with their current app status, integration method,
+   *   shipped SuperApp version and MiniApp version.
+   * Supports filtering by SuperApp version, MiniApp status, method and search.
+   */
+  async getReleaseInventory(params?: {
+    superAppVersion?: string;
+    appStatus?: string;
+    method?: string;
+    q?: string;
+  }): Promise<any> {
+    const releases = await this.getReleaseHistory();
+    const [allApps, storeRows, officialReleaseVersion] = await Promise.all([
+      this.miniAppRepository.find(),
+      this.storeReleaseRepository
+        ? this.storeReleaseRepository.find({
+            order: { createdAt: 'DESC' },
+            take: 200,
+          })
+        : Promise.resolve([] as SuperAppStoreRelease[]),
+      this.resolveOfficialReleaseVersion(),
+    ]);
+
+    const mapStoreSubmission = (row?: SuperAppStoreRelease | null) => {
+      if (!row) return null;
+      return {
+        id: row.id,
+        sourceReleaseVersion: row.sourceReleaseVersion,
+        platform: row.platform,
+        storeVersionName: row.storeVersionName,
+        storeBuildNumber: row.storeBuildNumber,
+        displayVersion: `${row.storeVersionName} (${row.storeBuildNumber})`,
+        status: row.status,
+        track: row.track || null,
+        playStoreTrack: row.playStoreTrack || null,
+        appStoreStatus: row.appStoreStatus || null,
+        storePublishedAt: row.storePublishedAt || null,
+        completedAt: row.completedAt || null,
+        createdAt: row.createdAt || null,
+        errorMessage: row.errorMessage || null,
+      };
+    };
+
+    const versions = releases.map((release: any) => {
+      const rows = storeRows.filter(
+        (row) => row.sourceReleaseVersion === release.version,
+      );
+      const android = rows.find((row) => row.platform === 'ANDROID') || null;
+      const iosRows = rows.filter((row) => row.platform === 'IOS');
+      const iosTestFlight =
+        iosRows.find((row) => (row.track || 'testflight') === 'testflight') ||
+        null;
+      const iosAppStore =
+        iosRows.find((row) => row.track === 'appstore') || null;
+      return {
+        version: release.version,
+        type: release.type,
+        status: release.status,
+        isLive: Boolean(release.isLive),
+        releasedAt: release.assembledAt || null,
+        assembledAt: release.assembledAt || null,
+        buildMode: release.buildMode || null,
+        title: release.title || null,
+        description: release.description || null,
+        apkUrl: release.apkUrl || null,
+        miniAppCount: Array.isArray(release.bundledMiniApps)
+          ? release.bundledMiniApps.length
+          : 0,
+        storeSubmissions: {
+          googlePlay: mapStoreSubmission(android),
+          testFlight: mapStoreSubmission(iosTestFlight),
+          appStore: mapStoreSubmission(iosAppStore),
+        },
+      };
+    });
+
+    const packageNameOf = (app: MiniApp) =>
+      app.integrationConfig?.packageName ||
+      (app as any).packageId ||
+      app.appId ||
+      `ma_${String(app.name || 'app')
+        .toLowerCase()
+        .replace(/[^a-z0-9_]/g, '_')}`;
+
+    const apps = allApps.map((app) => {
+      const shippedVersion =
+        String(app.integrationConfig?.superAppReleaseVersion || '').trim() ||
+        null;
+      const appStatus = String(app.appStatus || (app as any).status || 'DRAFT')
+        .toUpperCase();
+      const effectiveSuperAppVersion =
+        shippedVersion ||
+        (appStatus === 'LIVE' && officialReleaseVersion
+          ? officialReleaseVersion
+          : null);
+      return {
+        id: app.id,
+        appId: app.appId,
+        name: app.name,
+        logo: app.logo || null,
+        packageName: packageNameOf(app),
+        integrationMethod: app.integrationMethod || null,
+        appStatus,
+        superAppVersion: effectiveSuperAppVersion,
+        pendingOfficialRelease: !effectiveSuperAppVersion,
+        shippedMiniAppVersion:
+          app.currentReleaseVersion || (app as any).version || '1.0.0',
+        currentLiveVersion:
+          app.currentReleaseVersion || (app as any).version || null,
+        versionStage: (app as any).versionStage || null,
+      };
+    });
+
+    const superAppFilter = String(params?.superAppVersion || '').trim();
+    const appStatusFilter = String(params?.appStatus || '')
+      .trim()
+      .toUpperCase();
+    const methodFilter = String(params?.method || '').trim().toUpperCase();
+    const query = String(params?.q || '').trim().toLowerCase();
+
+    const filteredApps = apps.filter((app) => {
+      if (superAppFilter && superAppFilter.toUpperCase() !== 'ALL') {
+        if (superAppFilter.toUpperCase() === 'PENDING') {
+          if (!app.pendingOfficialRelease) return false;
+        } else if (app.superAppVersion !== superAppFilter) {
+          return false;
+        }
+      }
+      if (
+        appStatusFilter &&
+        appStatusFilter !== 'ALL' &&
+        app.appStatus !== appStatusFilter
+      ) {
+        return false;
+      }
+      if (
+        methodFilter &&
+        methodFilter !== 'ALL' &&
+        String(app.integrationMethod || '').toUpperCase() !== methodFilter
+      ) {
+        return false;
+      }
+      if (query) {
+        const haystack = `${app.name || ''} ${app.appId || ''} ${app.packageName || ''}`.toLowerCase();
+        if (!haystack.includes(query)) return false;
+      }
+      return true;
+    });
+
+    return {
+      officialReleaseVersion,
+      versions,
+      apps: filteredApps,
+      total: filteredApps.length,
+    };
   }
 
   /**
