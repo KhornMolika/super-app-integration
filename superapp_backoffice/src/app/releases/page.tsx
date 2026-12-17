@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useEffect, useMemo, useCallback } from 'react';
-import Link from 'next/link';
 import { superAppApi, miniappsApi, MiniApp } from '@/api';
 import { SuperAppRebuildPanel } from '@/components/releases/SuperAppRebuildPanel';
 import { ReleaseTrack } from '@/components/releases/ReleaseTrack';
@@ -14,7 +13,6 @@ import { isReleaseQueueEligible, resolveMiniAppPackageName, resolveMiniAppReleas
 import { toast } from '@/components/ui/Toast';
 import {
   AlertTriangleIcon,
-  ArrowRightIcon,
   ShieldCheckIcon,
   TagIcon,
 } from '@/components/ui/Icons';
@@ -336,12 +334,6 @@ export default function ReleasesPage() {
   const officialVer: string | null = ecosystemStatus?.officialReleaseVersion || null;
   const previousReleases: Array<{ version: string; releasedAt?: string | null }> =
     ecosystemStatus?.previousReleases || [];
-  const compareHref = (base: string | null, target: string | null) => {
-    const q = new URLSearchParams();
-    if (base) q.set('base', base);
-    if (target) q.set('target', target);
-    return `/releases/compare?${q.toString()}`;
-  };
 
   const isFiltered =
     searchQuery.trim() !== '' || methodFilter !== 'ALL' || releaseVersionFilter !== 'ALL';
@@ -359,14 +351,6 @@ export default function ReleasesPage() {
         </div>
 
         <div className="flex w-full flex-wrap items-center gap-2.5 xl:w-auto xl:shrink-0">
-          <Link
-            href={compareHref(officialVer, releaseVersion)}
-            className="inline-flex h-10 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/30 sm:w-auto dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700/80"
-          >
-            <ArrowRightIcon className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
-            <span>Compare releases</span>
-          </Link>
-
           <label className="flex h-10 flex-1 items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 transition-colors focus-within:border-brand-500 focus-within:bg-white focus-within:ring-2 focus-within:ring-brand-500/15 sm:flex-initial dark:border-slate-700 dark:bg-slate-800/80 dark:focus-within:bg-slate-900">
             <TagIcon className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
             <span className="whitespace-nowrap text-xs font-medium text-slate-500 dark:text-slate-400">

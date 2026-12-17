@@ -63,16 +63,6 @@ export const superAppApi = {
       body: { licenseKey },
     }).then((res) => (res?.data !== undefined ? res.data : res)),
 
-  getReleaseHistory: () =>
-    apiClient<any>('/api/super-app/releases/history').then((res) =>
-      res?.data && !Array.isArray(res) ? res.data : res,
-    ),
-
-  compareReleases: (base: string, target: string) =>
-    apiClient<any>(
-      `/api/super-app/releases/compare?base=${encodeURIComponent(base)}&target=${encodeURIComponent(target)}`,
-    ).then((res) => (res?.data !== undefined ? res.data : res)),
-
   /** Store publishing submissions, next build numbers and current Live official release. */
   getStoreReleases: () =>
     apiClient<any>('/api/release-assembly/store-releases').then((res) =>
