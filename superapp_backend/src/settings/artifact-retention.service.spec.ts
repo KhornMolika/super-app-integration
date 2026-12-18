@@ -4,7 +4,10 @@ import {
 } from './artifact-retention.service';
 
 describe('ArtifactRetentionService', () => {
-  const make = (env: Record<string, string | undefined> = {}) => {
+  const make = (
+    env: Record<string, string | undefined> = {},
+    superAppService?: any,
+  ) => {
     const settingsRepo = {
       findOne: jest.fn().mockResolvedValue({
         key: 'artifact_retention_policy',
@@ -18,6 +21,7 @@ describe('ArtifactRetentionService', () => {
     return new ArtifactRetentionService(
       settingsRepo as any,
       configService as any,
+      superAppService,
     );
   };
 
@@ -155,6 +159,62 @@ describe('ArtifactRetentionService', () => {
       expect(retainedDetails.length).toBe(3);
       const prunedDetails = result.details.filter((d) => d.status === 'PRUNED_SUCCESS');
       expect(prunedDetails.length).toBe(2);
+    });
+
+    it('removes pruned and previously-missing SuperApp build records after pruning', async () => {
+      const superAppService = {
+        pruneOrphanedBuildVersionRecords: jest.fn().mockResolvedValue({
+          removed: ['v1.1.6', 'v0.0.7'],
+          skipped: [],
+        }),
+      };
+      const svc = make(
+        {
+          NEXUS_BASE_URL: 'http://test-nexus:8081',
+          NEXUS_ADMIN_USER: 'admin',
+          NEXUS_ADMIN_PASSWORD: 'secretpassword',
+        },
+        superAppService,
+      );
+      const mockAssets = [
+        { id: 'a1', path: '/superapp/v1.1.9/app.apk', fileSize: 75 * 1024 * 1024, lastModified: '2026-11-16T03:00:00Z' },
+        { id: 'a2', path: '/superapp/v1.1.8/app.apk', fileSize: 75 * 1024 * 1024, lastModified: '2026-11-16T00:00:00Z' },
+        { id: 'a3', path: '/superapp/v1.1.7/app.apk', fileSize: 75 * 1024 * 1024, lastModified: '2026-11-15T12:00:00Z' },
+        { id: 'a4', path: '/superapp/v1.1.6/app.apk', fileSize: 75 * 1024 * 1024, lastModified: '2026-11-15T00:00:00Z' },
+        { id: 'a5', path: '/superapp/v0.0.7/app.apk', fileSize: 20 * 1024 * 1024, lastModified: '2026-10-09T00:00:00Z' },
+      ];
+      global.fetch = jest.fn().mockImplementation((url: string, init?: any) => {
+        const urlStr = url.toString();
+        if (urlStr.includes('/service/rest/v1/status')) {
+          return Promise.resolve({ ok: true, status: 200 });
+        }
+        if (urlStr.includes('/service/rest/v1/assets?repository=apk-test-builds')) {
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            json: async () => ({ items: mockAssets, continuationToken: null }),
+          });
+        }
+        if (urlStr.includes('/service/rest/v1/assets?repository=apk-releases')) {
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            json: async () => ({ items: [], continuationToken: null }),
+          });
+        }
+        if (init?.method === 'DELETE') {
+          return Promise.resolve({ ok: true, status: 204 });
+        }
+        return Promise.resolve({ ok: true, status: 200, json: async () => ({}) });
+      }) as any;
+
+      const result = await svc.executePruning('MANUAL');
+      expect(superAppService.pruneOrphanedBuildVersionRecords).toHaveBeenCalledWith({
+        testVersionsPresent: ['v1.1.9', 'v1.1.8', 'v1.1.7'],
+        releaseVersionsPresent: [],
+      });
+      expect(result.prunedVersionRecords).toBe(2);
+      expect(result.removedVersionRecords).toEqual(['v1.1.6', 'v0.0.7']);
     });
 
     it('prunes older internal release APK/AAB assets in apk-releases while keeping the latest versions', async () => {

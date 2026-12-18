@@ -186,7 +186,36 @@ describe('SuperAppService official releases', () => {
       version: 'v1.5.3',
       type: 'LIVE_OFFICIAL',
     });
-    expect(await svc.getNextOfficialReleaseVersion()).toBe('v1.5.5');
+    // Official target continues from Live v1.5.3, not from test build v1.5.4.
+    expect(await svc.getNextOfficialReleaseVersion()).toBe('v1.5.4');
+    expect(await svc.releaseVersionProblem('v1.5.4')).toBeNull();
+  });
+
+  it('official target ignores test builds above the Live release and reuses the next official line', async () => {
+    const rows: Row[] = [
+      ...PROD_ROWS,
+      {
+        superAppVersion: 'v1.5.4',
+        capabilities: ['x'],
+        publishedAt: at('29T09:00:00'),
+        createdAt: at('29T08:55:00'),
+      },
+      {
+        superAppVersion: 'v1.5.5',
+        capabilities: ['x'],
+        publishedAt: at('29T09:10:00'),
+        createdAt: at('29T09:05:00'),
+      },
+    ];
+    const { svc, store } = build(rows, PROD_APPS);
+    expect(await svc.getNextOfficialReleaseVersion()).toBe('v1.5.4');
+
+    await svc.reserveReleaseVersion('v1.5.4');
+    expect(await svc.getNextOfficialReleaseVersion()).toBe('v1.5.4');
+    expect(
+      (store.find((r) => r.superAppVersion === 'v1.5.4') as any)?.isRelease,
+    ).toBe(true);
+    expect(await svc.getAndRegisterNextVersion()).toBe('v1.5.6');
   });
 
   it('with no release yet there is no live version and no old build', async () => {

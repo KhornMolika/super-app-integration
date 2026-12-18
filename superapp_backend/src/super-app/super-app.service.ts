@@ -295,6 +295,54 @@ export class SuperAppService implements OnApplicationBootstrap {
     });
   }
 
+  /**
+   * Removes registry rows whose Nexus artifacts were pruned (or are already
+   * missing). Protected versions still referenced by a MiniApp, a store
+   * submission, or the Live official release are skipped.
+   */
+  async pruneOrphanedBuildVersionRecords(params: {
+    testVersionsPresent?: string[] | null;
+    releaseVersionsPresent?: string[] | null;
+  }): Promise<{
+    removed: string[];
+    skipped: Array<{ version: string; reason: string }>;
+  }> {
+    const rows = await this.superAppCapabilityRepository.find();
+    const testPresent = params.testVersionsPresent
+      ? new Set(params.testVersionsPresent)
+      : null;
+    const releasePresent = params.releaseVersionsPresent
+      ? new Set(params.releaseVersionsPresent)
+      : null;
+    const removed: string[] = [];
+    const skipped: Array<{ version: string; reason: string }> = [];
+
+    for (const row of rows) {
+      const version = row.superAppVersion;
+      const isOfficial = Boolean(row.releasedAt);
+      const isOrphan = isOfficial
+        ? Boolean(releasePresent) && !releasePresent!.has(version)
+        : Boolean(row.publishedAt) &&
+          Boolean(testPresent) &&
+          !testPresent!.has(version);
+      if (!isOrphan) continue;
+      try {
+        const target = await this.getBuildDeletionTarget(version);
+        const expectedRepo = isOfficial ? 'apk-releases' : 'apk-test-builds';
+        if (target.repoName !== expectedRepo) continue;
+        await this.deleteBuildVersionRecord(target.version);
+        removed.push(target.version);
+      } catch (err: any) {
+        if (err instanceof NotFoundException) continue;
+        skipped.push({
+          version,
+          reason: err?.message || String(err),
+        });
+      }
+    }
+    return { removed, skipped };
+  }
+
   /** Records [version] as an official release that succeeded at [when]. */
   async markOfficialRelease(
     version: string,
@@ -368,18 +416,43 @@ export class SuperAppService implements OnApplicationBootstrap {
   private async nextVersionInSequence(
     forRelease: boolean,
   ): Promise<{ version: string; reuse: boolean }> {
-    const highest = await this.findHighestVersionRow();
     const official = await this.resolveOfficialReleaseVersion();
+    if (forRelease) {
+      const rows = await this.superAppCapabilityRepository.find();
+      const pendingRelease = rows
+        .filter((row) => row.isRelease && !row.releasedAt)
+        .sort((a, b) =>
+          SuperAppService.compareVersions(b.superAppVersion, a.superAppVersion),
+        )[0];
+      if (pendingRelease) {
+        return { version: pendingRelease.superAppVersion, reuse: true };
+      }
+      if (official) {
+        // Official release suggestions stay on the official release line and
+        // ignore how many test builds were created above the Live release.
+        return { version: this.computeNextVersion(official), reuse: false };
+      }
+      const highest =
+        [...rows].sort((a, b) =>
+          SuperAppService.compareVersions(b.superAppVersion, a.superAppVersion),
+        )[0] ?? null;
+      if (!highest) return { version: 'v1.0.0', reuse: false };
+      if (await this.isReusableVersion(highest)) {
+        return { version: highest.superAppVersion, reuse: true };
+      }
+      return {
+        version: this.computeNextVersion(highest.superAppVersion),
+        reuse: false,
+      };
+    }
+
+    const highest = await this.findHighestVersionRow();
     if (!highest && !official) return { version: 'v1.0.0', reuse: false };
     const highestWins =
       highest &&
       SuperAppService.compareVersions(highest.superAppVersion, official) >= 0;
     if (highest && highestWins) {
-      const pendingRelease = highest.isRelease && !highest.releasedAt;
-      if (
-        (forRelease && pendingRelease) ||
-        (await this.isReusableVersion(highest))
-      ) {
+      if (await this.isReusableVersion(highest)) {
         return { version: highest.superAppVersion, reuse: true };
       }
       return {
@@ -516,9 +589,9 @@ export class SuperAppService implements OnApplicationBootstrap {
   }
 
   /**
-   * Next version for an official release: above every version already used by
-   * a test build or a release (one sequence), or the version of a release
-   * build that has not succeeded yet, to try again.
+   * Next version for an official release: continues from the current Live
+   * official release version (or reuses a pending official release build),
+   * independent of how many test builds were created above it.
    */
   async getNextOfficialReleaseVersion(): Promise<string> {
     return (await this.nextVersionInSequence(true)).version;
@@ -533,16 +606,26 @@ export class SuperAppService implements OnApplicationBootstrap {
       return `"${version}" is not a version like v1.2.3.`;
     }
     const next = await this.getNextOfficialReleaseVersion();
+    const official = await this.resolveOfficialReleaseVersion();
     const row = await this.superAppCapabilityRepository.findOne({
       where: { superAppVersion: formatted },
     });
     if (row?.releasedAt) {
       return `${formatted} is already an official release. Use ${next}.`;
     }
-    if (row && !row.isRelease && !(await this.isReusableVersion(row))) {
+    const promotesNextTestVersion =
+      formatted === next &&
+      row &&
+      !row.isRelease &&
+      (!official || SuperAppService.compareVersions(formatted, official) > 0);
+    if (
+      row &&
+      !row.isRelease &&
+      !(await this.isReusableVersion(row)) &&
+      !promotesNextTestVersion
+    ) {
       return `${formatted} is already used by a test build. Use ${next}.`;
     }
-    const official = await this.resolveOfficialReleaseVersion();
     if (official && SuperAppService.compareVersions(formatted, official) <= 0) {
       return `${formatted} is not newer than the live release ${official}. Use ${next}.`;
     }

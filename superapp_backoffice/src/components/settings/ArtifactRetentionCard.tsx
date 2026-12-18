@@ -141,8 +141,11 @@ export function ArtifactRetentionCard() {
       if (res?.success || payload?.success) {
         setPruneResult(payload);
         await fetchData();
+        const recordsRemoved = Number(payload.prunedVersionRecords || 0);
         toast.success(
-          `Pruning complete! Freed ${payload.freedMb || '0 MB'} (${payload.prunedCount || 0} internal build assets removed). Store submissions are tracked separately.`,
+          `Pruning complete! Freed ${payload.freedMb || '0 MB'} (${payload.prunedCount || 0} internal build assets removed${
+            recordsRemoved > 0 ? `, ${recordsRemoved} build records removed` : ''
+          }). Store submissions are tracked separately.`,
           'Storage Pruned',
         );
       } else {
@@ -299,7 +302,13 @@ export function ArtifactRetentionCard() {
                 Storage Pruning Completed Successfully
               </div>
               <p className="text-xs text-emerald-700/90 dark:text-emerald-300/90 mt-0.5 leading-relaxed">
-                Reclaimed <strong>{pruneResult.freedMb || formatBytes(pruneResult.freedBytes)}</strong> across <strong>{pruneResult.prunedCount || 0} internal build assets</strong>. Recent builds were retained per policy; store-published builds are tracked separately by store submissions.
+                Reclaimed <strong>{pruneResult.freedMb || formatBytes(pruneResult.freedBytes)}</strong> across <strong>{pruneResult.prunedCount || 0} internal build assets</strong>
+                {Number(pruneResult.prunedVersionRecords || 0) > 0 && (
+                  <>
+                    {' '}and removed <strong>{pruneResult.prunedVersionRecords} internal build records</strong>
+                  </>
+                )}
+                . Recent builds were retained per policy; store-published builds are tracked separately by store submissions.
               </p>
             </div>
           </div>

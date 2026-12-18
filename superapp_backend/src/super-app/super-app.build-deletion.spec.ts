@@ -63,7 +63,11 @@ const OFFICIAL_ROWS = [
     releasedAt: new Date('2026-01-01T00:00:00Z'),
     publishedAt: new Date('2026-01-01T00:00:00Z'),
   },
-  { superAppVersion: 'v2.1.0', capabilities: ['x'] },
+  {
+    superAppVersion: 'v2.1.0',
+    capabilities: ['x'],
+    publishedAt: new Date('2026-02-02T00:00:00Z'),
+  },
 ];
 
 describe('SuperAppService build deletion', () => {
@@ -149,5 +153,47 @@ describe('SuperAppService build deletion', () => {
     await expect(svc.getBuildDeletionTarget('v9.9.9')).rejects.toThrow(
       NotFoundException,
     );
+  });
+
+  it('removes only orphaned, unprotected version records after pruning', async () => {
+    const { svc } = build({
+      rows: [
+        ...OFFICIAL_ROWS,
+        {
+          superAppVersion: 'v1.4.0',
+          capabilities: ['x'],
+          isRelease: true,
+          releasedAt: new Date('2025-12-01T00:00:00Z'),
+          publishedAt: new Date('2025-12-01T00:00:00Z'),
+        },
+        {
+          superAppVersion: 'v2.2.0',
+          capabilities: ['x'],
+          publishedAt: new Date('2026-02-03T00:00:00Z'),
+        },
+        {
+          superAppVersion: 'v2.3.0',
+          capabilities: ['x'],
+          publishedAt: new Date('2026-02-04T00:00:00Z'),
+        },
+        { superAppVersion: 'v2.4.0', capabilities: ['x'] },
+      ],
+      apps: [
+        { activeTestVersion: 'v2.3.0' },
+        { integrationConfig: { superAppReleaseVersion: 'v1.4.0' } },
+      ],
+      storeRows: [{ sourceReleaseVersion: 'v1.4.0' }],
+    });
+
+    const res = await svc.pruneOrphanedBuildVersionRecords({
+      testVersionsPresent: ['v2.2.0'],
+      releaseVersionsPresent: ['v2.0.0'],
+    });
+
+    expect(res.removed.sort()).toEqual(['v1.5.0', 'v2.1.0']);
+    expect(res.skipped.map((s) => s.version).sort()).toEqual([
+      'v1.4.0',
+      'v2.3.0',
+    ]);
   });
 });

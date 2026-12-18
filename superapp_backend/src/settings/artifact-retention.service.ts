@@ -3,11 +3,13 @@ import {
   Logger,
   OnModuleInit,
   ForbiddenException,
+  Optional,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { SystemSetting } from './entities/system-setting.entity';
+import { SuperAppService } from '../super-app/super-app.service';
 
 export interface ArtifactRetentionPolicy {
   enabled: boolean;
@@ -68,6 +70,7 @@ export class ArtifactRetentionService implements OnModuleInit {
     @InjectRepository(SystemSetting)
     private readonly settingsRepo: Repository<SystemSetting>,
     private readonly configService: ConfigService,
+    @Optional() private readonly superAppService?: SuperAppService,
   ) {}
 
   async onModuleInit() {
@@ -536,6 +539,8 @@ export class ArtifactRetentionService implements OnModuleInit {
     freedMb: string;
     message: string;
     protectedReleasesPreserved: number;
+    prunedVersionRecords: number;
+    removedVersionRecords: string[];
     details: Array<{ path: string; size: string; status: string }>;
   }> {
     const policy = await this.getPolicy();
@@ -552,6 +557,8 @@ export class ArtifactRetentionService implements OnModuleInit {
     let prunedCount = 0;
     let freedBytes = 0;
     const details: Array<{ path: string; size: string; status: string }> = [];
+    let testVersionsPresent: string[] | null = null;
+    let releaseVersionsPresent: string[] | null = null;
 
     const cutoffDate = new Date();
     cutoffDate.setDate(cutoffDate.getDate() - retentionDays);
@@ -563,25 +570,28 @@ export class ArtifactRetentionService implements OnModuleInit {
           'apk-test-builds',
           authHeaders,
         );
-        const result = await this.pruneVersionGroups(
-          this.groupAssetsByAppAndVersion(items),
-          {
-            repository: 'apk-test-builds',
-            baseUrl,
-            authHeaders,
-            maxKeep,
-            cutoffDate,
-            triggerSource,
-            canPruneApp: (appName) =>
-              appName === 'superapp'
-                ? policy.pruneSuperAppTestBuilds
-                : policy.pruneMiniAppArtifacts,
-            retainedStatus: 'RETAINED_RECENT_BUILD',
-            details,
-          },
-        );
+        const groups = this.groupAssetsByAppAndVersion(items);
+        const result = await this.pruneVersionGroups(groups, {
+          repository: 'apk-test-builds',
+          baseUrl,
+          authHeaders,
+          maxKeep,
+          cutoffDate,
+          triggerSource,
+          canPruneApp: (appName) =>
+            appName === 'superapp'
+              ? policy.pruneSuperAppTestBuilds
+              : policy.pruneMiniAppArtifacts,
+          retainedStatus: 'RETAINED_RECENT_BUILD',
+          details,
+        });
         prunedCount += result.prunedCount;
         freedBytes += result.freedBytes;
+        if (policy.pruneSuperAppTestBuilds) {
+          testVersionsPresent = Object.keys(groups['superapp'] || {})
+            .filter((v) => /^v\d+\.\d+\.\d+$/.test(v))
+            .filter((v) => !result.prunedVersions.includes(v));
+        }
       }
     } catch (err: any) {
       this.logger.warn(
@@ -596,27 +606,58 @@ export class ArtifactRetentionService implements OnModuleInit {
           'apk-releases',
           authHeaders,
         );
-        const result = await this.pruneVersionGroups(
-          this.groupAssetsByAppAndVersion(releaseItems),
-          {
-            repository: 'apk-releases',
-            baseUrl,
-            authHeaders,
-            maxKeep,
-            cutoffDate,
-            triggerSource,
-            canPruneApp: () => true,
-            retainedStatus: 'RETAINED_RECENT_RELEASE',
-            details,
-          },
-        );
+        const groups = this.groupAssetsByAppAndVersion(releaseItems);
+        const result = await this.pruneVersionGroups(groups, {
+          repository: 'apk-releases',
+          baseUrl,
+          authHeaders,
+          maxKeep,
+          cutoffDate,
+          triggerSource,
+          canPruneApp: () => true,
+          retainedStatus: 'RETAINED_RECENT_RELEASE',
+          details,
+        });
         prunedCount += result.prunedCount;
         freedBytes += result.freedBytes;
+        releaseVersionsPresent = Object.keys(groups['superapp'] || {})
+          .filter((v) => /^v\d+\.\d+\.\d+$/.test(v))
+          .filter((v) => !result.prunedVersions.includes(v));
       }
     } catch (err: any) {
       this.logger.warn(
         `Storage pruning encountering Nexus error (apk-releases): ${err.message}`,
       );
+    }
+
+    let removedVersionRecords: string[] = [];
+    if (
+      this.superAppService &&
+      (testVersionsPresent !== null || releaseVersionsPresent !== null)
+    ) {
+      try {
+        const cleanup = await this.superAppService.pruneOrphanedBuildVersionRecords({
+          testVersionsPresent,
+          releaseVersionsPresent,
+        });
+        removedVersionRecords = cleanup.removed;
+        if (removedVersionRecords.length > 0) {
+          this.logger.log(
+            `Removed ${removedVersionRecords.length} pruned SuperApp build record(s): ${removedVersionRecords.join(', ')}`,
+          );
+        }
+        if (cleanup.skipped.length > 0) {
+          this.logger.warn(
+            `Kept ${cleanup.skipped.length} protected SuperApp build record(s): ${cleanup.skipped
+              .map((item) => `${item.version} (${item.reason})`)
+              .join('; ')}`,
+          );
+        }
+      } catch (err: any) {
+        this.logger.warn(
+          `Could not clean up pruned SuperApp build records: ${err?.message || err}`,
+        );
+      }
     }
 
     // Update policy last run metrics
@@ -629,7 +670,7 @@ export class ArtifactRetentionService implements OnModuleInit {
 
     const freedMbStr = (freedBytes / (1024 * 1024)).toFixed(1);
     this.logger.log(
-      `Artifact pruning completed: Freed ${freedMbStr} MB (${prunedCount} internal build asset(s) removed). Store-published builds are tracked separately from Nexus release artifacts.`,
+      `Artifact pruning completed: Freed ${freedMbStr} MB (${prunedCount} internal build asset(s) removed, ${removedVersionRecords.length} build record(s) removed). Store-published builds are tracked separately from Nexus release artifacts.`,
     );
 
     const latestStats = await this.getStorageStats().catch(() => null);
@@ -642,8 +683,10 @@ export class ArtifactRetentionService implements OnModuleInit {
       prunedCount,
       freedBytes,
       freedMb: `${freedMbStr} MB`,
-      message: `Successfully pruned ${prunedCount} old test/release build asset(s), freeing ${freedMbStr} MB of storage. ${retainedReleaseCount} recent release asset(s) were retained per policy; store-published builds are tracked separately.`,
+      message: `Successfully pruned ${prunedCount} old test/release build asset(s) and removed ${removedVersionRecords.length} internal build record(s), freeing ${freedMbStr} MB of storage. ${retainedReleaseCount} recent release asset(s) were retained per policy; store-published builds are tracked separately.`,
       protectedReleasesPreserved: retainedReleaseCount,
+      prunedVersionRecords: removedVersionRecords.length,
+      removedVersionRecords,
       details,
     };
   }
@@ -661,9 +704,14 @@ export class ArtifactRetentionService implements OnModuleInit {
       retainedStatus: string;
       details: Array<{ path: string; size: string; status: string }>;
     },
-  ): Promise<{ prunedCount: number; freedBytes: number }> {
+  ): Promise<{
+    prunedCount: number;
+    freedBytes: number;
+    prunedVersions: string[];
+  }> {
     let prunedCount = 0;
     let freedBytes = 0;
+    const prunedVersions: string[] = [];
 
     // Enforce dual-rule: retain the latest N versions per app, prune older
     // versions on manual/specific runs or once they pass the age cutoff.
@@ -691,6 +739,8 @@ export class ArtifactRetentionService implements OnModuleInit {
           options.triggerSource === 'MANUAL' ||
           options.triggerSource === 'SCHEDULED_SPECIFIC_DATETIME' ||
           isOlder;
+        let deletedAny = false;
+        let failedAny = false;
         for (const item of verObj.items) {
           const size =
             typeof item.fileSize === 'number'
@@ -712,12 +762,14 @@ export class ArtifactRetentionService implements OnModuleInit {
             if (delRes.ok || delRes.status === 204) {
               prunedCount++;
               freedBytes += size;
+              deletedAny = true;
               options.details.push({
                 path: item.path || `${options.repository}/${item.id}`,
                 size: `${Math.round((size / (1024 * 1024)) * 10) / 10} MB`,
                 status: 'PRUNED_SUCCESS',
               });
             } else {
+              failedAny = true;
               this.logger.warn(
                 `Failed to delete asset ${item.id} (${item.path}): HTTP ${delRes.status} ${delRes.statusText}`,
               );
@@ -728,6 +780,7 @@ export class ArtifactRetentionService implements OnModuleInit {
               });
             }
           } catch (delErr: any) {
+            failedAny = true;
             this.logger.warn(
               `Failed to delete asset ${item.id}: ${delErr.message}`,
             );
@@ -738,9 +791,12 @@ export class ArtifactRetentionService implements OnModuleInit {
             });
           }
         }
+        if (deletedAny && !failedAny && appName === 'superapp') {
+          prunedVersions.push(verObj.version);
+        }
       }
     }
 
-    return { prunedCount, freedBytes };
+    return { prunedCount, freedBytes, prunedVersions };
   }
 }
