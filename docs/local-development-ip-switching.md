@@ -2,6 +2,27 @@
 
 This machine moves between networks (for example office `192.168.10.28` and home `192.168.1.6`). The app reads these addresses from ignored local environment files; they are not hardcoded in application code.
 
+## Quick switch (auto-detect)
+
+On a new network, run from the repo root (`superapp-poc/`):
+
+```powershell
+.\scripts\sync-local-ip.ps1
+```
+
+The script detects the active LAN IPv4 on the default-route interface and:
+- updates ignored `superapp_backend/.env` and `.env.development` (`MOBILE_API_BASE_URL`, `SUPER_APP_PUB_URL`, local release HTTP opt-in)
+- updates `local-tls/.env` (`PUB_PROXY_UPSTREAM_HOST=<IP>:8081`)
+- checks the local TLS certificate SAN, updates `san.ext`, and re-signs `server.crt` with the local dev CA when the IP is new
+- starts/restarts the local HTTPS pub proxy on port `8443`
+- reloads a running Nest watch backend so it reads the new env values
+
+Useful flags: `-DryRun`, `-IpAddress <LAN_IP>` (multiple adapters/VPN), `-SkipProxyRestart`, `-SkipCertificateCheck`, `-Force`.
+
+Production already uses a stable HTTPS endpoint (`superapp_backend/.env.production`: `MOBILE_API_BASE_URL=https://app.fintechcenterfsa.com/api`). The script never edits `.env.production` and preserves existing stable remote HTTPS URLs unless `-Force` is passed.
+
+After a LAN IP change, trigger a new official release build using the next release version (the APK bakes `API_BASE_URL` at build time), then install the new APK.
+
 ## Current local network values
 
 | Setting | Office (current) | Previous home |
