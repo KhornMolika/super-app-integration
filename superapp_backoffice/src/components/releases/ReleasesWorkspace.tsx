@@ -2,7 +2,9 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { ArrowUpDown, Layers } from 'lucide-react';
 import { superAppApi } from '@/api';
+import { CleanDropdown } from '@/components/ui/CleanDropdown';
 import { Pagination } from '@/components/ui/Pagination';
 import { useAuth } from '@/lib/auth';
 import { useLiveRefresh } from '@/lib/realtime';
@@ -102,9 +104,9 @@ const METHOD_LABEL: Record<string, string> = {
 };
 
 function superAppStatusLabel(type?: string) {
-  if (type === 'LIVE_OFFICIAL') return 'Live Official';
-  if (type === 'ARCHIVED') return 'Previous Official';
-  return 'Official release';
+  if (type === 'LIVE_OFFICIAL') return 'Current live';
+  if (type === 'ARCHIVED') return 'Previous';
+  return 'Release';
 }
 
 function formatDate(iso?: string | null) {
@@ -218,11 +220,14 @@ export function ReleasesWorkspace() {
   const [searchQuery, setSearchQuery] = useState('');
   const [appStatusFilter, setAppStatusFilter] = useState('ALL');
   const [methodFilter, setMethodFilter] = useState('ALL');
+  const [appSort, setAppSort] = useState<'name_asc' | 'name_desc'>('name_asc');
   const [appPage, setAppPage] = useState(1);
   const [appPageSize, setAppPageSize] = useState(10);
 
+  const [submissionSearch, setSubmissionSearch] = useState('');
   const [submissionPlatformFilter, setSubmissionPlatformFilter] = useState('ALL');
   const [submissionStatusFilter, setSubmissionStatusFilter] = useState('ALL');
+  const [submissionSort, setSubmissionSort] = useState<'newest' | 'oldest'>('newest');
   const [submissionPage, setSubmissionPage] = useState(1);
   const [submissionPageSize, setSubmissionPageSize] = useState(10);
 
@@ -300,7 +305,7 @@ export function ReleasesWorkspace() {
 
   const filteredApps = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return allApps.filter((app) => {
+    const list = allApps.filter((app) => {
       // Store Releases only tracks MiniApps shipped in an official SuperApp release.
       if (!app.superAppVersion || !officialVersionSet.has(app.superAppVersion)) {
         return false;
@@ -323,6 +328,10 @@ export function ReleasesWorkspace() {
       }
       return true;
     });
+    return [...list].sort((a, b) => {
+      const cmp = (a.name || '').localeCompare(b.name || '');
+      return appSort === 'name_desc' ? -cmp : cmp;
+    });
   }, [
     allApps,
     officialVersionSet,
@@ -330,6 +339,7 @@ export function ReleasesWorkspace() {
     appStatusFilter,
     methodFilter,
     searchQuery,
+    appSort,
   ]);
 
   const pagedApps = useMemo(() => {
@@ -342,7 +352,8 @@ export function ReleasesWorkspace() {
     [storeOverview],
   );
   const filteredSubmissions = useMemo(() => {
-    return allSubmissions.filter((release) => {
+    const q = submissionSearch.trim().toLowerCase();
+    const list = allSubmissions.filter((release) => {
       if (submissionPlatformFilter !== 'ALL') {
         if (submissionPlatformFilter === 'ANDROID') {
           if (release.platform !== 'ANDROID') return false;
@@ -365,9 +376,18 @@ export function ReleasesWorkspace() {
       ) {
         return false;
       }
+      if (q) {
+        const haystack = `${release.storeVersionName || ''} ${release.sourceReleaseVersion || ''} ${release.platform || ''}`.toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
       return true;
     });
-  }, [allSubmissions, submissionPlatformFilter, submissionStatusFilter]);
+    return [...list].sort((a, b) => {
+      const ta = new Date(a.completedAt || a.startedAt || a.createdAt || 0).getTime();
+      const tb = new Date(b.completedAt || b.startedAt || b.createdAt || 0).getTime();
+      return submissionSort === 'oldest' ? ta - tb : tb - ta;
+    });
+  }, [allSubmissions, submissionSearch, submissionPlatformFilter, submissionStatusFilter, submissionSort]);
 
   const pagedSubmissions = useMemo(() => {
     const start = (submissionPage - 1) * submissionPageSize;
@@ -451,46 +471,43 @@ export function ReleasesWorkspace() {
           >
             <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
               <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
-                <label className="flex items-center gap-2">
-                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                    Official release
-                  </span>
-                  <select
-                    value={selectedSummaryVersion?.version || ''}
-                    onChange={(e) => {
-                      setSelectedVersion(e.target.value);
-                      setAppPage(1);
-                    }}
-                    aria-label="Select official SuperApp release"
-                    className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 font-mono text-xs font-semibold tabular-nums text-slate-900 outline-none transition-colors focus:border-brand-500 focus:ring-2 focus:ring-brand-500/15 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                  >
-                    {versions.map((version) => (
-                      <option key={version.version} value={version.version}>
-                        {version.version} · {superAppStatusLabel(version.type)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                {selectedSummaryVersion && (
-                  <span
-                    className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium ${
-                      SUPERAPP_STATUS_TONE[selectedSummaryVersion.type] ||
-                      SUPERAPP_STATUS_TONE.ARCHIVED
-                    }`}
-                  >
-                    SuperApp version · {superAppStatusLabel(selectedSummaryVersion.type)}
-                  </span>
-                )}
+                <CleanDropdown
+                  compact
+                  highlightActive={false}
+                  label="SuperApp release"
+                  menuTitle="Inspect a SuperApp release"
+                  icon={<TagIcon className="h-3.5 w-3.5" />}
+                  value={selectedSummaryVersion?.version || ''}
+                  onChange={(value) => {
+                    setSelectedVersion(value);
+                    setAppPage(1);
+                  }}
+                  options={versions.map((version) => ({
+                    value: version.version,
+                    label: `${version.version} · ${superAppStatusLabel(version.type)}`,
+                    count:
+                      typeof version.miniAppCount === 'number'
+                        ? version.miniAppCount
+                        : undefined,
+                    dotColor:
+                      version.type === 'LIVE_OFFICIAL'
+                        ? 'bg-emerald-500'
+                        : 'bg-slate-400',
+                  }))}
+                  valueClassName="font-mono tabular-nums text-slate-900 dark:text-white"
+                  dropdownWidth="w-64"
+                />
                 {selectedSummaryVersion && (
                   <span className="inline-flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
                     <ClockIcon className="h-3.5 w-3.5" aria-hidden="true" />
-                    {formatDate(selectedSummaryVersion.releasedAt || selectedSummaryVersion.assembledAt) || '—'}
+                    Built {formatDate(selectedSummaryVersion.releasedAt || selectedSummaryVersion.assembledAt) || '—'}
                   </span>
                 )}
                 {selectedSummaryVersion && (
                   <span className="text-xs text-slate-500 dark:text-slate-400">
+                    ·{' '}
                     {typeof selectedSummaryVersion.miniAppCount === 'number'
-                      ? `${selectedSummaryVersion.miniAppCount} MiniApp${selectedSummaryVersion.miniAppCount === 1 ? '' : 's'}`
+                      ? `${selectedSummaryVersion.miniAppCount} bundled MiniApp${selectedSummaryVersion.miniAppCount === 1 ? '' : 's'}`
                       : '—'}
                   </span>
                 )}
@@ -508,13 +525,13 @@ export function ReleasesWorkspace() {
 
             <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-slate-200/80 pt-3 dark:border-slate-800">
               <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                Store status
+                Published to stores:
               </span>
               <StoreStatusLine version={selectedSummaryVersion} />
               {liveOfficialVersion &&
                 selectedSummaryVersion?.version !== liveOfficialVersion && (
                   <span className="text-[11px] text-slate-400 dark:text-slate-500">
-                    · Publishing uses current Live official release{' '}
+                    · Store publishing uses current live release{' '}
                     <span className="font-mono">{liveOfficialVersion}</span>
                   </span>
                 )}
@@ -567,8 +584,8 @@ export function ReleasesWorkspace() {
             {activeTab === 'apps' ? (
               <div>
                 <div className="border-b border-slate-200 px-4 py-4 sm:px-5 dark:border-slate-800">
-                  <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2 xl:grid-cols-4">
-                    <label className="flex h-10 items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 transition-colors focus-within:border-brand-500 focus-within:bg-white focus-within:ring-2 focus-within:ring-brand-500/15 dark:border-slate-700 dark:bg-slate-800/80 dark:focus-within:bg-slate-900">
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                    <label className="flex h-9 w-full items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 transition-colors focus-within:border-brand-500 focus-within:bg-white focus-within:ring-2 focus-within:ring-brand-500/15 sm:max-w-[260px] dark:border-slate-700 dark:bg-slate-800/80 dark:focus-within:bg-slate-900">
                       <SearchIcon className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
                       <input
                         type="search"
@@ -582,76 +599,83 @@ export function ReleasesWorkspace() {
                         className="min-w-0 flex-1 bg-transparent text-xs text-slate-900 outline-none placeholder:text-slate-400 dark:text-white"
                       />
                     </label>
-
-                    <label className="flex h-10 items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 transition-colors focus-within:border-brand-500 focus-within:bg-white focus-within:ring-2 focus-within:ring-brand-500/15 dark:border-slate-700 dark:bg-slate-800/80 dark:focus-within:bg-slate-900">
-                      <TagIcon className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
-                      <span className="whitespace-nowrap text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                        SuperApp
-                      </span>
-                      <select
+                    <div className="flex flex-wrap items-center gap-1.5 sm:justify-end">
+                      <CleanDropdown
+                        compact
+                        label="Version"
+                        menuTitle="Filter by SuperApp version"
+                        icon={<TagIcon className="h-3.5 w-3.5" />}
                         value={selectedVersion}
-                        onChange={(e) => {
-                          setSelectedVersion(e.target.value);
+                        onChange={(value) => {
+                          setSelectedVersion(value);
                           setAppPage(1);
                         }}
-                        aria-label="Filter by SuperApp version"
-                        className="min-w-0 flex-1 bg-transparent text-xs font-medium text-slate-900 outline-none dark:text-white"
-                      >
-                        {versionOptions.map((option) => (
-                          <option key={option.value} value={option.value}>
-                            {option.label}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-
-                    <label className="flex h-10 items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 transition-colors focus-within:border-brand-500 focus-within:bg-white focus-within:ring-2 focus-within:ring-brand-500/15 dark:border-slate-700 dark:bg-slate-800/80 dark:focus-within:bg-slate-900">
-                      <PackageIcon className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
-                      <span className="whitespace-nowrap text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                        MiniApp status
-                      </span>
-                      <select
+                        options={versionOptions}
+                        dropdownWidth="w-56"
+                        align="right"
+                      />
+                      <CleanDropdown
+                        compact
+                        label="Status"
+                        icon={<PackageIcon className="h-3.5 w-3.5" />}
                         value={appStatusFilter}
-                        onChange={(e) => {
-                          setAppStatusFilter(e.target.value);
+                        onChange={(value) => {
+                          setAppStatusFilter(value);
                           setAppPage(1);
                         }}
-                        aria-label="Filter by MiniApp status"
-                        className="min-w-0 flex-1 bg-transparent text-xs font-medium text-slate-900 outline-none dark:text-white"
-                      >
-                        <option value="ALL">All statuses</option>
-                        <option value="LIVE">Live</option>
-                        <option value="SUSPENDED">Suspended</option>
-                        <option value="ARCHIVED">Archived</option>
-                      </select>
-                    </label>
-
-                    <label className="flex h-10 items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 transition-colors focus-within:border-brand-500 focus-within:bg-white focus-within:ring-2 focus-within:ring-brand-500/15 dark:border-slate-700 dark:bg-slate-800/80 dark:focus-within:bg-slate-900">
-                      <span className="whitespace-nowrap text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                        Method
-                      </span>
-                      <select
+                        options={[
+                          { value: 'ALL', label: 'All statuses' },
+                          { value: 'LIVE', label: 'Live' },
+                          { value: 'SUSPENDED', label: 'Suspended' },
+                          { value: 'ARCHIVED', label: 'Archived' },
+                        ]}
+                        dropdownWidth="w-48"
+                        align="right"
+                      />
+                      <CleanDropdown
+                        compact
+                        label="Method"
+                        icon={<Layers className="h-3.5 w-3.5" />}
                         value={methodFilter}
-                        onChange={(e) => {
-                          setMethodFilter(e.target.value);
+                        onChange={(value) => {
+                          setMethodFilter(value);
                           setAppPage(1);
                         }}
-                        aria-label="Filter by integration method"
-                        className="min-w-0 flex-1 bg-transparent text-xs font-medium text-slate-900 outline-none dark:text-white"
-                      >
-                        <option value="ALL">All methods</option>
-                        <option value="FLUTTER_PACKAGE">Flutter package</option>
-                        <option value="NATIVE_SDK">Native SDK</option>
-                        <option value="WEBVIEW">WebView</option>
-                        <option value="DEEP_LINK">Deep link</option>
-                      </select>
-                    </label>
+                        options={[
+                          { value: 'ALL', label: 'All methods' },
+                          { value: 'FLUTTER_PACKAGE', label: 'Flutter package' },
+                          { value: 'NATIVE_SDK', label: 'Native SDK' },
+                          { value: 'WEBVIEW', label: 'WebView' },
+                          { value: 'DEEP_LINK', label: 'Deep link' },
+                        ]}
+                        dropdownWidth="w-52"
+                        align="right"
+                      />
+                      <CleanDropdown
+                        compact
+                        highlightActive={false}
+                        label="Sort"
+                        menuTitle="Sort MiniApps"
+                        icon={<ArrowUpDown className="h-3.5 w-3.5" />}
+                        value={appSort}
+                        onChange={(value) => {
+                          setAppSort(value === 'name_desc' ? 'name_desc' : 'name_asc');
+                          setAppPage(1);
+                        }}
+                        options={[
+                          { value: 'name_asc', label: 'Name (A–Z)' },
+                          { value: 'name_desc', label: 'Name (Z–A)' },
+                        ]}
+                        dropdownWidth="w-44"
+                        align="right"
+                      />
+                    </div>
                   </div>
-                  <p className="mt-2 text-[11px] text-slate-400 dark:text-slate-500">
-                    {selectedVersionMeta
-                      ? `Showing MiniApps shipped in SuperApp ${selectedVersionMeta.version} (${superAppStatusLabel(selectedVersionMeta.type)}).`
-                      : 'Showing MiniApps across all official SuperApp versions.'}
-                  </p>
+                  {selectedVersionMeta && (
+                    <p className="mt-2 text-[11px] text-slate-400 dark:text-slate-500">
+                      Showing MiniApps shipped in SuperApp {selectedVersionMeta.version} ({superAppStatusLabel(selectedVersionMeta.type)}).
+                    </p>
+                  )}
                 </div>
 
                 {filteredApps.length === 0 ? (
@@ -748,46 +772,78 @@ export function ReleasesWorkspace() {
             ) : (
               <div>
                 <div className="border-b border-slate-200 px-4 py-4 sm:px-5 dark:border-slate-800">
-                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
-                    <label className="flex h-10 items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 transition-colors focus-within:border-brand-500 focus-within:bg-white focus-within:ring-2 focus-within:ring-brand-500/15 dark:border-slate-700 dark:bg-slate-800/80 dark:focus-within:bg-slate-900">
-                      <span className="whitespace-nowrap text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                        Store
-                      </span>
-                      <select
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                    <label className="flex h-9 w-full items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 transition-colors focus-within:border-brand-500 focus-within:bg-white focus-within:ring-2 focus-within:ring-brand-500/15 sm:max-w-[260px] dark:border-slate-700 dark:bg-slate-800/80 dark:focus-within:bg-slate-900">
+                      <SearchIcon className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+                      <input
+                        type="search"
+                        value={submissionSearch}
+                        onChange={(e) => {
+                          setSubmissionSearch(e.target.value);
+                          setSubmissionPage(1);
+                        }}
+                        placeholder="Search store version"
+                        aria-label="Search store submissions"
+                        className="min-w-0 flex-1 bg-transparent text-xs text-slate-900 outline-none placeholder:text-slate-400 dark:text-white"
+                      />
+                    </label>
+                    <div className="flex flex-wrap items-center gap-1.5 sm:justify-end">
+                      <CleanDropdown
+                        compact
+                        label="Store"
+                        icon={<RocketIcon className="h-3.5 w-3.5" />}
                         value={submissionPlatformFilter}
-                        onChange={(e) => {
-                          setSubmissionPlatformFilter(e.target.value);
+                        onChange={(value) => {
+                          setSubmissionPlatformFilter(value);
                           setSubmissionPage(1);
                         }}
-                        aria-label="Filter store submissions by store"
-                        className="min-w-0 flex-1 bg-transparent text-xs font-medium text-slate-900 outline-none dark:text-white"
-                      >
-                        <option value="ALL">All stores</option>
-                        <option value="ANDROID">Google Play</option>
-                        <option value="IOS_TESTFLIGHT">TestFlight</option>
-                        <option value="IOS_APPSTORE">App Store</option>
-                      </select>
-                    </label>
-                    <label className="flex h-10 items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 transition-colors focus-within:border-brand-500 focus-within:bg-white focus-within:ring-2 focus-within:ring-brand-500/15 dark:border-slate-700 dark:bg-slate-800/80 dark:focus-within:bg-slate-900">
-                      <span className="whitespace-nowrap text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                        Status
-                      </span>
-                      <select
+                        options={[
+                          { value: 'ALL', label: 'All stores' },
+                          { value: 'ANDROID', label: 'Google Play' },
+                          { value: 'IOS_TESTFLIGHT', label: 'TestFlight' },
+                          { value: 'IOS_APPSTORE', label: 'App Store' },
+                        ]}
+                        dropdownWidth="w-48"
+                        align="right"
+                      />
+                      <CleanDropdown
+                        compact
+                        label="Status"
+                        icon={<TagIcon className="h-3.5 w-3.5" />}
                         value={submissionStatusFilter}
-                        onChange={(e) => {
-                          setSubmissionStatusFilter(e.target.value);
+                        onChange={(value) => {
+                          setSubmissionStatusFilter(value);
                           setSubmissionPage(1);
                         }}
-                        aria-label="Filter store submissions by status"
-                        className="min-w-0 flex-1 bg-transparent text-xs font-medium text-slate-900 outline-none dark:text-white"
-                      >
-                        <option value="ALL">All statuses</option>
-                        <option value="PENDING">Queued</option>
-                        <option value="BUILDING">Building</option>
-                        <option value="COMPLETED">Submitted</option>
-                        <option value="FAILED">Failed</option>
-                      </select>
-                    </label>
+                        options={[
+                          { value: 'ALL', label: 'All statuses' },
+                          { value: 'PENDING', label: 'Queued' },
+                          { value: 'BUILDING', label: 'Building' },
+                          { value: 'COMPLETED', label: 'Submitted' },
+                          { value: 'FAILED', label: 'Failed' },
+                        ]}
+                        dropdownWidth="w-48"
+                        align="right"
+                      />
+                      <CleanDropdown
+                        compact
+                        highlightActive={false}
+                        label="Sort"
+                        menuTitle="Sort by date"
+                        icon={<ArrowUpDown className="h-3.5 w-3.5" />}
+                        value={submissionSort}
+                        onChange={(value) => {
+                          setSubmissionSort(value === 'oldest' ? 'oldest' : 'newest');
+                          setSubmissionPage(1);
+                        }}
+                        options={[
+                          { value: 'newest', label: 'Newest first' },
+                          { value: 'oldest', label: 'Oldest first' },
+                        ]}
+                        dropdownWidth="w-44"
+                        align="right"
+                      />
+                    </div>
                   </div>
                 </div>
 
