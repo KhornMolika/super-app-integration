@@ -132,7 +132,7 @@ def syncMiniApps() {
             SELF=$(cat /etc/hostname)
             if docker inspect "$SELF" >/dev/null 2>&1; then MOUNT="--volumes-from $SELF"
             else MOUNT="-v $WORKSPACE:$WORKSPACE"; fi
-            docker run --rm $MOUNT -w "$WORKSPACE" -e MOBILE_DIR -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
+            docker run --rm --network host $MOUNT -w "$WORKSPACE" -e MOBILE_DIR -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
                 "$FLUTTER_IMAGE" bash -ec '
                     trap "chown -R $HOST_UID:$HOST_GID $MOBILE_DIR 2>/dev/null || true" EXIT
                     dart "$MOBILE_DIR/tool/sync_miniapps.dart" build-miniapps.json "$MOBILE_DIR"
@@ -376,7 +376,7 @@ pipeline {
                             if docker inspect "$SELF" >/dev/null 2>&1; then MOUNT="--volumes-from $SELF"
                             else MOUNT="-v $WORKSPACE:$WORKSPACE"; fi
 
-                            docker run --rm $MOUNT -w "$WORKSPACE/$MOBILE_DIR" --memory 4g --cpus 2 \
+                            docker run --rm --network host $MOUNT -w "$WORKSPACE/$MOBILE_DIR" --memory 4g --cpus 2 \
                                 -e PUB_CACHE="$CACHE_DIR/pub" -e BASE_HREF -e BUILD_MODE -e API_BASE_URL \
                                 -e GIT_SSH_COMMAND -e GIT_DEPS_CONFIG -e FSA_PUB_TOKEN -e PUB_GATEWAY_URL \
                                 -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
