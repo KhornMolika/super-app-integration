@@ -250,3 +250,77 @@ describe('Platform settings are SUPER_ADMIN only', () => {
     );
   });
 });
+
+describe('AccessControlService.createUser role scoping', () => {
+  function createServiceForRoles() {
+    const identityRepo = {
+      findOne: jest.fn(async () => null),
+    };
+    const roleRepo = {
+      findBy: jest.fn(async () => []),
+      findOne: jest.fn(async () => null),
+    };
+    const service = new AccessControlService(
+      identityRepo as any,
+      {} as any,
+      roleRepo as any,
+      {} as any,
+    );
+    return { service, roleRepo };
+  }
+
+  const platformAdmin = {
+    sub: 'pa',
+    roles: ['PLATFORM_ADMIN'],
+    organizationId: ORG_A,
+  };
+
+  it('PLATFORM_ADMIN cannot assign SUPER_ADMIN role', async () => {
+    const { service, roleRepo } = createServiceForRoles();
+    roleRepo.findBy.mockResolvedValueOnce([{ id: 'r-sa', name: 'SUPER_ADMIN' }]);
+    await expect(
+      service.createUser(
+        {
+          name: 'Test',
+          email: 'test@example.com',
+          organizationId: ORG_A,
+          roleNames: ['SUPER_ADMIN'],
+        } as any,
+        platformAdmin,
+      ),
+    ).rejects.toThrow(ForbiddenException);
+  });
+
+  it('PLATFORM_ADMIN cannot create CONSUMER accounts', async () => {
+    const { service } = createServiceForRoles();
+    await expect(
+      service.createUser(
+        {
+          name: 'Consumer',
+          email: 'consumer@example.com',
+          accountType: 'CONSUMER',
+        } as any,
+        platformAdmin,
+      ),
+    ).rejects.toThrow(ForbiddenException);
+  });
+
+  it.each([['ORG_ADMIN'], ['PLATFORM_ADMIN'], ['STAFF'], ['SUPER_ADMIN']])(
+    'ORG_ADMIN cannot create user with %s role',
+    async (roleName) => {
+      const { service, roleRepo } = createServiceForRoles();
+      roleRepo.findBy.mockResolvedValueOnce([{ id: 'r-1', name: roleName }]);
+      await expect(
+        service.createUser(
+          {
+            name: 'Dev',
+            email: 'dev@example.com',
+            organizationId: ORG_A,
+            roleNames: [roleName],
+          } as any,
+          adminA,
+        ),
+      ).rejects.toThrow(ForbiddenException);
+    },
+  );
+});

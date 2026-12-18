@@ -22,7 +22,7 @@ export function OrganizationMiniAppsTab({
 }: OrganizationMiniAppsTabProps) {
   const router = useRouter();
   const miniAppsCount = miniApps.length;
-  const { paginatedItems, paginationProps } = usePagination(miniApps, 5);
+  const { paginatedItems, paginationProps } = usePagination(miniApps, 10);
 
   return (
     <Card className="!p-0 overflow-hidden shadow-sm border border-slate-200 dark:border-slate-800 rounded-2xl">

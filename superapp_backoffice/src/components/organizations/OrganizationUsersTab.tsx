@@ -13,12 +13,20 @@ import { UserAvatar } from '@/components/users';
 export interface OrganizationUsersTabProps {
   users?: OrganizationUser[];
   isSuperOrAdmin: boolean;
+  organizationId?: string;
+  canCreateUser?: boolean;
 }
 
-export function OrganizationUsersTab({ users = [], isSuperOrAdmin }: OrganizationUsersTabProps) {
+export function OrganizationUsersTab({
+  users = [],
+  isSuperOrAdmin,
+  organizationId,
+  canCreateUser,
+}: OrganizationUsersTabProps) {
   const router = useRouter();
   const usersCount = users.length;
-  const { paginatedItems, paginationProps } = usePagination(users, 5);
+  const { paginatedItems, paginationProps } = usePagination(users, 10);
+  const createHref = organizationId ? `/users/new?organizationId=${organizationId}` : '/users/new';
 
   return (
     <Card className="!p-0 overflow-hidden shadow-sm border border-slate-200 dark:border-slate-800 rounded-2xl">
@@ -31,11 +39,11 @@ export function OrganizationUsersTab({ users = [], isSuperOrAdmin }: Organizatio
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-sm mx-auto">
             There are currently no team members or regulatory administrators assigned to this organization.
           </p>
-          {isSuperOrAdmin && (
+          {(canCreateUser ?? isSuperOrAdmin) && (
             <div className="mt-4 flex items-center justify-center">
-              <Link href="/users">
-                <Button variant="outline" className="text-xs font-semibold gap-1.5 rounded-xl">
-                  <span>Manage Users in Access Control</span>
+              <Link href={createHref}>
+                <Button className="text-xs font-semibold gap-1.5 rounded-xl">
+                  <span>Create user</span>
                   <ExternalLinkIcon className="w-3.5 h-3.5" />
                 </Button>
               </Link>

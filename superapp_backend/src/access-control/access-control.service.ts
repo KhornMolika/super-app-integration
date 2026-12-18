@@ -8,6 +8,7 @@ import {
   requesterOrgId,
   SUPER_ADMIN_OUTSIDE_PLATFORM_ORG,
 } from './helpers/platform-admin.helper';
+import { normalizePhoneNumber } from './helpers/phone.helper';
 import {
   Injectable,
   NotFoundException,
@@ -728,9 +729,11 @@ export class AccessControlService {
       );
     }
 
-    const isSuperAdmin = this.isRequesterSuperAdmin(requester);
+    const isStrictSuperAdmin =
+      !requester || includesSuperAdmin(requester?.roles);
+    const isPlatform = !requester || isPlatformAdmin(requester);
     if (dto.accountType === 'CONSUMER')
-      return this.createConsumer(dto, isSuperAdmin);
+      return this.createConsumer(dto, isStrictSuperAdmin);
 
     let roles: Role[] = [];
     if (dto.roleId) {
@@ -763,9 +766,15 @@ export class AccessControlService {
       );
     }
 
-    if (!isSuperAdmin && roles.some((r) => r.name === 'SUPER_ADMIN')) {
+    if (!isStrictSuperAdmin && roles.some((r) => r.name === 'SUPER_ADMIN')) {
       throw new ForbiddenException(
         'Only Super Administrators can assign the Super Admin role',
+      );
+    }
+
+    if (!isPlatform && roles.some((r) => r.name !== 'MA_DEVELOPER')) {
+      throw new ForbiddenException(
+        'Organization Administrators can only create Mini App Developer accounts',
       );
     }
 
@@ -838,7 +847,7 @@ export class AccessControlService {
       organization: organization,
       position: dto.position || undefined,
       staffId: dto.staffId || undefined,
-      phoneNumber: dto.phoneNumber || undefined,
+      phoneNumber: normalizePhoneNumber(dto.phoneNumber) || undefined,
       status: identityStatus,
     });
     await this.staffProfileRepository.save(staffProfile);
@@ -914,7 +923,7 @@ export class AccessControlService {
     await consumers.save(
       consumers.create({
         identityId: identity.id,
-        phoneNumber: dto.phoneNumber?.trim() || null,
+        phoneNumber: normalizePhoneNumber(dto.phoneNumber),
       }),
     );
     return this.findUserById(identity.id);
@@ -1066,7 +1075,7 @@ export class AccessControlService {
           .getRepository(ConsumerProfile)
           .update(
             { identityId: identity.id },
-            { phoneNumber: dto.phoneNumber?.trim() || null },
+            { phoneNumber: normalizePhoneNumber(dto.phoneNumber) },
           );
       }
       await this.notifyUserChanges(
@@ -1093,7 +1102,8 @@ export class AccessControlService {
     if (dto.position !== undefined) staffProfile.position = dto.position;
     if (dto.staffId !== undefined) staffProfile.staffId = dto.staffId;
     if (dto.phoneNumber !== undefined)
-      staffProfile.phoneNumber = dto.phoneNumber;
+      staffProfile.phoneNumber =
+        normalizePhoneNumber(dto.phoneNumber) ?? undefined;
 
     if (dto.organizationId !== undefined) {
       const targetOrgId =
