@@ -100,6 +100,17 @@ export function buildProposalProgress(
     return { proposalId: proposal.id, capabilityKey: proposal.capabilityKey, status, steps };
   }
 
+  if (status === 'WITHDRAWN') {
+    steps.push({
+      key: 'decision',
+      label: 'Withdrawn',
+      state: 'failed',
+      at: decidedAt,
+      detail: proposal.adminDecisionReason || 'Withdrawn by requester.',
+    });
+    return { proposalId: proposal.id, capabilityKey: proposal.capabilityKey, status, steps };
+  }
+
   steps.push({
     key: 'decision',
     label:

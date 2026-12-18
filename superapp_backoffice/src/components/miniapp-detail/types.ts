@@ -1,6 +1,30 @@
 import { CreateMiniAppDto, IntegrationMethod, NativeSdkConfigDto, SourceType } from '@/types/miniapp.types';
 
+export type CapabilityUnsupportedReason =
+  | 'NOT_IN_CATALOG'
+  | 'DISALLOWED_BY_POLICY'
+  | 'RETIRED'
+  | 'REQUIRES_NEWER_SUPER_APP';
+
+export interface CapabilityGateEvaluation {
+  key: string;
+  required: boolean;
+  supported: boolean;
+  reason?: CapabilityUnsupportedReason;
+  availableFrom?: string | null;
+}
+
+export interface CapabilityAvailability {
+  capabilities: CapabilityGateEvaluation[];
+  launchable: boolean;
+  unavailableReason: string | null;
+  availableFrom: string | null;
+  hostVersion: string | null;
+}
+
 export type MiniAppDetailFormData = Partial<CreateMiniAppDto> & {
+  /** Gate evaluation returned by GET /api/mini-apps/:id for the declared capabilities. */
+  capabilityAvailability?: CapabilityAvailability;
   id?: string;
   _id?: string;
   status?: string;

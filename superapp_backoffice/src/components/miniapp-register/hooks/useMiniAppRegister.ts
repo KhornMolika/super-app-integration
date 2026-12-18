@@ -13,7 +13,6 @@ import {
   SourceType,
 } from '@/types/miniapp.types';
 import { miniappsApi, telegramApi } from '@/api';
-import { permissionsApi } from '@/api/permissions.api';
 import { toast } from '@/components/ui/Toast';
 import { SubmissionModalState } from '@/components/ui/SubmissionModal';
 import { validateMiniAppStep } from '@/lib/miniapp-form.validator';
@@ -23,7 +22,7 @@ import {
   generateClientSlug,
 } from '@/components/forms/IntegrationForm';
 import {
-  formatCompliantPurpose,
+  cleanPurposeText,
   normalizeCapabilityKey,
 } from '@/components/forms/CapabilitiesForm';
 import { getInitialRegisterFormData } from '../constants';
@@ -246,7 +245,6 @@ export function useMiniAppRegister() {
   const [formData, setFormData] = useState<Partial<CreateMiniAppDto>>(getInitialRegisterFormData());
   const [hasRestoredDraft, setHasRestoredDraft] = useState(false);
   const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null);
-  const [allowedCapabilityKeys, setAllowedCapabilityKeys] = useState<string[]>([]);
   const [errorSteps, setErrorSteps] = useState<Record<number, boolean>>({});
   const draftId = searchParams?.get('draftId') || null;
 
@@ -259,13 +257,6 @@ export function useMiniAppRegister() {
     },
     [draftId],
   );
-
-  useEffect(() => {
-    permissionsApi
-      .getAllowedKeys()
-      .then((keys) => setAllowedCapabilityKeys(Array.isArray(keys) ? keys : []))
-      .catch(() => setAllowedCapabilityKeys([]));
-  }, []);
 
   // Restore draft from localStorage on initial mount (unless editing a server draftId)
   useEffect(() => {
@@ -498,7 +489,6 @@ export function useMiniAppRegister() {
   const [pendingArchiveFile, setPendingArchiveFile] = useState<File | null>(null);
   const [pendingIosFile, setPendingIosFile] = useState<File | null>(null);
   const [pendingAndroidFile, setPendingAndroidFile] = useState<File | null>(null);
-  const [showUnsupportedModal, setShowUnsupportedModal] = useState(false);
 
   // Step completion calculation
   const pendingSdkFiles = useMemo(
@@ -1024,7 +1014,9 @@ export function useMiniAppRegister() {
         extraData?.detectedPermissions && extraData.detectedPermissions.length > 0
           ? extraData.detectedPermissions.map((p: any) => ({
               ...p,
-              purpose: formatCompliantPurpose(p.type, p.purpose, prev.name),
+              purpose:
+                cleanPurposeText(p.purpose) ||
+                `Support ${String(p.type || '').replace(/[_-]+/g, ' ')} features.`,
             }))
           : prev.permissions;
 
@@ -1079,7 +1071,9 @@ export function useMiniAppRegister() {
       };
       const mappedIncoming = (extraData?.detectedPermissions || []).map((p: any) => ({
         ...p,
-        purpose: formatCompliantPurpose(p.type, p.purpose, prev.name),
+        purpose:
+          cleanPurposeText(p.purpose) ||
+          `Support ${String(p.type || '').replace(/[_-]+/g, ' ')} features.`,
       }));
       const nextPermissions =
         mappedIncoming.length > 0
@@ -1160,7 +1154,7 @@ export function useMiniAppRegister() {
           ),
         };
       } else {
-        const defaultPurpose = formatCompliantPurpose(type, '', prev.name);
+        const defaultPurpose = `Support ${String(type || '').replace(/[_-]+/g, ' ')} features.`;
         return {
           ...prev,
           permissions: [
@@ -1549,33 +1543,6 @@ export function useMiniAppRegister() {
     }
   };
 
-  const handleConfirmUnsupported = async () => {
-    const unsupported = (formData.permissions || []).filter(
-      (p: any) => !allowedCapabilityKeys.includes(normalizeCapabilityKey(p.type || ''))
-    );
-    for (const perm of unsupported) {
-      try {
-        await permissionsApi.createProposal({
-          permissionKey: perm.type,
-          permissionName: perm.type,
-          description:
-            perm.purpose || `Capability requested for MiniApp "${formData.name || 'Draft MiniApp'}"`,
-          metadata: {
-            miniAppName: formData.name,
-            miniAppId: formData.appId,
-            purpose: perm.purpose,
-            requestedSource: 'MINIAPP_REGISTRATION_WIZARD',
-          },
-        });
-      } catch (e) {
-        console.warn('Failed to auto-create permission proposal on proceed:', e);
-      }
-    }
-    toast.success('Capability proposal submitted! Admins can now review and inject code.');
-    setShowUnsupportedModal(false);
-    setStep(STEP_SECTIONS.findIndex((secs) => secs.includes(5)) + 1);
-  };
-
   const handleFixLater = async () => {
     setModalState((prev) => ({ ...prev, status: 'loading' }));
     const payload = { ...formData };
@@ -1634,8 +1601,6 @@ export function useMiniAppRegister() {
     setShowPreview,
     previewUrl,
     setPreviewUrl,
-    showUnsupportedModal,
-    setShowUnsupportedModal,
     handleChange,
     handleWebViewChange,
     handleFlutterChange,
@@ -1648,11 +1613,9 @@ export function useMiniAppRegister() {
     handlePermissionFieldChange,
     handleSaveDraft,
     handleSubmit,
-    handleConfirmUnsupported,
     handleFixLater,
     hasRestoredDraft,
     draftSavedAt,
     handleDiscardDraft,
-    allowedCapabilityKeys,
   };
 }

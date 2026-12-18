@@ -187,7 +187,7 @@ export default function GuidelinesPage() {
         shortTitle: "SDK & Bridge Setup",
         category: "CONTRACT",
         summary:
-          "Scoped registry setup, bridge API interfaces, authentication tokens, and strict runtime prohibitions.",
+          "Scoped registry setup, bridge API interfaces, authentication & authorization, and strict runtime prohibitions.",
         content: (
           <Section04SdkContract
             activeMethodTab={activeMethodTab}

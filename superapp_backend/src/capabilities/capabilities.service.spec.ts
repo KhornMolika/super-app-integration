@@ -209,6 +209,31 @@ dependencies:
       expect(mockRepository.save).toHaveBeenCalled();
     });
 
+    it('should preserve an admin-set minSuperAppVersion on existing capabilities during sync', async () => {
+      const existing = createMockCapability({
+        key: 'scan_qr_code',
+        name: 'Scan QR Code',
+        minSuperAppVersion: '0.9.0',
+        metadata: {},
+      });
+      mockGitLabProvider.getFileContent
+        .mockResolvedValueOnce(validPubspec)
+        .mockResolvedValueOnce(validManifest)
+        .mockResolvedValueOnce(validPlist);
+      mockRepository.findOne.mockImplementation(({ where }: any) =>
+        Promise.resolve(where?.key === 'scan_qr_code' ? existing : null),
+      );
+      mockRepository.find.mockResolvedValue([existing]);
+
+      await service.syncCapabilitiesFromGitLab();
+
+      expect(existing.minSuperAppVersion).toBe('0.9.0');
+      expect(mockRepository.save).toHaveBeenCalledWith(existing);
+      expect(mockRepository.create).toHaveBeenCalledWith(
+        expect.objectContaining({ minSuperAppVersion: '1.2.0' }),
+      );
+    });
+
     it('should prefer packages/contract/capabilities.json over pubspec heuristics when present', async () => {
       const contractJson = JSON.stringify({
         version: '1.0.0',
@@ -260,15 +285,36 @@ dependencies:
         isActive: true,
         metadata: {},
       });
+      const manualCapability = createMockCapability({
+        id: 'manual-id',
+        key: 'manual_custom_capability',
+        name: 'Manual Capability',
+        isActive: true,
+        metadata: { source: 'manual' },
+      });
+      const proposalCapability = createMockCapability({
+        id: 'proposal-id',
+        key: 'approved_custom_capability',
+        name: 'Approved Proposal Capability',
+        isActive: true,
+        metadata: { source: 'proposal', sourceProposalId: 'p-1' },
+      });
 
       mockRepository.findOne.mockResolvedValue(null);
-      mockRepository.find.mockResolvedValue([createMockCapability(), obsoleteCapability]);
+      mockRepository.find.mockResolvedValue([
+        createMockCapability(),
+        obsoleteCapability,
+        manualCapability,
+        proposalCapability,
+      ]);
 
       const result = await service.syncCapabilitiesFromGitLab();
 
       expect(result.deactivatedCount).toBe(2);
       expect(obsoleteCapability.isActive).toBe(false);
       expect((obsoleteCapability.metadata as any).status).toBe('Deprecated');
+      expect(manualCapability.isActive).toBe(true);
+      expect(proposalCapability.isActive).toBe(true);
     });
 
     it('should throw BadRequestException if GitLab fails to fetch pubspec.yaml', async () => {
@@ -279,6 +325,135 @@ dependencies:
       await expect(service.syncCapabilitiesFromGitLab()).rejects.toThrow(
         BadRequestException,
       );
+    });
+  });
+
+  describe('archive, restore & proposal link', () => {
+    const id = '123e4567-e89b-12d3-a456-426614174000';
+
+    it('soft-archives a capability without hard delete and records actor metadata', async () => {
+      const capability = createMockCapability({
+        id,
+        key: 'custom_capability',
+        isActive: true,
+        isAllowed: true,
+        isDeprecated: false,
+        metadata: { source: 'manual' },
+      });
+      mockRepository.findOne.mockResolvedValueOnce(capability);
+
+      const archived = await service.archive(id, { email: 'admin@fsa.gov.kh' });
+
+      expect(archived.isActive).toBe(false);
+      expect(archived.isAllowed).toBe(false);
+      expect(archived.isDeprecated).toBe(true);
+      expect((archived.metadata as any).archivedAt).toBeTruthy();
+      expect((archived.metadata as any).archivedBy).toBe('admin@fsa.gov.kh');
+      expect(mockRepository.save).toHaveBeenCalledWith(capability);
+    });
+
+    it('restores a soft-archived capability to active and allowed', async () => {
+      const capability = createMockCapability({
+        id,
+        key: 'custom_capability',
+        isActive: false,
+        isAllowed: false,
+        isDeprecated: true,
+        metadata: { archivedAt: '2026-01-01T00:00:00.000Z', archivedBy: 'admin' },
+      });
+      mockRepository.findOne.mockResolvedValueOnce(capability);
+
+      const restored = await service.restore(id);
+
+      expect(restored.isActive).toBe(true);
+      expect(restored.isAllowed).toBe(true);
+      expect(restored.isDeprecated).toBe(false);
+      expect((restored.metadata as any).archivedAt).toBeUndefined();
+    });
+
+    it('lists only archived capabilities in the admin archive view', async () => {
+      const archived = createMockCapability({
+        id: 'archived-id',
+        key: 'archived_capability',
+        isActive: false,
+        metadata: { source: 'manual', archivedAt: '2026-01-01T00:00:00.000Z' },
+      });
+      const inactive = createMockCapability({
+        id: 'inactive-id',
+        key: 'inactive_capability',
+        isActive: false,
+        metadata: { source: 'gitlab:main' },
+      });
+      mockRepository.find.mockResolvedValueOnce([archived, inactive]);
+
+      const list = await service.listArchived();
+
+      expect(list).toHaveLength(1);
+      expect(list[0]).toMatchObject({
+        key: 'archived_capability',
+        status: 'Archived',
+        isArchived: true,
+      });
+    });
+
+    it('upserts a catalog capability from an approved proposal with the target version', async () => {
+      mockRepository.findOne.mockResolvedValueOnce(null);
+
+      await service.upsertFromProposal(
+        {
+          id: 'proposal-1',
+          capabilityKey: 'nfc_reader',
+          capabilityName: 'NFC Reader',
+          description: 'Read contactless NFC cards',
+          requestedBy: { id: 'user-1', name: 'Developer' },
+          metadata: {
+            category: 'MEDIA_HARDWARE',
+            androidPermissions: ['android.permission.NFC'],
+            iosPlistKey: 'NFCReaderUsageDescription',
+            defaultPurpose: 'read contactless cards',
+          },
+        },
+        '1.4.0',
+      );
+
+      expect(mockRepository.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          key: 'nfc_reader',
+          name: 'NFC Reader',
+          category: 'MEDIA_HARDWARE',
+          minSuperAppVersion: '1.4.0',
+          metadata: expect.objectContaining({
+            source: 'proposal',
+            sourceProposalId: 'proposal-1',
+          }),
+        }),
+      );
+    });
+
+    it('links an existing capability without overwriting curated fields', async () => {
+      const existing = createMockCapability({
+        key: 'nfc_reader',
+        name: 'Existing NFC',
+        category: 'SECURITY',
+        minSuperAppVersion: '1.0.0',
+        metadata: { source: 'manual' },
+      });
+      mockRepository.findOne.mockResolvedValueOnce(existing);
+
+      await service.upsertFromProposal(
+        {
+          id: 'proposal-2',
+          capabilityKey: 'nfc_reader',
+          capabilityName: 'Proposed NFC Name',
+          metadata: { category: 'PLATFORM' },
+        },
+        '2.0.0',
+      );
+
+      expect(existing.name).toBe('Existing NFC');
+      expect(existing.category).toBe('SECURITY');
+      expect(existing.minSuperAppVersion).toBe('1.0.0');
+      expect((existing.metadata as any).sourceProposalId).toBe('proposal-2');
     });
   });
 

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import Link from "next/link";
 import { copyText } from "@/lib/clipboard";
 import {
   BanIcon,
@@ -270,6 +271,79 @@ export function Section04SdkContract({
             </div>
           </div>
         </div>
+      </section>
+
+      {/* Authentication & Authorization */}
+      <section
+        id="authentication-authorization"
+        className="space-y-5 pb-8 border-b border-slate-200 dark:border-slate-800 scroll-mt-24"
+      >
+        <div className="flex items-start justify-between gap-3 flex-wrap">
+          <div>
+            <span className="text-xs font-bold text-brand-600 dark:text-brand-400 uppercase tracking-wider">
+              Host Security Model
+            </span>
+            <h4 className="font-bold text-slate-900 dark:text-white text-lg mt-0.5">
+              Authentication &amp; Authorization
+            </h4>
+            <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+              User sign-in and session ownership stay with the SuperApp host; capabilities are separate host APIs that a MiniApp is authorized to call.
+            </p>
+          </div>
+          <span className="text-xs px-2.5 py-1 rounded-full bg-brand-50 dark:bg-brand-950/60 text-brand-700 dark:text-brand-300 border border-brand-200 dark:border-brand-800 font-semibold flex items-center gap-1.5 shrink-0">
+            <ShieldCheck className="w-3.5 h-3.5 text-brand-500" />
+            Host-Managed Identity
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+          <div className="rounded-xl border border-slate-300/85 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/60 p-4 space-y-2">
+            <h5 className="font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+              <UserCheck className="w-4 h-4 text-brand-500" />
+              Authentication: who the user is
+            </h5>
+            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+              The SuperApp handles login, OTP/email verification, session refresh, and sign-out. A MiniApp never collects or stores the user&apos;s password.
+            </p>
+            <ul className="text-xs text-slate-600 dark:text-slate-400 space-y-1.5 list-disc pl-4 leading-relaxed">
+              <li>
+                <strong className="text-slate-800 dark:text-slate-200">WebView, Flutter Package &amp; Native SDK:</strong> the host issues a short-lived, scoped token for the MiniApp&apos;s backend calls (e.g. <code className="font-mono text-[11px]">FSASuperApp.getAuthToken()</code>).
+              </li>
+              <li>
+                <strong className="text-slate-800 dark:text-slate-200">Deep Link:</strong> the external app runs outside the SuperApp container and handles its own authentication.
+              </li>
+            </ul>
+          </div>
+
+          <div className="rounded-xl border border-slate-300/85 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/60 p-4 space-y-2">
+            <h5 className="font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4 text-emerald-500" />
+              Authorization: what the MiniApp may do
+            </h5>
+            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+              Registration review approves a MiniApp&apos;s declared capabilities; the host asks for user consent at runtime before a capability call proceeds.
+            </p>
+            <ul className="text-xs text-slate-600 dark:text-slate-400 space-y-1.5 list-disc pl-4 leading-relaxed">
+              <li>
+                Capability consent governs device/host APIs such as camera, location, NFC, and secure storage. It is separate from user sign-in.
+              </li>
+              <li>
+                <code className="font-mono text-[11px]">biometric_auth</code> is a local device-presence prompt (e.g. confirm a sensitive action), not account authentication.
+              </li>
+              <li>
+                Deep Link apps do not use the SuperApp capability bridge or capability consent; the OS grants their native permissions directly.
+              </li>
+            </ul>
+          </div>
+        </div>
+
+        <p className="text-xs text-slate-500 dark:text-slate-400">
+          Capabilities are listed in the{" "}
+          <Link href="/capabilities" className="font-semibold text-brand-600 dark:text-brand-400 hover:underline">
+            Capabilities catalog
+          </Link>{" "}
+          and cover WebView, Flutter Package, and Native SDK MiniApps only.
+        </p>
       </section>
 
       {/* PILLAR 1: Shared Responsibility Model */}

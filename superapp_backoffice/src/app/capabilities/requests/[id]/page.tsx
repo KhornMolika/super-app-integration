@@ -13,7 +13,6 @@ import {
   Check,
   Copy,
   ExternalLink,
-  Globe,
   Smartphone,
   AlertCircle,
   AlertTriangle,
@@ -38,12 +37,16 @@ import {
 import { unwrapData } from '@/api';
 import { superAppApi } from '@/api/super-app.api';
 import { ProposalProgress } from '@/components/capabilities/ProposalProgress';
+import { isMine } from '@/components/capabilities/ProposalsTab';
+import { ActionMenu } from '@/components/ui/ActionMenu';
 import { useCapabilityView } from '@/components/capabilities/capability-view';
+import { useAuth } from '@/lib/auth';
 import { getCapabilityVisual } from '@/lib/capability-visuals';
 import { copyText } from '@/lib/clipboard';
 
 type DecisionTab = 'APPROVE' | 'REJECT';
 const VERSION_PATTERN = /^\d+\.\d+\.\d+$/;
+const CAPABILITY_KEY_PATTERN = /^[a-z][a-z0-9_]*$/;
 
 const REJECTION_PRESETS = [
   'Duplicate of existing capability',
@@ -67,7 +70,10 @@ function StatusBadge({ proposal }: { proposal: PermissionProposal }) {
   const codeChange = proposal.metadata?.codeChange;
   let label = 'Waiting for review';
   let tone = 'amber';
-  if (proposal.status === 'REJECTED') {
+  if (proposal.status === 'WITHDRAWN') {
+    label = 'Withdrawn';
+    tone = 'slate';
+  } else if (proposal.status === 'REJECTED') {
     label = 'Rejected';
     tone = 'slate';
   } else if (proposal.status === 'APPROVED') {
@@ -270,10 +276,12 @@ export default function CapabilityRequestDetailPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const view = useCapabilityView();
+  const { user } = useAuth();
 
   const [proposal, setProposal] = useState<PermissionProposal | null>(null);
   const [loading, setLoading] = useState(true);
   const [targetVersion, setTargetVersion] = useState('');
+  const [finalCapabilityKey, setFinalCapabilityKey] = useState('');
   const [targetBranch, setTargetBranch] = useState('development');
   const [branches, setBranches] = useState<string[]>([]);
   const [branchesFromFallback, setBranchesFromFallback] = useState(false);
@@ -289,6 +297,7 @@ export default function CapabilityRequestDetailPage() {
   const [result, setResult] = useState<{ codeChange: CodeChange | null } | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [retrying, setRetrying] = useState(false);
+  const [withdrawing, setWithdrawing] = useState(false);
 
   const loadProposal = useCallback(async () => {
     try {
@@ -313,6 +322,7 @@ export default function CapabilityRequestDetailPage() {
     let cancelled = false;
     setDecisionTab(view.canApprove ? 'APPROVE' : 'REJECT');
     setTargetVersion(proposal.targetSuperAppVersion || '');
+    setFinalCapabilityKey(proposal.permissionKey || '');
     setTargetBranch(proposal.metadata?.targetBranch || 'development');
 
     setPreviewLoading(true);
@@ -370,6 +380,7 @@ export default function CapabilityRequestDetailPage() {
       toast.info('Preparing the Super App update...');
       const res = await permissionsApi.reviewProposal(proposal.id, {
         decision: 'APPROVED',
+        capabilityKey: finalCapabilityKey.trim(),
         targetVersion: targetVersion.trim(),
         targetBranch,
         createMr: true,
@@ -411,6 +422,38 @@ export default function CapabilityRequestDetailPage() {
     }
   };
 
+  const handleMarkInDevelopment = async () => {
+    if (!proposal || !view.canReview) return;
+    try {
+      setIsSubmitting(true);
+      await permissionsApi.reviewProposal(proposal.id, {
+        decision: 'IN_DEVELOPMENT',
+        targetVersion: targetVersion.trim() || undefined,
+        createMr: false,
+      });
+      toast.success('Request marked as in development.');
+      void loadProposal();
+    } catch (err: any) {
+      toast.error(`Update failed: ${err?.message || 'Unknown error'}`);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleWithdraw = async () => {
+    if (!proposal) return;
+    try {
+      setWithdrawing(true);
+      await permissionsApi.withdrawProposal(proposal.id);
+      toast.success('Request withdrawn.');
+      void loadProposal();
+    } catch (err: any) {
+      toast.error(`Withdraw failed: ${err?.message || 'Unknown error'}`);
+    } finally {
+      setWithdrawing(false);
+    }
+  };
+
   const handleRetry = async () => {
     if (!proposal) return;
     setRetrying(true);
@@ -430,8 +473,21 @@ export default function CapabilityRequestDetailPage() {
   if (loading) {
     return (
       <ProtectedRoute permission="permission:read">
-        <div className="max-w-3xl mx-auto py-12 text-center text-xs text-slate-400">
-          Loading capability request...
+        <div className="w-full space-y-6 pb-14 animate-pulse" aria-label="Loading capability request">
+          <div className="space-y-3 border-b border-slate-200/80 pb-5 dark:border-slate-800">
+            <div className="h-4 w-48 rounded bg-slate-200 dark:bg-slate-800" />
+            <div className="flex items-center gap-3">
+              <div className="h-10 w-10 rounded-xl bg-slate-200 dark:bg-slate-800" />
+              <div className="space-y-2">
+                <div className="h-6 w-64 rounded bg-slate-200 dark:bg-slate-800" />
+                <div className="h-3 w-36 rounded bg-slate-100 dark:bg-slate-800/70" />
+              </div>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            <div className="h-96 rounded-2xl border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900 lg:col-span-7" />
+            <div className="h-96 rounded-2xl border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900 lg:col-span-5" />
+          </div>
         </div>
       </ProtectedRoute>
     );
@@ -458,11 +514,23 @@ export default function CapabilityRequestDetailPage() {
 
   const visual = getCapabilityVisual(proposal.permissionKey, proposal.permissionName, proposal.description);
   const Icon = visual.Icon;
-  const isPlatform = !proposal.miniApp?.name && !(proposal.metadata as any)?.miniAppName;
-  const miniAppName = proposal.miniApp?.name || (proposal.metadata as any)?.miniAppName || 'Platform / Core Shell';
+  const rawMiniAppName = proposal.miniApp?.name || (proposal.metadata as any)?.miniAppName || '';
+  const miniAppName =
+    rawMiniAppName &&
+    !/^Platform\s*\/\s*(SuperApp\s+|Host\s+)?Core Shell$/i.test(rawMiniAppName)
+      ? rawMiniAppName
+      : null;
+  const requesterName = proposal.requestedBy?.name || 'Developer';
   const isPending = proposal.status === 'PENDING_REVIEW' && !result && view.canReview;
   const versionValid = VERSION_PATTERN.test(targetVersion.trim());
-  const canApproveSubmit = view.canApprove && versionValid && !!targetBranch && !previewLoading && !isSubmitting;
+  const capabilityKeyValid = CAPABILITY_KEY_PATTERN.test(finalCapabilityKey.trim());
+  const canApproveSubmit =
+    view.canApprove &&
+    versionValid &&
+    capabilityKeyValid &&
+    !!targetBranch &&
+    !previewLoading &&
+    !isSubmitting;
   const rejectReasonOk = rejectReason.trim().length >= MIN_REJECT_REASON_LENGTH;
   const shownCodeChange: CodeChange | null | undefined = result
     ? result.codeChange
@@ -520,7 +588,41 @@ export default function CapabilityRequestDetailPage() {
                 </div>
               </div>
             </div>
-            <StatusBadge proposal={proposal} />
+            <div className="flex items-center gap-2">
+              <ActionMenu
+                ariaLabel="Request actions"
+                trigger={<span className="text-xs font-semibold">Actions</span>}
+                triggerClassName="inline-flex h-10 items-center rounded-xl border border-slate-200 bg-white px-3 text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+                align="right"
+                items={[
+                  ...(view.canEditCatalog
+                    ? [
+                        proposal.metadata?.catalogCapabilityId
+                          ? {                              label: 'View capability',
+                              icon: <FileCode className="h-3.5 w-3.5" />,
+                              variant: 'primary' as const,
+                              onClick: () =>
+                                router.push(`/capabilities/${proposal.metadata?.catalogCapabilityId}`),
+                            }
+                          : {                              label: 'Create capability',
+                              icon: <FileCode className="h-3.5 w-3.5" />,
+                              onClick: () =>
+                                router.push(`/capabilities/new?requestId=${encodeURIComponent(proposal.id)}`),
+                            },
+                      ]
+                    : []),
+                  {                    label: 'Copy capability key',
+                    icon: <Copy className="h-3.5 w-3.5" />,
+                    onClick: () => {
+                      copyText(proposal.permissionKey);
+                      setCopiedKey(true);
+                      setTimeout(() => setCopiedKey(false), 1500);
+                    },
+                  },
+                ]}
+              />
+              <StatusBadge proposal={proposal} />
+            </div>
           </div>
         </div>
 
@@ -531,23 +633,23 @@ export default function CapabilityRequestDetailPage() {
           {/* Flat hairline 3-column metadata strip */}
           <dl className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-slate-200/80 dark:divide-slate-800 border-b border-slate-100 dark:border-slate-800 pb-4 text-xs">
             <div className="pb-3 sm:pb-0 sm:pr-4">
-              <dt className="text-slate-400 font-semibold uppercase tracking-wider flex items-center gap-1">
-                {isPlatform ? <Globe className="w-3 h-3 text-brand-500" /> : <Smartphone className="w-3 h-3 text-brand-500" />}
-                Used by
-              </dt>
-              <dd className="font-semibold text-slate-800 dark:text-slate-200 mt-1 truncate">{miniAppName}</dd>
-            </div>
-            <div className="py-3 sm:py-0 sm:px-4">
-              <dt className="text-slate-400 font-semibold uppercase tracking-wider flex items-center gap-1">
-                <User className="w-3 h-3" />
+              <dt className="text-slate-500 dark:text-slate-400 font-semibold uppercase tracking-wider flex items-center gap-1">
+                <User className="w-3 h-3 text-brand-500" />
                 Requested by
               </dt>
+              <dd className="font-semibold text-slate-800 dark:text-slate-200 mt-1 truncate">{requesterName}</dd>
+            </div>
+            <div className="py-3 sm:py-0 sm:px-4">
+              <dt className="text-slate-500 dark:text-slate-400 font-semibold uppercase tracking-wider flex items-center gap-1">
+                <Smartphone className="w-3 h-3 text-brand-500" />
+                Request context
+              </dt>
               <dd className="font-semibold text-slate-800 dark:text-slate-200 mt-1 truncate">
-                {proposal.requestedBy?.name || 'Developer'}
+                {miniAppName || 'General request'}
               </dd>
             </div>
             <div className="pt-3 sm:pt-0 sm:pl-4">
-              <dt className="text-slate-400 font-semibold uppercase tracking-wider flex items-center gap-1">
+              <dt className="text-slate-500 dark:text-slate-400 font-semibold uppercase tracking-wider flex items-center gap-1">
                 <Tag className="w-3 h-3" />
                 Target release
               </dt>
@@ -689,6 +791,54 @@ export default function CapabilityRequestDetailPage() {
               {decisionTab === 'APPROVE' && view.canApprove && (
                 <div className="space-y-3">
                   <div className="space-y-1">
+                    <label htmlFor="final-capability-key" className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1">
+                      <Tag className="w-3 h-3 text-brand-500" />
+                      <span>Capability ID</span>
+                    </label>
+                    <div className="relative">
+                      <span className="absolute left-3 top-1/2 -translate-y-1/2 font-mono text-xs font-semibold text-slate-400 select-none">
+                        #
+                      </span>
+                      <input
+                        id="final-capability-key"
+                        type="text"
+                        value={finalCapabilityKey}
+                        onChange={(e) =>
+                          setFinalCapabilityKey(
+                            e.target.value
+                              .toLowerCase()
+                              .replace(/\s+/g, '_')
+                              .replace(/[^a-z0-9_]/g, ''),
+                          )
+                        }
+                        onBlur={() =>
+                          setFinalCapabilityKey((key) =>
+                            key.replace(/_+/g, '_').replace(/^_+|_+$/g, ''),
+                          )
+                        }
+                        placeholder="e.g. nfc_reader"
+                        aria-invalid={!!finalCapabilityKey && !capabilityKeyValid}
+                        className={`w-full h-10 pl-7 pr-3 font-mono text-sm rounded-xl border bg-slate-50/70 dark:bg-slate-800/90 text-slate-900 dark:text-white placeholder:text-slate-400 shadow-2xs outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 transition-all ${
+                          finalCapabilityKey && !capabilityKeyValid
+                            ? 'border-rose-400 focus:ring-rose-500/25'
+                            : 'border-slate-300 dark:border-slate-600 hover:border-slate-400 dark:hover:border-slate-500 focus:ring-brand-500/25 focus:border-brand-500'
+                        }`}
+                      />
+                    </div>
+                    {!finalCapabilityKey.trim() ? (
+                      <p className="text-xs text-rose-600 dark:text-rose-400">Capability ID is required.</p>
+                    ) : !capabilityKeyValid ? (
+                      <p className="text-xs text-rose-600 dark:text-rose-400">
+                        Use lowercase letters, underscores, and start with a letter.
+                      </p>
+                    ) : (
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                        Final key used for the catalog definition and SuperApp bridge.
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="space-y-1">
                     <label htmlFor="release-version" className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1">
                       <Tag className="w-3 h-3 text-brand-500" />
                       <span>Release it ships in</span>
@@ -753,7 +903,17 @@ export default function CapabilityRequestDetailPage() {
                     )}
                   </div>
 
-                  <div className="flex items-center justify-end gap-2.5 pt-1">
+                  <div className="flex flex-wrap items-center justify-end gap-2.5 pt-1">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={handleMarkInDevelopment}
+                      disabled={isSubmitting}
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-xl"
+                    >
+                      <span>{isSubmitting ? 'Saving...' : 'Mark In Development'}</span>
+                    </Button>
                     <Link
                       href="/capabilities?tab=proposals"
                       className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
@@ -840,7 +1000,28 @@ export default function CapabilityRequestDetailPage() {
           ) : (
             <div className="space-y-3">
               <ProposalProgress proposalId={proposal.id} refreshKey={result} />
-              {proposal.status === 'REJECTED' && !result ? (
+              {proposal.status === 'PENDING_REVIEW' ? (
+                <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-800 dark:text-amber-300 space-y-3">
+                  <p>
+                    Waiting for a platform admin to review this request. You will be notified when a decision is made.
+                  </p>
+                  {view.canRequest && isMine(proposal, user?.id) && (
+                    <div className="flex justify-end">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={handleWithdraw}
+                        disabled={withdrawing}
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold"
+                      >
+                        <XCircle className="w-3.5 h-3.5" />
+                        <span>{withdrawing ? 'Withdrawing...' : 'Withdraw request'}</span>
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              ) : proposal.status === 'REJECTED' && !result ? (
                 <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/20 text-xs text-rose-800 dark:text-rose-300 space-y-1">
                   <div className="flex items-center gap-2 font-bold">
                     <XCircle className="w-4 h-4 text-rose-500 shrink-0" />
@@ -849,6 +1030,16 @@ export default function CapabilityRequestDetailPage() {
                   {proposal.adminDecisionReason && (
                     <p className="text-xs text-rose-700 dark:text-rose-400 pl-6">Reason: {proposal.adminDecisionReason}</p>
                   )}
+                </div>
+              ) : proposal.status === 'WITHDRAWN' && !result ? (
+                <div className="p-3.5 rounded-xl bg-slate-100 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-300 space-y-1">
+                  <div className="flex items-center gap-2 font-bold">
+                    <XCircle className="w-4 h-4 text-slate-500 shrink-0" />
+                    <span>Request withdrawn</span>
+                  </div>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 pl-6">
+                    This request was withdrawn by the requester and is kept for history.
+                  </p>
                 </div>
               ) : (
                 <CodeChangeResult

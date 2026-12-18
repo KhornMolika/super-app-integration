@@ -3,11 +3,11 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { useSearchParams, usePathname } from 'next/navigation';
 import { Card } from '@/components/ui/card';
-import { Button } from '@/components/ui/inputs';
-import { ExternalLink, User, Smartphone, Globe, FileCode, ListChecks, Info, PlusCircle, ClipboardCheck } from 'lucide-react';
+import { ExternalLink, User, Smartphone, FileCode, ListChecks, Info, PlusCircle, ClipboardCheck } from 'lucide-react';
 import { PermissionProposal } from '@/api/permissions.api';
 import { Pagination } from '@/components/ui/Pagination';
 import { SearchFilterBar } from '@/components/ui/SearchFilterBar';
+import { ActionMenu } from '@/components/ui/ActionMenu';
 import { getCapabilityVisual } from '@/lib/capability-visuals';
 import type { CapabilityAudience } from '@/components/capabilities/capability-view';
 
@@ -43,8 +43,9 @@ type ProposalState =
   | 'code_failed'
   | 'approved'
   | 'in_development'
-  | 'rejected';
-type FilterKey = 'ALL' | 'pending' | 'accepted' | 'code_ready' | 'needs_work' | 'code_failed' | 'rejected';
+  | 'rejected'
+  | 'withdrawn';
+type FilterKey = 'ALL' | 'pending' | 'accepted' | 'code_ready' | 'needs_work' | 'code_failed' | 'rejected' | 'withdrawn';
 
 /** Every state after an approval, shown as one group outside the decider view. */
 const ACCEPTED_STATES: ProposalState[] = ['code_ready', 'needs_work', 'code_failed', 'approved', 'in_development'];
@@ -58,7 +59,7 @@ function matchesFilter(p: PermissionProposal, key: FilterKey): boolean {
 /** Plain wording for the developer who asked; no internal steps. */
 export function requesterChip(p: PermissionProposal): { label: string; className: string; dot: string } {
   const state = proposalState(p);
-  if (state === 'pending' || state === 'rejected') return STATE_CHIP[state];
+  if (state === 'pending' || state === 'rejected' || state === 'withdrawn') return STATE_CHIP[state];
   const version = p.implementedInSuperAppVersion || p.targetSuperAppVersion;
   return {
     label: p.implementedInSuperAppVersion
@@ -73,6 +74,7 @@ export function requesterChip(p: PermissionProposal): { label: string; className
 
 export function proposalState(p: PermissionProposal): ProposalState {
   if (p.status === 'PENDING_REVIEW') return 'pending';
+  if (p.status === 'WITHDRAWN') return 'withdrawn';
   if (p.status === 'REJECTED') return 'rejected';
   if (p.status === 'IN_DEVELOPMENT') return 'in_development';
   const cc = p.metadata?.codeChange;
@@ -118,6 +120,11 @@ const STATE_CHIP: Record<ProposalState, { label: string; className: string; dot:
     className: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 border-slate-200 dark:border-slate-700',
     dot: 'bg-slate-400',
   },
+  withdrawn: {
+    label: 'Withdrawn',
+    className: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 border-slate-200 dark:border-slate-700',
+    dot: 'bg-slate-400',
+  },
 };
 
 const time = (p: PermissionProposal) => (p.createdAt ? new Date(p.createdAt).getTime() : 0);
@@ -138,7 +145,7 @@ export function ProposalsTab({
   const searchParams = useSearchParams();
   const pathname = usePathname();
 
-  const validFilters: FilterKey[] = ['ALL', 'pending', 'accepted', 'code_ready', 'needs_work', 'code_failed', 'rejected'];
+  const validFilters: FilterKey[] = ['ALL', 'pending', 'accepted', 'code_ready', 'needs_work', 'code_failed', 'rejected', 'withdrawn'];
   const initialSearch = searchParams?.get('q') || '';
   const filterParam = String(searchParams?.get('filter') || '').trim().toLowerCase();
   const initialFilterFromUrl = (filterParam === 'all' ? 'ALL' : filterParam) as FilterKey;
@@ -204,7 +211,7 @@ export function ProposalsTab({
       setSearchQuery(q);
       const rawFilter = String(params.get('filter') || '').trim().toLowerCase();
       const f = (rawFilter === 'all' ? 'ALL' : rawFilter) as FilterKey;
-      const allowedFilters: FilterKey[] = ['ALL', 'pending', 'accepted', 'code_ready', 'needs_work', 'code_failed', 'rejected'];
+      const allowedFilters: FilterKey[] = ['ALL', 'pending', 'accepted', 'code_ready', 'needs_work', 'code_failed', 'rejected', 'withdrawn'];
       setFilter(allowedFilters.includes(f) ? f : 'ALL');
       setCurrentPage(Math.max(1, parseInt(params.get('page') || '1', 10)));
       setPageSize(Math.max(5, parseInt(params.get('limit') || '10', 10)));
@@ -219,7 +226,7 @@ export function ProposalsTab({
   );
 
   const counts = useMemo(() => {
-    const keys: FilterKey[] = ['ALL', 'pending', 'accepted', 'code_ready', 'needs_work', 'code_failed', 'rejected'];
+    const keys: FilterKey[] = ['ALL', 'pending', 'accepted', 'code_ready', 'needs_work', 'code_failed', 'rejected', 'withdrawn'];
     return Object.fromEntries(
       keys.map((k) => [k, safeProposals.filter((p) => matchesFilter(p, k)).length]),
     ) as Record<FilterKey, number>;
@@ -270,6 +277,7 @@ export function ProposalsTab({
       { key: 'pending', label: 'Waiting for review', dot: 'bg-amber-500' },
       { key: 'accepted', label: 'Approved', dot: 'bg-emerald-500' },
       { key: 'rejected', label: 'Rejected', dot: 'bg-slate-400' },
+      { key: 'withdrawn', label: 'Withdrawn', dot: 'bg-slate-400' },
     ],
     [isRequester],
   );
@@ -290,7 +298,7 @@ export function ProposalsTab({
       {audience === 'overseer' && (
         <p className="flex items-start gap-2 px-3 py-2.5 rounded-xl border border-sky-200 dark:border-sky-900/60 bg-sky-50 dark:bg-sky-950/30 text-xs text-sky-800 dark:text-sky-200">
           <Info className="w-4 h-4 shrink-0 mt-px" />
-          Only Super Admins approve or reject requests. You can follow each one&apos;s progress.
+          Requests from your organization&apos;s MiniApps appear here. Only Super Admins approve or reject requests; you can follow each one&apos;s progress.
         </p>
       )}
 
@@ -377,7 +385,7 @@ export function ProposalsTab({
                 <thead className="bg-slate-50/90 dark:bg-slate-800/60 border-b border-slate-200/80 dark:border-slate-800 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
                   <tr>
                     <th className="py-3 px-4">Request</th>
-                    <th className="py-3 px-3">MiniApp &amp; Requester</th>
+                    <th className="py-3 px-3">Requester</th>
                     <th className="py-3 px-3">Status</th>
                     <th className="py-3 px-4 text-right">Actions</th>
                   </tr>
@@ -386,8 +394,8 @@ export function ProposalsTab({
                   {paginatedItems.map((prop) => {
                     const visual = getCapabilityVisual(prop.permissionKey, prop.permissionName, prop.description);
                     const Icon = visual.Icon;
-                    const isPlatform = !prop.miniApp?.name && !(prop.metadata as any)?.miniAppName;
-                    const miniAppName = prop.miniApp?.name || (prop.metadata as any)?.miniAppName || 'Platform / Core Shell';
+                    const miniAppName =
+                      prop.miniApp?.name || (prop.metadata as any)?.miniAppName || null;
                     const state = proposalState(prop);
                     const chip = isRequester ? requesterChip(prop) : STATE_CHIP[state];
                     const codeUrl = prop.metadata?.codeChange?.mrUrl || prop.metadata?.mrUrl;
@@ -397,6 +405,39 @@ export function ProposalsTab({
                       if (canReview) onSelectProposal(prop);
                       else if (onViewProgress) onViewProgress(prop);
                     };
+                    const rowActions = [
+                      ...(canReview
+                        ? [
+                            {
+                              label:
+                                state === 'pending'
+                                  ? 'Review request'
+                                  : state === 'code_failed'
+                                    ? 'View & retry'
+                                    : 'View request',
+                              icon: <FileCode className="h-3.5 w-3.5" />,
+                              onClick: () => onSelectProposal(prop),
+                            },
+                          ]
+                        : onViewProgress
+                          ? [
+                              {
+                                label: 'View progress',
+                                icon: <ListChecks className="h-3.5 w-3.5" />,
+                                onClick: () => onViewProgress(prop),
+                              },
+                            ]
+                          : []),
+                      ...(codeUrl && state === 'code_ready' && !isRequester
+                        ? [
+                            {
+                              label: 'View code change',
+                              icon: <ExternalLink className="h-3.5 w-3.5" />,
+                              onClick: () => window.open(codeUrl, '_blank', 'noopener,noreferrer'),
+                            },
+                          ]
+                        : []),
+                    ];
 
                     const displayName = prop.permissionName || prop.permissionKey;
                     const showKeyChip = displayName.trim().toLowerCase() !== prop.permissionKey.trim().toLowerCase();
@@ -437,24 +478,26 @@ export function ProposalsTab({
                           </div>
                         </td>
 
-                        {/* MiniApp & Requester */}
+                        {/* Requester & context */}
                         <td className="py-3.5 px-3">
                           <div className="space-y-0.5 min-w-0">
                             <div className="flex items-center gap-1.5 font-semibold text-slate-800 dark:text-slate-200 truncate">
-                              {isPlatform ? (
-                                <Globe className="w-3.5 h-3.5 text-brand-500 shrink-0" />
-                              ) : (
+                              {miniAppName ? (
                                 <Smartphone className="w-3.5 h-3.5 text-brand-500 shrink-0" />
+                              ) : (
+                                <User className="w-3.5 h-3.5 text-brand-500 shrink-0" />
                               )}
-                              <span className="truncate">{miniAppName}</span>
+                              <span className="truncate">
+                                {miniAppName || requesterLabel(prop)}
+                              </span>
                             </div>
-                            <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                              {requesterLabel(prop)}
+                            <div className="text-xs text-slate-500 dark:text-slate-600 truncate">
+                              {miniAppName ? requesterLabel(prop) : 'General request'}
                               {supporterCount > 0 && !(isRequester && isMine(prop, currentUserId)) && (
-                                <span> · +{supporterCount} more</span>
+                                <span> ? +{supporterCount} more</span>
                               )}
                               {prop.targetSuperAppVersion && (
-                                <span className="font-mono"> · v{prop.targetSuperAppVersion}</span>
+                                <span className="font-mono"> ? v{prop.targetSuperAppVersion}</span>
                               )}
                             </div>
                             {state === 'rejected' && prop.adminDecisionReason && (
@@ -464,6 +507,7 @@ export function ProposalsTab({
                             )}
                           </div>
                         </td>
+
 
                         {/* Status */}
                         <td className="py-3.5 px-3 whitespace-nowrap">
@@ -478,50 +522,13 @@ export function ProposalsTab({
                           onClick={(e) => e.stopPropagation()}
                           className="py-3.5 px-4 text-right whitespace-nowrap"
                         >
-                          <div className="inline-flex items-center justify-end gap-2">
-                            {codeUrl && state === 'code_ready' && !isRequester && (
-                              <a
-                                href={codeUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-xl bg-violet-50 text-violet-700 dark:bg-violet-950/50 dark:text-violet-300 border border-violet-200 dark:border-violet-800 hover:bg-violet-100 dark:hover:bg-violet-900/60 transition-colors"
-                                title="View code change"
-                              >
-                                <ExternalLink className="w-3.5 h-3.5" />
-                              </a>
-                            )}
-                            {!canReview && onViewProgress && (
-                              <Button
-                                variant="secondary"
-                                size="sm"
-                                onClick={() => onViewProgress(prop)}
-                                className="text-xs font-semibold px-3 py-1.5 rounded-xl inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
-                              >
-                                <ListChecks className="w-3.5 h-3.5" />
-                                <span>Progress</span>
-                              </Button>
-                            )}
-                            {canReview && (
-                              <Button
-                                variant={state === 'pending' || state === 'code_failed' ? 'primary' : 'secondary'}
-                                size="sm"
-                                onClick={() => onSelectProposal(prop)}
-                                className={`text-xs font-semibold px-3.5 py-1.5 rounded-xl inline-flex items-center gap-1.5 cursor-pointer shadow-xs ${
-                                  state === 'pending' ? 'bg-brand-600 hover:bg-brand-700 text-white' : ''
-                                }`}
-                              >
-                                {state === 'pending' ? (
-                                  <>
-                                    <FileCode className="w-3.5 h-3.5" />
-                                    <span>Review</span>
-                                  </>
-                                ) : state === 'code_failed' ? (
-                                  <span>View &amp; retry</span>
-                                ) : (
-                                  <span>View</span>
-                                )}
-                              </Button>
-                            )}
+                          <div className="inline-flex items-center justify-end">
+                            <ActionMenu
+                              triggerClassName="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+                              ariaLabel={`Actions for ${displayName}`}
+                              align="right"
+                              items={rowActions}
+                            />
                           </div>
                         </td>
                       </tr>

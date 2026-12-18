@@ -7,6 +7,10 @@ import { ShieldIcon, SearchIcon, SparklesIcon, CheckCircleIcon, ArrowRightIcon }
 import { PlusCircle, RefreshCw } from "lucide-react";
 import { permissionsApi, CapabilityItem } from "@/api/permissions.api";
 import { renderCapabilityIcon, getCapabilityVisual } from "@/lib/capability-visuals";
+import {
+  formatCapabilityCategory,
+  getCapabilityCategoryKey,
+} from "@/lib/capability-form.util";
 
 import { IntegrationMethodTab } from "@/types";
 import { copyText } from '@/lib/clipboard';
@@ -204,16 +208,22 @@ export function Section05Capabilities({
   const uniqueCategories = React.useMemo(() => {
     const set = new Set<string>();
     capabilities.forEach((c) => {
-      if (c.category) set.add(c.category.toUpperCase());
+      if (c.category) set.add(getCapabilityCategoryKey(c.category));
     });
-    return ["ALL", ...Array.from(set)];
+    return [
+      "ALL",
+      ...Array.from(set).sort((a, b) =>
+        formatCapabilityCategory(a).localeCompare(formatCapabilityCategory(b)),
+      ),
+    ];
   }, [capabilities]);
 
   // Filter capabilities based on search & category
   const filteredCapabilities = React.useMemo(() => {
     return capabilities.filter((cap) => {
+      const capCategory = getCapabilityCategoryKey(cap.category);
       const matchesCategory =
-        categoryFilter === "ALL" || (cap.category && cap.category.toUpperCase() === categoryFilter);
+        categoryFilter === "ALL" || capCategory === categoryFilter;
       const q = searchQuery.toLowerCase().trim();
       const matchesSearch =
         !q ||
@@ -230,6 +240,13 @@ export function Section05Capabilities({
       <p className="leading-relaxed">
         The SuperApp acts as the <strong>central authority for all MiniApp capabilities</strong>. To maintain zero security drift and strict platform governance, capabilities follow a zero-trust runtime access model.
       </p>
+
+      <div className="rounded-xl border border-sky-200/80 bg-sky-50/70 dark:border-sky-900/60 dark:bg-sky-950/30 px-4 py-3 text-xs leading-relaxed text-sky-900 dark:text-sky-200">
+        <strong>Authentication &amp; Authorization:</strong> the SuperApp host handles user login, sessions, and scoped token handoff; capabilities only govern host device APIs after the MiniApp is approved and the user consents. Deep Link apps do not use this bridge — they rely on OS permissions and their own authentication.{' '}
+        <a href="#authentication-authorization" className="font-semibold underline underline-offset-2 hover:text-sky-700 dark:hover:text-sky-100">
+          Read Authentication &amp; Authorization
+        </a>
+      </div>
 
       {/* Core Gatekeeper Callout */}
       <blockquote id="cap-gatekeeper" className="border-l-2 border-brand-500 pl-4 py-1 text-sm text-slate-700 dark:text-slate-300 space-y-1 scroll-mt-28">
@@ -446,7 +463,7 @@ export function Section05Capabilities({
                     : "bg-white dark:bg-slate-800/80 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-300/85 dark:border-slate-700/80"
                 }`}
               >
-                {cat}
+                {cat === "ALL" ? "All" : formatCapabilityCategory(cat)}
               </button>
             ))}
           </div>
@@ -503,8 +520,8 @@ export function Section05Capabilities({
                               {cap.key}
                             </span>
                             {cap.category && (
-                              <span className="text-xs uppercase font-bold text-slate-400">
-                                {cap.category}
+                              <span className="text-xs font-bold text-slate-400">
+                                {formatCapabilityCategory(cap.category)}
                               </span>
                             )}
                           </div>

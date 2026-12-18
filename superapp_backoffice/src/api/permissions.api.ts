@@ -22,6 +22,9 @@ export interface Permission {
   category?: 'DEVICE' | 'SECURITY' | 'PLATFORM' | 'NETWORK' | string;
   isActive?: boolean;
   isDeprecated?: boolean;
+  isArchived?: boolean;
+  archivedAt?: string;
+  archivedBy?: string;
   platform?: string;
   introducedInVersion?: string;
   deprecatedInVersion?: string;
@@ -55,11 +58,15 @@ export interface CapabilityItem {
   implementationType: 'OS_SYSTEM_API' | 'CUSTOM_IN_APP' | 'HYBRID' | 'FLUTTER_PLUGIN' | 'NATIVE_BRIDGE';
   providerPackage?: string;
   jsBridgeMethod?: string;
-  status: 'Active' | 'Beta' | 'Proposed';
+  status: 'Active' | 'Beta' | 'Proposed' | 'Deprecated' | 'Archived' | 'Disabled';
   isActive?: boolean;
   isAllowed?: boolean;
   isDeprecated?: boolean;
+  isArchived?: boolean;
+  archivedAt?: string;
+  archivedBy?: string;
   minSuperAppVersion?: string;
+  maxSuperAppVersion?: string;
   aliases?: string[];
   detectionRules?: CapabilityDetectionRules;
   storeMapping?: CapabilityStoreMapping;
@@ -72,7 +79,7 @@ export interface PermissionProposal {
   permissionName?: string;
   description?: string;
   justification?: string;
-  status: 'PENDING_REVIEW' | 'APPROVED' | 'REJECTED' | 'IN_DEVELOPMENT';
+  status: 'PENDING_REVIEW' | 'APPROVED' | 'REJECTED' | 'IN_DEVELOPMENT' | 'WITHDRAWN';
   adminDecisionReason?: string;
   targetSuperAppVersion?: string;
   implementedInSuperAppVersion?: string;
@@ -187,6 +194,11 @@ export const permissionsApi = {
       `/api/permissions/capabilities${refresh ? '?refresh=true' : ''}`
     ).then((res) => unwrapData<CapabilityItem>(res)),
 
+  getManagedCapabilities: () =>
+    apiClient<CapabilityItem[]>('/api/capabilities/manage-list').then((res) =>
+      unwrapData<CapabilityItem>(res),
+    ),
+
   syncGitLab: () =>
     apiClient<{
       success: boolean;
@@ -203,6 +215,21 @@ export const permissionsApi = {
 
   getById: (id: string) =>
     apiClient<Permission>(`/api/permissions/${id}`),
+
+  getArchivedCapabilities: () =>
+    apiClient<CapabilityItem[]>(`/api/capabilities/archived`).then((res) =>
+      unwrapData<CapabilityItem>(res),
+    ),
+
+  archiveCapability: (id: string) =>
+    apiClient<Permission>(`/api/permissions/${id}`, {
+      method: 'DELETE',
+    }),
+
+  restoreCapability: (id: string) =>
+    apiClient<Permission>(`/api/permissions/${id}/restore`, {
+      method: 'PATCH',
+    }),
 
   toggleAllowed: (id: string, isAllowed: boolean) =>
     apiClient<CapabilityItem>(`/api/permissions/${id}/toggle-allow`, {
@@ -223,6 +250,7 @@ export const permissionsApi = {
     isActive?: boolean;
     isAllowed?: boolean;
     minSuperAppVersion?: string;
+    maxSuperAppVersion?: string;
     aliases?: string[];
     detectionRules?: CapabilityDetectionRules;
     storeMapping?: CapabilityStoreMapping;
@@ -275,6 +303,7 @@ export const permissionsApi = {
     payload: {
       decision: string;
       reason?: string;
+      capabilityKey?: string;
       targetVersion?: string;
       targetBranch?: string;
       createMr?: boolean;
@@ -312,6 +341,13 @@ export const permissionsApi = {
   retryCodeChange: (id: string) =>
     apiClient<{ success: boolean; codeChange: CodeChange; message?: string }>(
       `/api/permission-proposals/${id}/retry-code-change`,
+      { method: 'POST' },
+    ).then((res) => unwrapItem(res)),
+
+  /** Requester withdraws their own pending request. */
+  withdrawProposal: (id: string) =>
+    apiClient<{ success: boolean; status: string }>(
+      `/api/permission-proposals/${id}/withdraw`,
       { method: 'POST' },
     ).then((res) => unwrapItem(res)),
 };

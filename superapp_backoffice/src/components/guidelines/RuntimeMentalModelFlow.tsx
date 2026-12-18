@@ -11,11 +11,11 @@ function StraightArrow({ className = "text-slate-400" }: { className?: string })
       height="26"
       viewBox="0 0 16 26"
       fill="none"
-      className={`block shrink-0 ${className}`}
+      className={`block shrink-0 overflow-hidden ${className}`}
       aria-hidden="true"
     >
-      <line x1="8" y1="0" x2="8" y2="21" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
-      <path d="M3.5 17.5L8 22.5L12.5 17.5" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
+      <line x1="8" y1="1.5" x2="8" y2="20" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
+      <path d="M3.5 16.5L8 21.5L12.5 16.5" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
@@ -73,7 +73,7 @@ export default function RuntimeMentalModelFlow({
   const copy = METHOD_FLOW_COPY[activeMethodTab] || METHOD_FLOW_COPY.webview;
 
   return (
-    <div className="relative rounded-2xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/80 dark:bg-slate-950/90 p-5 sm:p-7 overflow-hidden">
+    <div className="relative isolate rounded-2xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/80 dark:bg-slate-950/90 p-5 sm:p-7 overflow-hidden">
       {/* Subtle architectural dot background */}
       <div
         className="absolute inset-0 opacity-[0.35] dark:opacity-[0.2] pointer-events-none"
@@ -83,7 +83,7 @@ export default function RuntimeMentalModelFlow({
         }}
       />
 
-      <div className="relative z-10 w-full max-w-2xl min-w-0 mx-auto flex flex-col items-center">
+      <div className="relative z-[1] w-full max-w-2xl min-w-0 mx-auto flex flex-col items-center">
         {/* Top Row: Host Shell + Identity & Capabilities */}
         <div className="w-full min-w-0 grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-stretch gap-3">
           {/* Host Shell */}
@@ -121,7 +121,7 @@ export default function RuntimeMentalModelFlow({
         </div>
 
         {/* Connector 1 */}
-        <div className="relative z-10 flex shrink-0 justify-center py-1">
+        <div className="relative z-[1] flex shrink-0 justify-center py-1">
           <StraightArrow className="text-brand-500 dark:text-brand-400" />
         </div>
 
@@ -140,7 +140,7 @@ export default function RuntimeMentalModelFlow({
         </div>
 
         {/* Connector 2 */}
-        <div className="relative z-10 flex shrink-0 justify-center py-1">
+        <div className="relative z-[1] flex shrink-0 justify-center py-1">
           <StraightArrow className="text-sky-500 dark:text-sky-400" />
         </div>
 

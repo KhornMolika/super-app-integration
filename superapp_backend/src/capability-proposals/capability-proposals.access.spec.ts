@@ -50,13 +50,19 @@ function makeController(opts: { pending?: any[]; proposal?: any } = {}) {
     }),
     getMergeRequestState: jest.fn().mockResolvedValue('opened'),
   };
+  const capabilities = {
+    upsertFromProposal: jest.fn().mockImplementation(async (proposal: any) => ({
+      id: 'catalog-cap-1',
+      key: proposal.capabilityKey,
+    })),
+  };
   const controller = new CapabilityProposalsController(
     service as any,
     notifications as any,
     generator as any,
-    {} as any,
+    capabilities as any,
   );
-  return { controller, service, notifications, generator };
+  return { controller, service, notifications, generator, capabilities };
 }
 
 describe('who can do what with capability requests', () => {
@@ -99,7 +105,7 @@ describe('who can do what with capability requests', () => {
     const proposal = pendingProposal({
       metadata: { supporters: [{ userId: 'u-second', at: 'x' }, { userId: 'u-first', at: 'y' }] },
     });
-    const { controller, notifications } = makeController({ proposal });
+    const { controller, notifications, capabilities, service } = makeController({ proposal });
     const res = await controller.reviewProposal({ user: superAdmin }, 'p1', {
       decision: ProposalDecision.APPROVED,
       targetVersion: '1.2.0',
@@ -107,6 +113,51 @@ describe('who can do what with capability requests', () => {
     expect(res.codeChange?.status).toBe('created');
     const told = notifications.createNotification.mock.calls.map((c: any[]) => c[0]).sort();
     expect(told).toEqual(['u-first', 'u-second']);
+    expect(capabilities.upsertFromProposal).toHaveBeenCalledWith(proposal, '1.2.0');
+    expect(service.update).toHaveBeenCalledWith(
+      'p1',
+      expect.objectContaining({
+        metadata: expect.objectContaining({ catalogCapabilityId: 'catalog-cap-1' }),
+      }),
+    );
+  });
+
+  it('approval uses the final capability key defined by the platform admin', async () => {
+    const proposal = pendingProposal({ capabilityKey: 'smart_card_reader' });
+    const { controller, generator, capabilities, service } = makeController({ proposal });
+
+    await controller.reviewProposal({ user: superAdmin }, 'p1', {
+      decision: ProposalDecision.APPROVED,
+      capabilityKey: 'NFC_Reader',
+      targetVersion: '1.4.0',
+    } as ReviewProposalDto);
+
+    expect(proposal.capabilityKey).toBe('nfc_reader');
+    expect(generator.generateCapabilityMr).toHaveBeenCalledWith(proposal, '1.4.0', undefined);
+    expect(capabilities.upsertFromProposal).toHaveBeenCalledWith(proposal, '1.4.0');
+    expect(service.update).toHaveBeenCalledWith(
+      'p1',
+      expect.objectContaining({
+        capabilityKey: 'nfc_reader',
+        metadata: expect.objectContaining({ originalProposalKey: 'smart_card_reader' }),
+      }),
+    );
+  });
+
+  it('a requester can withdraw their own pending request; another developer cannot', async () => {
+    const proposal = pendingProposal({ requestedBy: { id: 'u-dev' } });
+    const { controller, service } = makeController({ proposal });
+    const res = await controller.withdrawProposal({ user: developer }, 'p1');
+    expect(res).toEqual({ success: true, status: 'WITHDRAWN' });
+    expect(service.update).toHaveBeenCalledWith(
+      'p1',
+      expect.objectContaining({ status: 'WITHDRAWN' }),
+    );
+
+    const otherController = makeController({ proposal }).controller;
+    await expect(
+      otherController.withdrawProposal({ user: { sub: 'u-other' } }, 'p1'),
+    ).rejects.toBeInstanceOf(ForbiddenException);
   });
 });
 

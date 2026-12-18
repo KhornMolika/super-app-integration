@@ -4,7 +4,6 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useAuth } from '@/lib/auth';
-import { useCapabilityView } from '@/components/capabilities/capability-view';
 
 
 type NavItem = {
@@ -166,69 +165,12 @@ const mainNavGroups: NavGroup[] = [
 
 
 import { useSidebar } from '@/components/ui/SidebarContext';
-import React, { Suspense } from 'react';
-import { useSearchParams } from 'next/navigation';
-
-
-type NavItemWithTab = NavItem & {
-  tabKey?: string;
-};
-
-
-type NavGroupWithTab = {
-  label: string;
-  items: NavItemWithTab[];
-};
-
-
-const getCapabilityNavGroups = (capabilityId: string, appsLabel = 'Associated MiniApps'): NavGroupWithTab[] => [
-  {
-    label: 'CAPABILITY SPECIFICATIONS',
-    items: [
-      {
-        name: 'Runtime & Bridge Specs',
-        href: `/capabilities/${capabilityId}?tab=specs`,
-        tabKey: 'specs',
-        icon: (
-          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" />
-          </svg>
-        ),
-      },
-      {
-        name: appsLabel,
-        href: `/capabilities/${capabilityId}?tab=apps`,
-        tabKey: 'apps',
-        icon: (
-          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
-          </svg>
-        ),
-      },
-      {
-        name: 'Governance & Edit',
-        href: `/capabilities/${capabilityId}?tab=config`,
-        tabKey: 'config',
-        icon: (
-          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
-          </svg>
-        ),
-      },
-    ],
-  },
-];
-
-
-
-
+import React from 'react';
 
 
 function SidebarNavContent() {
   const pathname = usePathname();
-  const searchParams = useSearchParams();
   const { can, user, role } = useAuth();
-  const capabilityView = useCapabilityView();
   // Only the platform admin browses every organization; everyone else
   // (organization admins included) gets "My Organization"
   const isSuperOrAdmin = role === 'SUPER_ADMIN' || role === 'PLATFORM_ADMIN';
@@ -236,54 +178,11 @@ function SidebarNavContent() {
   const isCollapsed = desktopCollapsed && !isMobileOpen;
 
 
-  const isCapabilityDetailMode =
-    pathname.startsWith('/capabilities/') &&
-    pathname !== '/capabilities' &&
-    !pathname.startsWith('/capabilities/new') &&
-    !pathname.startsWith('/capabilities/requests');
-  const capabilityId = isCapabilityDetailMode ? pathname.split('/')[2] || '' : '';
-  const currentTab = searchParams?.get('tab') || (isCapabilityDetailMode ? 'specs' : 'overview');
-
-
-  const activeNavGroups: (NavGroup | NavGroupWithTab)[] =
-    isCapabilityDetailMode
-      ? getCapabilityNavGroups(capabilityId, capabilityView.text.appsUsingIt)
-      : mainNavGroups;
-
-
   return (
     <nav className={`flex-1 ${isCollapsed ? 'px-2' : 'px-4'} mt-4 overflow-y-auto overflow-x-hidden no-scrollbar pb-6 space-y-4 transition-all duration-300`}>
-      {/* Contextual Back Button when inside Capability Detail */}
-      {isCapabilityDetailMode && (
-        <div className="mb-2 pb-2 border-b border-brand-900/60 dark:border-slate-800/80">
-          <Link
-            href="/capabilities"
-            title={isCollapsed ? 'Back to Capabilities' : undefined}
-            className={`flex items-center ${
-              isCollapsed ? 'justify-center p-2' : 'gap-2.5 px-3 py-2'
-            } rounded-lg text-sm font-semibold text-brand-200 hover:text-white hover:bg-white/10 transition-all duration-200 group`}
-          >
-            <svg
-              className="w-4 h-4 text-brand-400 group-hover:text-white transition-transform duration-200 group-hover:-translate-x-1 shrink-0"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-            >
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-            </svg>
-            {!isCollapsed && <span className="tracking-wide">Back to Capabilities</span>}
-          </Link>
-        </div>
-      )}
-
-
-
-
-
-
-      {activeNavGroups.map((group) => {
+      {mainNavGroups.map((group) => {
         // Filter items based on permissions and roles
-        const visibleItems = group.items.filter((item: NavItemWithTab) => {
+        const visibleItems = group.items.filter((item: NavItem) => {
           if (item.requiredPermission && !can(item.requiredPermission)) return false;
           if (item.requiredRole && (!role || !item.requiredRole.includes(role))) return false;
           return true;
@@ -301,7 +200,7 @@ function SidebarNavContent() {
               <div className="h-px bg-brand-900/60 dark:bg-slate-800/80 my-2 mx-2" />
             )}
             <div className="space-y-1">
-              {visibleItems.map((item: NavItemWithTab) => {
+              {visibleItems.map((item: NavItem) => {
                 let targetHref = item.href;
                 let displayName = item.name;
 
@@ -314,15 +213,10 @@ function SidebarNavContent() {
                 }
 
 
-                let isActive = false;
+                const isActive =
+                  pathname === targetHref ||
+                  (targetHref !== '/' && pathname.startsWith(targetHref));
                 const itemIcon = item.icon;
-
-
-                if (isCapabilityDetailMode) {
-                  isActive = item.tabKey ? currentTab === item.tabKey : false;
-                } else {
-                  isActive = pathname === targetHref || (targetHref !== '/' && pathname.startsWith(targetHref));
-                }
                 
 
                 return (
@@ -365,9 +259,5 @@ function SidebarNavContent() {
 
 
 export function SidebarNav() {
-  return (
-    <Suspense fallback={<nav className="flex-1 px-4 mt-4 overflow-y-auto" />}>
-      <SidebarNavContent />
-    </Suspense>
-  );
+  return <SidebarNavContent />;
 }

@@ -4,11 +4,7 @@ import React from 'react';
 import { useRouter } from 'next/navigation';
 import PreviewModal from '@/components/ui/PreviewModal';
 import SubmissionModal from '@/components/ui/SubmissionModal';
-import UnsupportedCapabilitiesModal from '@/components/forms/UnsupportedCapabilitiesModal';
 import { IntegrationMethod } from '@/types/miniapp.types';
-import {
-  normalizeCapabilityKey,
-} from '@/components/forms/CapabilitiesForm';
 import { RegisterModalsProps } from './types';
 
 export function RegisterModals({
@@ -16,13 +12,9 @@ export function RegisterModals({
   setShowPreview,
   previewUrl,
   formData,
-  showUnsupportedModal,
-  setShowUnsupportedModal,
   modalState,
   setModalState,
-  onConfirmUnsupported,
   onFixLater,
-  allowedCapabilityKeys = [],
 }: RegisterModalsProps) {
   const router = useRouter();
   const scanAppId = modalState.createdId || (formData as any).id;
@@ -54,16 +46,6 @@ export function RegisterModals({
           formData.name
         }
         integrationMethod={formData.integrationMethod}
-      />
-
-      <UnsupportedCapabilitiesModal
-        isOpen={showUnsupportedModal}
-        unsupportedPermissions={(formData.permissions || []).filter(
-          (p: any) =>
-            !allowedCapabilityKeys.includes(normalizeCapabilityKey(p.type || ''))
-        )}
-        onConfirm={onConfirmUnsupported}
-        onCancel={() => setShowUnsupportedModal(false)}
       />
 
       <SubmissionModal

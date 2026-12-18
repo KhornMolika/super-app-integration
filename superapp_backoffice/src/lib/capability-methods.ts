@@ -2,14 +2,13 @@ export type IntegrationMethodOption =
   | 'ALL'
   | 'WEBVIEW'
   | 'FLUTTER_PACKAGE'
-  | 'NATIVE_SDK'
-  | 'DEEP_LINK';
+  | 'NATIVE_SDK';
 
 export interface MethodSyntax {
   concise: string; // e.g. ".postMessage()", ".takePhoto()"
   full: string; // e.g. "FSASuperApp.postMessage(data)", "FSASuperApp.camera.takePhoto()"
-  lang: string; // e.g. "JS / TS", "Dart", "Swift / Kotlin", "URI Scheme"
-  badgeLabel: string; // e.g. "JS SDK", "Flutter", "Native", "Deep Link"
+  lang: string; // e.g. "JS / TS", "Dart", "Swift / Kotlin"
+  badgeLabel: string; // e.g. "JS SDK", "Flutter", "Native"
   badgeColor: {
     bg: string;
     text: string;
@@ -62,17 +61,6 @@ export const INTEGRATION_METHOD_CONFIGS: Record<
       border: 'border-emerald-200/80 dark:border-emerald-800/60',
     },
   },
-  DEEP_LINK: {
-    label: 'Deep Link (URI Protocol)',
-    shortLabel: 'Deep Link',
-    badgeLabel: 'Deep Link',
-    lang: 'URI Protocol',
-    badgeColor: {
-      bg: 'bg-amber-50 dark:bg-amber-950/40',
-      text: 'text-amber-700 dark:text-amber-300',
-      border: 'border-amber-200/80 dark:border-amber-800/60',
-    },
-  },
 };
 
 /**
@@ -85,7 +73,6 @@ interface CapabilityMethodMapping {
   WEBVIEW: { concise: string; full: string };
   FLUTTER_PACKAGE: { concise: string; full: string };
   NATIVE_SDK: { concise: string; full: string };
-  DEEP_LINK: { concise: string; full: string };
 }
 
 export const BUILTIN_CAPABILITY_PRESETS: Record<string, CapabilityMethodMapping> = {
@@ -103,10 +90,6 @@ export const BUILTIN_CAPABILITY_PRESETS: Record<string, CapabilityMethodMapping>
       concise: '.postMessage()',
       full: 'FSASuperApp.shared.postMessage(payload)',
     },
-    DEEP_LINK: {
-      concise: 'superapp://bridge/postMessage',
-      full: 'superapp://bridge/postMessage?data={json}',
-    },
   },
 
   // 2. Camera & Document Capture
@@ -123,10 +106,6 @@ export const BUILTIN_CAPABILITY_PRESETS: Record<string, CapabilityMethodMapping>
       concise: '.takePhoto()',
       full: 'FSASuperApp.shared.takePhoto(callback)',
     },
-    DEEP_LINK: {
-      concise: 'superapp://camera/takePhoto',
-      full: 'superapp://camera/takePhoto?quality=90',
-    },
   },
   take_photo: {
     WEBVIEW: {
@@ -140,10 +119,6 @@ export const BUILTIN_CAPABILITY_PRESETS: Record<string, CapabilityMethodMapping>
     NATIVE_SDK: {
       concise: '.takePhoto()',
       full: 'FSASuperApp.shared.takePhoto(callback)',
-    },
-    DEEP_LINK: {
-      concise: 'superapp://camera/takePhoto',
-      full: 'superapp://camera/takePhoto?quality=90',
     },
   },
 
@@ -161,10 +136,6 @@ export const BUILTIN_CAPABILITY_PRESETS: Record<string, CapabilityMethodMapping>
       concise: '.scanQRCode()',
       full: 'FSASuperApp.shared.scanQRCode(callback)',
     },
-    DEEP_LINK: {
-      concise: 'superapp://camera/scanQRCode',
-      full: 'superapp://camera/scanQRCode?callback=app://scan',
-    },
   },
 
   // 4. Geolocation Services
@@ -181,10 +152,6 @@ export const BUILTIN_CAPABILITY_PRESETS: Record<string, CapabilityMethodMapping>
       concise: '.getLocation()',
       full: 'FSASuperApp.shared.getLocation(callback)',
     },
-    DEEP_LINK: {
-      concise: 'superapp://location/getLocation',
-      full: 'superapp://location/getLocation?accuracy=high',
-    },
   },
   get_location: {
     WEBVIEW: {
@@ -198,10 +165,6 @@ export const BUILTIN_CAPABILITY_PRESETS: Record<string, CapabilityMethodMapping>
     NATIVE_SDK: {
       concise: '.getLocation()',
       full: 'FSASuperApp.shared.getLocation(callback)',
-    },
-    DEEP_LINK: {
-      concise: 'superapp://location/getLocation',
-      full: 'superapp://location/getLocation?accuracy=high',
     },
   },
 
@@ -219,10 +182,6 @@ export const BUILTIN_CAPABILITY_PRESETS: Record<string, CapabilityMethodMapping>
       concise: '.authenticateBiometrics()',
       full: 'FSASuperApp.shared.authenticateBiometrics(callback)',
     },
-    DEEP_LINK: {
-      concise: 'superapp://biometrics/authenticate',
-      full: 'superapp://biometrics/authenticate?prompt=Authorize',
-    },
   },
   biometric_auth: {
     WEBVIEW: {
@@ -236,10 +195,6 @@ export const BUILTIN_CAPABILITY_PRESETS: Record<string, CapabilityMethodMapping>
     NATIVE_SDK: {
       concise: '.authenticateBiometrics()',
       full: 'FSASuperApp.shared.authenticateBiometrics(callback)',
-    },
-    DEEP_LINK: {
-      concise: 'superapp://biometrics/authenticate',
-      full: 'superapp://biometrics/authenticate?prompt=Authorize',
     },
   },
 
@@ -257,10 +212,6 @@ export const BUILTIN_CAPABILITY_PRESETS: Record<string, CapabilityMethodMapping>
       concise: '.getSecureStorage()',
       full: 'FSASuperApp.shared.getSecureStorage(key)',
     },
-    DEEP_LINK: {
-      concise: 'superapp://storage/getSecureStorage',
-      full: 'superapp://storage/getSecureStorage?key={key}',
-    },
   },
   secure_storage: {
     WEBVIEW: {
@@ -274,10 +225,6 @@ export const BUILTIN_CAPABILITY_PRESETS: Record<string, CapabilityMethodMapping>
     NATIVE_SDK: {
       concise: '.getSecureStorage()',
       full: 'FSASuperApp.shared.getSecureStorage(key)',
-    },
-    DEEP_LINK: {
-      concise: 'superapp://storage/getSecureStorage',
-      full: 'superapp://storage/getSecureStorage?key={key}',
     },
   },
 
@@ -295,10 +242,6 @@ export const BUILTIN_CAPABILITY_PRESETS: Record<string, CapabilityMethodMapping>
       concise: '.startMicrophone()',
       full: 'FSASuperApp.shared.startMicrophone(callback)',
     },
-    DEEP_LINK: {
-      concise: 'superapp://microphone/record',
-      full: 'superapp://microphone/record?duration=10',
-    },
   },
 
   // 8. Near Field Communication (NFC)
@@ -315,10 +258,6 @@ export const BUILTIN_CAPABILITY_PRESETS: Record<string, CapabilityMethodMapping>
       concise: '.readNfcTag()',
       full: 'FSASuperApp.shared.readNfcTag(callback)',
     },
-    DEEP_LINK: {
-      concise: 'superapp://nfc/read',
-      full: 'superapp://nfc/read?callback=app://nfc',
-    },
   },
 
   // 9. Bluetooth Low Energy
@@ -334,10 +273,6 @@ export const BUILTIN_CAPABILITY_PRESETS: Record<string, CapabilityMethodMapping>
     NATIVE_SDK: {
       concise: '.connectBluetooth()',
       full: 'FSASuperApp.shared.connectBluetooth(deviceId)',
-    },
-    DEEP_LINK: {
-      concise: 'superapp://bluetooth/connect',
-      full: 'superapp://bluetooth/connect?device={id}',
     },
   },
 };
@@ -406,7 +341,7 @@ function toCamelCase(str: string): string {
  * 1. Database Metadata Override (capability.metadata.integrationMethods[method])
  * 2. Decomposed JS Bridge Method extraction (e.g. FSASuperApp.module.method(args))
  * 3. Built-in Core Presets (for platform sensors with specialized payload options)
- * 4. Algorithmic Domain & Verb Inference (automatic camelCase, namespaces, async/callback, and deep links)
+ * 4. Algorithmic Domain & Verb Inference (automatic camelCase, namespaces, and async/callback)
  */
 export function getCapabilityMethodSyntax(
   capabilityKey: string,
@@ -486,8 +421,6 @@ export function getCapabilityMethodSyntax(
     ? `.${rawModule}.${rawMethodName}(${rawParams})`
     : `.${rawMethodName}(${rawParams})`;
 
-  const uriModule = inferredModule || normKey.replace(/_/g, '-');
-  const uriAction = rawMethodName || 'invoke';
 
   switch (effectiveMethod) {
     case 'FLUTTER_PACKAGE': {
@@ -512,18 +445,6 @@ export function getCapabilityMethodSyntax(
       return {
         concise: displayCall,
         full: `${nativeTarget}(${nativeArgs})`,
-        lang: config.lang,
-        badgeLabel: config.badgeLabel,
-        badgeColor: config.badgeColor,
-        source: 'inferred',
-      };
-    }
-
-    case 'DEEP_LINK': {
-      const queryPart = rawParams ? `?${rawParams.replace(/[{}"'\s]/g, '')}=value` : '';
-      return {
-        concise: `superapp://${uriModule}/${uriAction}`,
-        full: `superapp://${uriModule}/${uriAction}${queryPart}`,
         lang: config.lang,
         badgeLabel: config.badgeLabel,
         badgeColor: config.badgeColor,
@@ -585,7 +506,7 @@ export function generateCapabilityCodeSample(
         lang: 'dart',
         code: `// Flutter Package (Dart) Integration
 import 'package:flutter/foundation.dart';
-import 'package:fsa_superapp_sdk/fsa_superapp_sdk.dart';
+import 'package:fsa_superapp_miniapp_flutter_sdk/fsa_superapp_miniapp_flutter_sdk.dart';
 
 class ${pascalKey}Service {
   /// Invokes ${capabilityName} within the SuperApp host shell
@@ -615,7 +536,7 @@ class ${pascalKey}Service {
         lang: 'swift',
         code: `// Native SDK (Swift / Kotlin) Integration
 import Foundation
-import FSASuperAppKit
+import FSASuperAppMiniAppNativeSDK
 
 public class ${pascalKey}Bridge {
     /// Executes ${capabilityName} via the Native Host SDK
@@ -632,33 +553,13 @@ public class ${pascalKey}Bridge {
 }`,
       };
 
-    case 'DEEP_LINK':
-      return {
-        filename: `${key}_deeplink.txt`,
-        lang: 'bash',
-        code: `# Deep Link URI Protocol Specification
-# Target Scheme: superapp://
-# Capability: ${capabilityName} (${key})
-
-# 1. Handoff Call:
-${syntax.full}
-
-# 2. Response Callback Format:
-app://callback?status=success&capability=${key}&payload={"status":"ok"}
-
-# 3. HTML / Web / Mobile Anchor Example:
-<a href="${syntax.full}">
-  Execute ${capabilityName} via SuperApp Deep Link
-</a>`,
-      };
-
     case 'WEBVIEW':
     default:
       return {
         filename: 'client-sdk-example.ts',
         lang: 'typescript',
         code: `// JavaScript / TypeScript WebView Bridge Invocation
-import { FSASuperApp } from '@fsa/superapp-sdk';
+import FSASuperApp from '@fsasuperapp/miniapp-web-sdk';
 
 async function invoke${pascalKey}Capability() {
   try {

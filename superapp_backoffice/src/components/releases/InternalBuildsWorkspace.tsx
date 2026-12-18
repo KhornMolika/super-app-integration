@@ -375,6 +375,24 @@ export function InternalBuildsWorkspace() {
   useLiveEvent('miniapp.build_stage_updated', onTrackedBuild, followBuild);
   useLiveEvent('miniapp.build_completed', onTrackedBuild, followBuild);
 
+  const handleVerifyClick = () => {
+    if (isAssembling) {
+      toast.info(
+        'Release verification is already in progress. Please wait for it to finish.',
+        'Release Build',
+      );
+      return;
+    }
+    if (releaseBuildStatus === 'BUILDING') {
+      toast.info(
+        'Official release build is already in progress. Please wait for it to finish.',
+        'Release Build',
+      );
+      return;
+    }
+    void handleRunGate2();
+  };
+
   const handleRunGate2 = async () => {
     setIsAssembling(true);
     try {
@@ -579,14 +597,22 @@ export function InternalBuildsWorkspace() {
             </label>
             <button
               type="button"
-              onClick={handleRunGate2}
-              disabled={isAssembling || releaseBuildStatus === 'BUILDING'}
+              onClick={handleVerifyClick}
+              aria-disabled={
+                isAssembling || releaseBuildStatus === 'BUILDING' || undefined
+              }
               title={
                 releaseBuildStatus === 'BUILDING'
                   ? 'An official release build is already in progress'
-                  : 'Verify MiniApps and build the official release used for Store Releases'
+                  : isAssembling
+                    ? 'Release verification is already in progress'
+                    : 'Verify MiniApps and build the official release used for Store Releases'
               }
-              className="inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-brand-600 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 disabled:cursor-not-allowed disabled:opacity-50"
+              className={`inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 ${
+                isAssembling || releaseBuildStatus === 'BUILDING'
+                  ? 'cursor-not-allowed bg-slate-200 text-slate-400 shadow-none dark:bg-slate-800 dark:text-slate-500'
+                  : 'cursor-pointer bg-brand-600 text-white hover:bg-brand-700 dark:bg-brand-500 dark:hover:bg-brand-400'
+              }`}
             >
               <ShieldCheckIcon className="h-3.5 w-3.5" aria-hidden="true" />
               <span>

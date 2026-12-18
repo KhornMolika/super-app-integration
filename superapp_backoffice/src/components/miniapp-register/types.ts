@@ -65,11 +65,7 @@ export interface RegisterModalsProps {
   setShowPreview: (show: boolean) => void;
   previewUrl: string;
   formData: Partial<CreateMiniAppDto>;
-  showUnsupportedModal: boolean;
-  setShowUnsupportedModal: (show: boolean) => void;
   modalState: SubmissionModalState;
   setModalState: React.Dispatch<React.SetStateAction<SubmissionModalState>>;
-  onConfirmUnsupported: () => Promise<void>;
   onFixLater: () => Promise<void>;
-  allowedCapabilityKeys?: string[];
 }

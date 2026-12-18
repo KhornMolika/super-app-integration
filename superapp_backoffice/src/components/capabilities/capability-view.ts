@@ -38,8 +38,8 @@ const TEXT: Record<CapabilityAudience, CapabilityView['text']> = {
   },
   overseer: {
     subtitle:
-      'Follow the capabilities mini apps use and every request for a new one. Super Admins approve or reject requests.',
-    requestsTab: 'All requests',
+      "Follow the capabilities your organization's mini apps use and their requests for new ones. Super Admins approve or reject requests.",
+    requestsTab: 'Organization requests',
     requestButton: 'Propose Capability',
     requestChangeButton: 'Propose Revision',
     appsUsingIt: 'Associated MiniApps',

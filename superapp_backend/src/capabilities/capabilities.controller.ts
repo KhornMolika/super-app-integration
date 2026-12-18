@@ -4,8 +4,10 @@ import {
   Post,
   Param,
   Patch,
+  Delete,
   Body,
   Query,
+  Req,
   UseGuards,
 } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -85,10 +87,42 @@ export class CapabilitiesController {
     };
   }
 
+  /** Full admin catalog including disabled capabilities (excludes archived). */
+  @Get('manage-list')
+  @UseGuards(JwtAuthGuard, RbacGuard)
+  @RequirePermissions('permission:manage')
+  async getManagedCapabilities() {
+    return this.capabilitiesService.getCapabilities({ includeInactive: true });
+  }
+
+  /** Archived capabilities for the admin archive management view. */
+  @Get('archived')
+  @UseGuards(JwtAuthGuard, RbacGuard)
+  @RequirePermissions('permission:manage')
+  async listArchived() {
+    return this.capabilitiesService.listArchived();
+  }
+
   @Get(':id')
   @UseGuards(JwtAuthGuard)
   async findOne(@Param('id') id: string) {
     return this.capabilitiesService.findOne(id);
+  }
+
+  /** Soft-archive a capability (never a hard delete). */
+  @Delete(':id')
+  @UseGuards(JwtAuthGuard, RbacGuard)
+  @RequirePermissions('permission:manage')
+  async archive(@Param('id') id: string, @Req() req: any) {
+    return this.capabilitiesService.archive(id, req.user);
+  }
+
+  /** Restore a soft-archived capability. */
+  @Patch(':id/restore')
+  @UseGuards(JwtAuthGuard, RbacGuard)
+  @RequirePermissions('permission:manage')
+  async restore(@Param('id') id: string) {
+    return this.capabilitiesService.restore(id);
   }
 
   /**

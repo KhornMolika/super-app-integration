@@ -36,8 +36,6 @@ function RegisterMiniAppContent() {
     showPreview,
     setShowPreview,
     previewUrl,
-    showUnsupportedModal,
-    setShowUnsupportedModal,
     handleChange,
     handleWebViewChange,
     handleFlutterChange,
@@ -50,12 +48,10 @@ function RegisterMiniAppContent() {
     handlePermissionFieldChange,
     handleSaveDraft,
     handleSubmit,
-    handleConfirmUnsupported,
     handleFixLater,
     hasRestoredDraft,
     draftSavedAt,
     handleDiscardDraft,
-    allowedCapabilityKeys,
   } = useMiniAppRegister();
 
   const canSubmitReview =
@@ -149,13 +145,9 @@ function RegisterMiniAppContent() {
         setShowPreview={setShowPreview}
         previewUrl={previewUrl}
         formData={formData}
-        showUnsupportedModal={showUnsupportedModal}
-        setShowUnsupportedModal={setShowUnsupportedModal}
         modalState={modalState}
         setModalState={setModalState}
-        onConfirmUnsupported={handleConfirmUnsupported}
         onFixLater={handleFixLater}
-        allowedCapabilityKeys={allowedCapabilityKeys}
       />
     </>
   );

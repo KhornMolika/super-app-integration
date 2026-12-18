@@ -46,7 +46,7 @@ export function MiniAppSectionContent({
   }
 
   if (activeTab === 'capabilities') {
-    return <MiniAppCapabilitiesDetails formData={formData} />;
+    return <MiniAppCapabilitiesDetails formData={formData} id={id} />;
   }
 
   if (activeTab === 'security') {
