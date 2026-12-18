@@ -75,6 +75,7 @@ export function InternalBuildsWorkspace() {
   const [buildPage, setBuildPage] = useState(1);
   const [buildPageSize, setBuildPageSize] = useState(10);
   const [deletingVersion, setDeletingVersion] = useState<string | null>(null);
+  const [isRefreshing, setIsRefreshing] = useState(false);
 
   const releaseVersionOptions = useMemo(() => {
     const versions = new Set<string>();
@@ -169,79 +170,110 @@ export function InternalBuildsWorkspace() {
   };
 
   // Release status and the queue of apps; refreshed live when apps or releases change
-  const loadReleaseData = useCallback(() => {
-    superAppApi
-      .getEcosystemStatus()
-      .then((data) => setEcosystemStatus(data))
-      .catch(() => {});
-    superAppApi
-      .getReleaseInventory()
-      .then((data) => setInventoryVersions(data?.versions || []))
-      .catch(() => {});
-    miniappsApi
-      .getAll({ limit: 100 })
-      .then((res) => {
-        const list = Array.isArray(res) ? res : (res?.data ?? []);
-        // Only Live apps and non-suspended/non-archived apps with an Active version stage
-        // are eligible for Official SuperApp Release assembly.
-        const eligible = list.filter(isReleaseQueueEligible);
-        setApps(eligible);
+  const loadReleaseData = useCallback(
+    async (options?: { silent?: boolean }) => {
+      const silent = options?.silent === true;
+      if (!silent) setIsRefreshing(true);
+      try {
+        const [ecoResult, invResult, appsResult] = await Promise.allSettled([
+          superAppApi.getEcosystemStatus(),
+          superAppApi.getReleaseInventory(),
+          miniappsApi.getAll({ limit: 100 }),
+        ]);
 
-        // Rehydrate active/recent release build card across page refreshes
-        const buildingApp = eligible.find(
-          (a: any) => String(a?.buildStatus || '').toUpperCase() === 'BUILDING',
-        );
-        try {
-          const raw = sessionStorage.getItem(RELEASE_ASSEMBLY_STORAGE_KEY);
-          if (raw) {
-            const saved = JSON.parse(raw);
-            if (saved && typeof saved === 'object') {
-              setGate2Result((prev: any) => prev ?? saved.gate2Result ?? null);
-              if (saved.releaseBuildStages) {
-                setReleaseBuildStages((prev) => prev ?? saved.releaseBuildStages);
-              }
-              if (saved.releaseBuildStatus) {
-                setReleaseBuildStatus((prev) => prev ?? saved.releaseBuildStatus);
-              }
-            }
-          } else if (buildingApp) {
-            const ver =
-              (buildingApp as any)?.integrationConfig?.superAppReleaseVersion ||
-              releaseVersion;
-            setGate2Result(
-              (prev: any) =>
-                prev ?? {
-                  status: 'PASSED',
-                  releaseVersion: ver,
-                  timestamp: new Date().toISOString(),
-                  apkUrl: `/api/download-apk?type=release&version=${encodeURIComponent(ver)}&appName=superapp`,
-                  verifiedApps: [
-                    {
-                      id: buildingApp.id,
-                      packageName: resolveMiniAppPackageName(buildingApp),
-                    },
-                  ],
-                },
-            );
-            setReleaseBuildStages(
-              (prev) => prev ?? (buildingApp as any).buildStages ?? null,
-            );
-            setReleaseBuildStatus((prev) => prev ?? 'BUILDING');
-          }
-        } catch {
-          // Ignore sessionStorage errors
+        if (ecoResult.status === 'fulfilled') {
+          setEcosystemStatus(ecoResult.value);
         }
+        if (invResult.status === 'fulfilled') {
+          setInventoryVersions(invResult.value?.versions || []);
+        }
+        if (appsResult.status === 'fulfilled') {
+          const res = appsResult.value;
+          const list = Array.isArray(res) ? res : (res?.data ?? []);
+          // Only Live apps and non-suspended/non-archived apps with an Active version stage
+          // are eligible for Official SuperApp Release assembly.
+          const eligible = list.filter(isReleaseQueueEligible);
+          setApps(eligible);
+
+          // Rehydrate active/recent release build card across page refreshes
+          const buildingApp = eligible.find(
+            (a: any) => String(a?.buildStatus || '').toUpperCase() === 'BUILDING',
+          );
+          try {
+            const raw = sessionStorage.getItem(RELEASE_ASSEMBLY_STORAGE_KEY);
+            if (raw) {
+              const saved = JSON.parse(raw);
+              if (saved && typeof saved === 'object') {
+                setGate2Result((prev: any) => prev ?? saved.gate2Result ?? null);
+                if (saved.releaseBuildStages) {
+                  setReleaseBuildStages((prev) => prev ?? saved.releaseBuildStages);
+                }
+                if (saved.releaseBuildStatus) {
+                  setReleaseBuildStatus((prev) => prev ?? saved.releaseBuildStatus);
+                }
+              }
+            } else if (buildingApp) {
+              const ver =
+                (buildingApp as any)?.integrationConfig?.superAppReleaseVersion ||
+                releaseVersion;
+              setGate2Result(
+                (prev: any) =>
+                  prev ?? {
+                    status: 'PASSED',
+                    releaseVersion: ver,
+                    timestamp: new Date().toISOString(),
+                    apkUrl: `/api/download-apk?type=release&version=${encodeURIComponent(ver)}&appName=superapp`,
+                    verifiedApps: [
+                      {
+                        id: buildingApp.id,
+                        packageName: resolveMiniAppPackageName(buildingApp),
+                      },
+                    ],
+                  },
+              );
+              setReleaseBuildStages(
+                (prev) => prev ?? (buildingApp as any).buildStages ?? null,
+              );
+              setReleaseBuildStatus((prev) => prev ?? 'BUILDING');
+            }
+          } catch {
+            // Ignore sessionStorage errors
+          }
+        }
+
+        const failed =
+          ecoResult.status === 'rejected' ||
+          invResult.status === 'rejected' ||
+          appsResult.status === 'rejected';
+        if (!silent) {
+          if (failed) {
+            toast.error(
+              'Some build data could not be refreshed. Showing the latest available data.',
+              'Refresh incomplete',
+            );
+          } else {
+            toast.success(
+              'Builds and release status are up to date.',
+              'Refreshed',
+            );
+          }
+        }
+      } finally {
         setIsLoading(false);
-      })
-      .catch(() => setIsLoading(false));
-  }, [releaseVersion]);
+        if (!silent) setIsRefreshing(false);
+      }
+    },
+    [releaseVersion],
+  );
 
   useEffect(() => {
-    loadReleaseData();
+    void loadReleaseData({ silent: true });
     fetchNextVersion();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  useLiveRefresh(['release', 'miniapp', 'version'], loadReleaseData);
+  useLiveRefresh(['release', 'miniapp', 'version'], () => {
+    void loadReleaseData({ silent: true });
+  });
 
   // The release build, followed live through the tracked app's build updates
   const trackedId: string | undefined = gate2Result?.verifiedApps?.[0]?.id;
@@ -412,7 +444,7 @@ export function InternalBuildsWorkspace() {
         );
         return next;
       });
-      void loadReleaseData();
+      void loadReleaseData({ silent: true });
       fetchNextVersion();
     } catch (err: any) {
       const raw =
@@ -618,8 +650,8 @@ export function InternalBuildsWorkspace() {
         {activeTab === 'builds' ? (
           <div>
             <div className="border-b border-slate-200 px-4 py-4 sm:px-5 dark:border-slate-800">
-              <div className="flex flex-wrap items-center gap-2">
-                <label className="flex h-10 w-full min-w-[200px] flex-1 items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 transition-colors focus-within:border-brand-500 focus-within:bg-white focus-within:ring-2 focus-within:ring-brand-500/15 sm:max-w-[260px] dark:border-slate-700 dark:bg-slate-800/80 dark:focus-within:bg-slate-900">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                <label className="flex h-9 w-full items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 transition-colors focus-within:border-brand-500 focus-within:bg-white focus-within:ring-2 focus-within:ring-brand-500/15 sm:max-w-[260px] dark:border-slate-700 dark:bg-slate-800/80 dark:focus-within:bg-slate-900">
                   <SearchIcon className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
                   <input
                     type="search"
@@ -633,45 +665,62 @@ export function InternalBuildsWorkspace() {
                     className="min-w-0 flex-1 bg-transparent text-xs text-slate-900 outline-none placeholder:text-slate-400 dark:text-white"
                   />
                 </label>
-                <CleanDropdown
-                  label="Build type"
-                  icon={<TagIcon className="h-3.5 w-3.5" />}
-                  value={buildTypeFilter}
-                  onChange={(value) => {
-                    setBuildTypeFilter(value);
-                    setBuildPage(1);
-                  }}
-                  options={[
-                    { value: 'ALL', label: 'All builds' },
-                    { value: 'TEST', label: 'Test builds' },
-                    { value: 'OFFICIAL', label: 'Official releases' },
-                  ]}
-                  dropdownWidth="w-52"
-                />
-                <CleanDropdown
-                  label="Sort"
-                  menuTitle="Sort by date"
-                  icon={<ArrowUpDown className="h-3.5 w-3.5" />}
-                  value={buildSort}
-                  onChange={(value) => {
-                    setBuildSort(value === 'oldest' ? 'oldest' : 'newest');
-                    setBuildPage(1);
-                  }}
-                  options={[
-                    { value: 'newest', label: 'Newest first' },
-                    { value: 'oldest', label: 'Oldest first' },
-                  ]}
-                  dropdownWidth="w-48"
-                />
-                <button
-                  type="button"
-                  onClick={() => void loadReleaseData()}
-                  title="Reload builds and releases"
-                  className="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-800 shadow-xs transition-colors hover:border-brand-400 hover:bg-brand-50 hover:text-brand-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/30 dark:border-slate-600 dark:bg-slate-800 dark:text-white dark:hover:border-brand-400/60 dark:hover:bg-slate-700 dark:hover:text-white"
-                >
-                  <RefreshIcon className="h-3.5 w-3.5 text-brand-600 dark:text-brand-300" aria-hidden="true" />
-                  <span>Refresh</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-1.5 sm:justify-end">
+                  <CleanDropdown
+                    compact
+                    label="Build type"
+                    icon={<TagIcon className="h-3.5 w-3.5" />}
+                    value={buildTypeFilter}
+                    onChange={(value) => {
+                      setBuildTypeFilter(value);
+                      setBuildPage(1);
+                    }}
+                    options={[
+                      { value: 'ALL', label: 'All builds' },
+                      { value: 'TEST', label: 'Test builds' },
+                      { value: 'OFFICIAL', label: 'Official releases' },
+                    ]}
+                    dropdownWidth="w-52"
+                    align="right"
+                  />
+                  <CleanDropdown
+                    compact
+                    highlightActive={false}
+                    label="Sort"
+                    menuTitle="Sort by date"
+                    icon={<ArrowUpDown className="h-3.5 w-3.5" />}
+                    value={buildSort}
+                    onChange={(value) => {
+                      setBuildSort(value === 'oldest' ? 'oldest' : 'newest');
+                      setBuildPage(1);
+                    }}
+                    options={[
+                      { value: 'newest', label: 'Newest first' },
+                      { value: 'oldest', label: 'Oldest first' },
+                    ]}
+                    dropdownWidth="w-48"
+                    align="right"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      fetchNextVersion();
+                      void loadReleaseData();
+                    }}
+                    disabled={isRefreshing}
+                    aria-busy={isRefreshing}
+                    title="Reload builds and releases"
+                    className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 shadow-2xs transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/30 disabled:cursor-wait disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700/80"
+                  >
+                    <RefreshIcon
+                      className={`h-3.5 w-3.5 text-slate-400 ${
+                        isRefreshing ? 'animate-spin' : ''
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <span>{isRefreshing ? 'Refreshing...' : 'Refresh'}</span>
+                  </button>
+                </div>
               </div>
             </div>
 

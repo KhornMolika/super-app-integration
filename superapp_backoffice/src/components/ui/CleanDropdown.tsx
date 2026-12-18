@@ -26,6 +26,10 @@ export interface CleanDropdownProps {
   dropdownWidth?: string;
   /** Make the floating menu the same width as its trigger field. */
   matchTriggerWidth?: boolean;
+  /** Smaller toolbar-sized trigger for dense filter bars. */
+  compact?: boolean;
+  /** Highlight the trigger in brand colors when value !== 'ALL'. */
+  highlightActive?: boolean;
 }
 
 export function CleanDropdown({
@@ -41,6 +45,8 @@ export function CleanDropdown({
   menuTitle,
   dropdownWidth = 'w-64',
   matchTriggerWidth = false,
+  compact = false,
+  highlightActive = true,
 }: CleanDropdownProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
@@ -119,11 +125,17 @@ export function CleanDropdown({
       <button
         type="button"
         onClick={() => setIsOpen((prev) => !prev)}
-        className={`group flex items-center gap-2 h-10 px-3.5 py-1.5 rounded-xl border transition-all cursor-pointer text-xs font-semibold shadow-2xs focus:outline-none ${
+        className={`group flex items-center border transition-all cursor-pointer text-xs shadow-2xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/30 ${
+          compact
+            ? 'gap-1.5 h-9 px-2.5 py-1 rounded-lg font-semibold'
+            : 'gap-2 h-10 px-3.5 py-1.5 rounded-xl font-semibold'
+        } ${
           isOpen
             ? 'border-brand-500 ring-2 ring-brand-500/20 bg-white dark:bg-slate-900 text-slate-900 dark:text-white'
-            : value !== 'ALL'
+            : highlightActive && value !== 'ALL'
             ? 'border-brand-500/40 bg-brand-50/40 dark:bg-brand-500/10 text-brand-700 dark:text-brand-300 hover:bg-brand-50/70 dark:hover:bg-brand-500/20'
+            : compact
+            ? 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/80'
             : 'border-slate-200 dark:border-slate-700 bg-slate-50/90 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800'
         } ${buttonClassName}`}
         aria-haspopup="listbox"
@@ -134,8 +146,18 @@ export function CleanDropdown({
             {icon}
           </span>
         )}
-        <span className="text-slate-500 dark:text-slate-400 font-medium shrink-0">{label}</span>
-        <span className={`font-bold truncate max-w-[130px] ${valueClassName}`}>
+        <span
+          className={`shrink-0 font-medium text-slate-500 dark:text-slate-400 ${
+            compact ? 'text-[11px]' : ''
+          }`}
+        >
+          {label}
+        </span>
+        <span
+          className={`truncate font-bold ${
+            compact ? 'max-w-[96px]' : 'max-w-[130px]'
+          } ${valueClassName}`}
+        >
           {selectedOption ? selectedOption.label : 'Select'}
         </span>
 
@@ -146,9 +168,9 @@ export function CleanDropdown({
         )}
 
         <svg
-          className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-200 ml-auto shrink-0 ${
-            isOpen ? 'rotate-180 text-brand-600 dark:text-brand-400' : ''
-          }`}
+          className={`h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform duration-200 ${
+            compact ? 'ml-0.5' : 'ml-auto'
+          } ${isOpen ? 'rotate-180 text-brand-600 dark:text-brand-400' : ''}`}
           fill="none"
           stroke="currentColor"
           viewBox="0 0 24 24"
