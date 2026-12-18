@@ -1,4 +1,4 @@
-import { NotificationsService } from './notifications.service';
+import { NotificationsService, PLATFORM_ADMIN_ROLES } from './notifications.service';
 
 /**
  * Who hears about an app event, by role level. Found on prod: organization
@@ -25,6 +25,7 @@ function build() {
   const notificationRepository = {
     create: jest.fn((x) => x),
     save: jest.fn(async (x) => ({ id: 'n', ...x })),
+    find: jest.fn(async () => []),
   };
   const userRepository = {
     find: jest.fn(async () => USERS),
@@ -138,5 +139,46 @@ describe('NotificationsService role levels', () => {
       ]),
     );
     expect(chats).not.toContain('chat-oa-b');
+  });
+
+  it('platform-wide SuperApp build alerts reach only SUPER_ADMIN and PLATFORM_ADMIN', async () => {
+    const { service, notificationRepository, telegram } = build();
+    await service.notifyAdmins(
+      'SuperApp Release Build in Progress',
+      'SuperApp official release build (v1.0.0) has been triggered on Jenkins.',
+      'BUILD_STARTED',
+      undefined,
+      { releaseVersion: 'v1.0.0' },
+      { roles: PLATFORM_ADMIN_ROLES },
+    );
+
+    expect(inAppUsers(notificationRepository)).toEqual(['pa', 'sa']);
+    const chats = (
+      telegram.notifyNotificationCreated.mock.calls[0] as any[]
+    )[4] as string[];
+    expect(chats.sort()).toEqual(['chat-pa', 'chat-sa']);
+    expect(chats).not.toContain('chat-oa-a');
+    expect(chats).not.toContain('chat-oa-b');
+    expect(chats).not.toContain('chat-dev-a');
+  });
+
+  it('hides historical platform-only notifications when queried by non-platform admins', async () => {
+    const { service, notificationRepository } = build();
+    const rows = [
+      { id: '1', type: 'BUILD_STARTED', title: 'SuperApp Release Build in Progress' },
+      { id: '2', type: 'TEST_BUILD_READY', title: '🚀 SuperApp Test Build Ready (v1.0.0)' },
+      { id: '3', type: 'BUILD_STARTED', title: 'Staged Revision Test Build Started' },
+      { id: '4', type: 'VALIDATION_SUCCESS', title: 'Automated Validation Passed' },
+    ];
+    notificationRepository.find.mockResolvedValue(rows);
+
+    const devVisible = (await service.findByUserId('dev-a')) as any[];
+    expect(devVisible.map((r) => r.id)).toEqual(['4']);
+
+    const orgVisible = (await service.findByUserId('oa-a')) as any[];
+    expect(orgVisible.map((r) => r.id)).toEqual(['4']);
+
+    const platformVisible = (await service.findByUserId('pa')) as any[];
+    expect(platformVisible.map((r) => r.id)).toEqual(['1', '2', '3', '4']);
   });
 });

@@ -1933,16 +1933,14 @@ export class MiniappLifecycleHelper {
       const testBuildType =
         testApkBuildMode();
 
-      if (app.ownerId) {
-        await this.notificationsService.createNotification(
-          app.ownerId,
-          'Staged Revision Test Build Started',
-          `Test build compilation (${releaseVersion}) initiated for staged revision of "${app.name}". Live version remains active.`,
-          'BUILD_STARTED',
-          app.id,
-          { releaseVersion, version: releaseVersion, buildType: testBuildType, miniAppSet: 'test' },
-        );
-      }
+      await this.notificationsService.notifyAdmins(
+        'Staged Revision Test Build Started',
+        `Test build compilation (${releaseVersion}) initiated for staged revision of "${app.name}". Live version remains active.`,
+        'BUILD_STARTED',
+        undefined,
+        { releaseVersion, version: releaseVersion, buildType: testBuildType, miniAppSet: 'test' },
+        { roles: ['SUPER_ADMIN', 'PLATFORM_ADMIN'] },
+      );
 
       try {
         const jenkinsResult = await this.jenkinsService.triggerSuperAppBuild({
@@ -2122,23 +2120,21 @@ export class MiniappLifecycleHelper {
     await persistAppVersions(this.miniappRepository, app);
     await this.runs?.syncBuildFromApp(app, { buildType: 'debug' }, actorId);
 
-    // Dispatch explicit BUILDING status notification
+    // Dispatch explicit BUILDING status notification (Platform Admins only)
     const testBuildType = testApkBuildMode();
-    if (app.ownerId) {
-      await this.notificationsService.createNotification(
-        app.ownerId,
-        'SuperApp Test Build Started',
-        `SuperApp test build (${releaseVersion}) compilation initiated on Jenkins for MiniApp "${app.name}". Artifacts will be published to Nexus upon completion.`,
-        'BUILD_STARTED',
-        app.id,
-        {
-          releaseVersion,
-          version: releaseVersion,
-          buildType: testBuildType,
-          miniAppSet: 'test',
-        },
-      );
-    }
+    await this.notificationsService.notifyAdmins(
+      'SuperApp Test Build Started',
+      `SuperApp test build (${releaseVersion}) compilation initiated on Jenkins for MiniApp "${app.name}". Artifacts will be published to Nexus upon completion.`,
+      'BUILD_STARTED',
+      undefined,
+      {
+        releaseVersion,
+        version: releaseVersion,
+        buildType: testBuildType,
+        miniAppSet: 'test',
+      },
+      { roles: ['SUPER_ADMIN', 'PLATFORM_ADMIN'] },
+    );
 
     try {
       await this.pipelinePacerService.paceBuildTrigger(app.name || app.appId);
@@ -3144,15 +3140,13 @@ export class MiniappLifecycleHelper {
       stages,
     });
 
-    if (app.ownerId) {
-      await this.notificationsService.createNotification(
-        app.ownerId,
-        'SuperApp Test Build Failed',
-        `Test build compilation (${releaseVersion}) for "${app.name}" failed: ${errorMessage}`,
-        'BUILD_FAILED',
-        app.id,
-        { releaseVersion, error: errorMessage },
-      );
-    }
+    await this.notificationsService.notifyAdmins(
+      'SuperApp Test Build Failed',
+      `Test build compilation (${releaseVersion}) for "${app.name}" failed: ${errorMessage}`,
+      'BUILD_FAILED',
+      undefined,
+      { releaseVersion, error: errorMessage, miniAppSet: 'test' },
+      { roles: ['SUPER_ADMIN', 'PLATFORM_ADMIN'] },
+    );
   }
 }

@@ -627,23 +627,6 @@ export class ReleaseAssemblyVerificationService {
           });
           if (appRecord) releaseAppRecords.push(appRecord);
           releaseConfigs.push(appRecord?.integrationConfig);
-
-          if (appRecord?.ownerId) {
-            await this.notificationsService.createNotification(
-              appRecord.ownerId,
-              'SuperApp Release Build in Progress',
-              `SuperApp official release build (${dto.releaseVersion}) has been triggered on Jenkins for MiniApp "${appRecord.name}". Artifacts will be available upon assembly completion.`,
-              'BUILD_STARTED',
-              appRecord.id,
-              {
-                releaseVersion: dto.releaseVersion,
-                version: dto.releaseVersion,
-                buildType: 'release',
-                miniAppSet: 'release',
-              },
-              true, // skipTelegram = true: send a single platform Telegram card below instead of one per app
-            );
-          }
         } catch (_) {}
       }
 
@@ -659,7 +642,7 @@ export class ReleaseAssemblyVerificationService {
           'SuperApp Release Build in Progress',
           `SuperApp official release build (${dto.releaseVersion}) has been triggered on Jenkins (${appSummary}).`,
           'BUILD_STARTED',
-          primary?.id,
+          undefined,
           {
             appName: appSummary,
             releaseVersion: dto.releaseVersion,
@@ -669,6 +652,7 @@ export class ReleaseAssemblyVerificationService {
             teamTelegramChatId:
               primary?.alertTelegramChatId || (primary as any)?.teamTelegramChatId,
           },
+          { roles: ['SUPER_ADMIN', 'PLATFORM_ADMIN'] },
         );
       }
 
@@ -1081,7 +1065,6 @@ export class ReleaseAssemblyVerificationService {
         body.filename ||
         (isReleaseBuild ? 'app-release.apk' : 'app-debug.apk');
 
-      const appOwnerMap = new Map<string, MiniApp[]>();
       let sharedFinalApkUrl = '';
       let sharedNexusUrl = '';
       let sharedEffectiveVersion = body.releaseVersion || 'v0.2.1';
@@ -1241,12 +1224,6 @@ export class ReleaseAssemblyVerificationService {
           }
         }
 
-        if (targetOwnerId) {
-          const list = appOwnerMap.get(targetOwnerId) || [];
-          list.push(app);
-          appOwnerMap.set(targetOwnerId, list);
-        }
-
         if (!isReleaseBuild) {
           const emailed = new Set<string>();
           const sandboxUrl = `${backofficeBase}/miniapps/${app.id}`;
@@ -1312,35 +1289,6 @@ export class ReleaseAssemblyVerificationService {
       }
 
       // Deliver single in-app notification per owner (skipTelegram = true so Telegram is not spammed)
-      for (const [ownerId, appsForOwner] of appOwnerMap.entries()) {
-        const primaryApp = appsForOwner[0];
-        const normVer = sharedEffectiveVersion.startsWith('v') ? sharedEffectiveVersion : `v${sharedEffectiveVersion}`;
-        const appNames = appsForOwner.map((a) => a.name).filter(Boolean).join(', ');
-        const ownerMsg = appsForOwner.length > 1
-          ? `SuperApp test build (${sharedEffectiveVersion}) is ready! Download the test APK (superapp-test-${normVer}.apk) or launch the Web Sandbox to verify ${appsForOwner.length} apps: ${appNames}.`
-          : `SuperApp test build (${sharedEffectiveVersion}) is ready! Download the test APK (superapp-test-${normVer}.apk) or launch the Web Sandbox to verify "${primaryApp.name}".`;
-
-        await this.notificationsService.createNotification(
-          ownerId,
-          'SuperApp Test Build Ready',
-          ownerMsg,
-          'TEST_BUILD_READY',
-          primaryApp.id,
-          {
-            appName: primaryApp.name || body.appName || 'superapp',
-            miniAppId: primaryApp.id,
-            releaseVersion: sharedEffectiveVersion,
-            version: sharedEffectiveVersion,
-            apkUrl: sharedFinalApkUrl,
-            nexusApkUrl: sharedNexusUrl,
-            buildType: body.buildType || 'debug',
-            teamTelegramChatId:
-              primaryApp.alertTelegramChatId || (primaryApp as any).teamTelegramChatId,
-          },
-          true, // skipTelegram = true: platform Telegram broadcast dispatched below once
-        );
-      }
-
       // Broadcast single platform-level Telegram card & APK binary
       if (buildingApps.length > 0) {
         const primaryApp = buildingApps[0];
@@ -1358,7 +1306,7 @@ export class ReleaseAssemblyVerificationService {
           broadcastTitle,
           broadcastMsg,
           'TEST_BUILD_READY',
-          primaryApp?.id,
+          undefined,
           {
             appName: primaryApp?.name || body.appName || 'superapp',
             miniAppId: primaryApp?.id,
@@ -1372,6 +1320,7 @@ export class ReleaseAssemblyVerificationService {
               primaryApp?.alertTelegramChatId ||
               (primaryApp as any)?.teamTelegramChatId,
           },
+          { roles: ['SUPER_ADMIN', 'PLATFORM_ADMIN'] },
         );
       } else {
         const effectiveVersion = body.releaseVersion || 'v0.2.1';
@@ -1408,7 +1357,7 @@ export class ReleaseAssemblyVerificationService {
             ? `SuperApp official release (${effectiveVersion}) is published to Sonatype Nexus and ready for download.`
             : `SuperApp test build (${effectiveVersion}, ${body.buildType || 'debug'}) is published to Sonatype Nexus and ready for download.`,
           'TEST_BUILD_READY',
-          fallbackApp?.id,
+          undefined,
           {
             appName: body.appName || fallbackApp?.name || 'superapp',
             miniAppId: fallbackApp?.id,
@@ -1421,6 +1370,7 @@ export class ReleaseAssemblyVerificationService {
               fallbackApp?.alertTelegramChatId ||
               (fallbackApp as any)?.teamTelegramChatId,
           },
+          { roles: ['SUPER_ADMIN', 'PLATFORM_ADMIN'] },
         );
       }
     } else {
@@ -1581,31 +1531,6 @@ export class ReleaseAssemblyVerificationService {
         );
       }
 
-      if (targetOwnerId) {
-        await this.notificationsService.createNotification(
-          targetOwnerId,
-          `SuperApp Build Failed: ${diagnosis.title} (${app.name || app.appId})`,
-          formatFailureMessage(diagnosis),
-          'BUILD_FAILED',
-          app.id,
-          failureNotificationMetadata(diagnosis, {
-            appName: app.name || body.appName || 'superapp',
-            miniAppId: app.id,
-            releaseVersion: effectiveVersion,
-            version: effectiveVersion,
-            buildType,
-            ...(isReleaseBuild ? { miniAppSet: 'release' } : {}),
-            error: errorMessage,
-            failedAt: new Date().toISOString(),
-            issueType: OPERATIONAL_ISSUE_TYPES.build,
-            detailsUrl,
-            teamTelegramChatId:
-              app.alertTelegramChatId || (app as any).teamTelegramChatId,
-          }),
-          true, // skipTelegram = true: single platform Telegram broadcast is dispatched below
-        );
-      }
-
       if (targetEmail) {
         try {
           await this.mailService.sendFailureDiagnosisEmail(
@@ -1642,12 +1567,12 @@ export class ReleaseAssemblyVerificationService {
       error: errorMessage,
     } as any);
 
-    // ALWAYS broadcast failure notification to all Super Admins, Back Office Notification Bell, and Telegram Ops Groups
+    // Broadcast failure notification to Platform Admins only (SUPER_ADMIN & PLATFORM_ADMIN)
     await this.notificationsService.notifyAdmins(
       `SuperApp Build Failed: ${cohortDiagnosis.title} (${effectiveVersion})`,
       formatFailureMessage(cohortDiagnosis),
       'BUILD_FAILED',
-      buildingApps[0]?.id,
+      undefined,
       failureNotificationMetadata(cohortDiagnosis, {
         appName,
         releaseVersion: effectiveVersion,
@@ -1657,10 +1582,11 @@ export class ReleaseAssemblyVerificationService {
         failedAt: new Date().toISOString(),
         detailsUrl: cohortDiagnosis.action?.url,
       }),
+      { roles: ['SUPER_ADMIN', 'PLATFORM_ADMIN'] },
     );
 
     this.logger.warn(
-      `Build ${effectiveVersion} reported ${body.status}: notified admins, owners, and ${buildingApps.length} app(s) transitioned to BUILD_FAILED (${errorMessage})`,
+      `Build ${effectiveVersion} reported ${body.status}: notified platform admins, and ${buildingApps.length} app(s) transitioned to BUILD_FAILED (${errorMessage})`,
     );
   }
 
@@ -1856,22 +1782,9 @@ export class ReleaseAssemblyVerificationService {
         stage: stages.preflight,
         stages,
       });
-
-      if (app.ownerId) {
-        await this.notificationsService.createNotification(
-          app.ownerId,
-          'SuperApp Build Failed',
-          `SuperApp release build (${releaseVersion}) failed: ${errorMessage}`,
-          'BUILD_FAILED',
-          app.id,
-          { releaseVersion, buildType: 'release', miniAppSet: 'release', error: errorMessage },
-          true, // skipTelegram = true: send one summary Telegram alert below
-        );
-      }
     }
 
     if (failedApps.length > 0 || miniAppIds.length > 0) {
-      const primary = failedApps[0];
       const appNames = failedApps.map((a) => a.name || a.appId).filter(Boolean);
       const appSummary =
         appNames.length > 1
@@ -1881,7 +1794,7 @@ export class ReleaseAssemblyVerificationService {
         `🚨 SuperApp Build Failed (${releaseVersion})`,
         `SuperApp release build (${releaseVersion}) failed: ${errorMessage}`,
         'BUILD_FAILED',
-        primary?.id,
+        undefined,
         {
           appName: appSummary,
           releaseVersion,
@@ -1891,6 +1804,7 @@ export class ReleaseAssemblyVerificationService {
           error: errorMessage,
           failedAt: new Date().toISOString(),
         },
+        { roles: ['SUPER_ADMIN', 'PLATFORM_ADMIN'] },
       );
     }
   }

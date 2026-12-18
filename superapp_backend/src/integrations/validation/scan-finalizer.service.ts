@@ -260,18 +260,30 @@ export class ScanFinalizerService {
         validationReport: app.validationReport,
       });
 
+      const passedTitle = hasPendingRevision
+        ? 'Revision Validation Passed'
+        : 'Automated Validation Passed';
+      const passedMessage = hasPendingRevision
+        ? `All configured ${method} security checks for pending revision passed (${score}/100). Live version remains active.`
+        : initialStatuses.includes(app.lifecycleStatus)
+          ? `All configured ${method} security checks passed successfully (${score}/100). Ready for review in PENDING_REVIEW.`
+          : `All configured ${method} security checks passed (${score}/100). Status remains ${app.lifecycleStatus}.`;
+
       await this.notificationsService.createNotification(
         app.ownerId || '',
-        hasPendingRevision
-          ? 'Revision Validation Passed'
-          : 'Automated Validation Passed',
-        hasPendingRevision
-          ? `All configured ${method} security checks for pending revision passed (${score}/100). Live version remains active.`
-          : initialStatuses.includes(app.lifecycleStatus)
-            ? `All configured ${method} security checks passed successfully (${score}/100). Ready for review in PENDING_REVIEW.`
-            : `All configured ${method} security checks passed (${score}/100). Status remains ${app.lifecycleStatus}.`,
+        passedTitle,
+        passedMessage,
         'VALIDATION_SUCCESS',
         app.id,
+      );
+
+      await this.notificationsService.notifyAdmins(
+        passedTitle,
+        `${app.name || app.appId}: ${passedMessage}`,
+        'VALIDATION_SUCCESS',
+        app.id,
+        undefined,
+        { skipTelegram: true, excludeUserIds: [app.ownerId] },
       );
 
       const targetPassedEmail =

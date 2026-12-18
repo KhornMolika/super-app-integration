@@ -662,18 +662,30 @@ export class ValidationCallbackController {
         );
       }
 
+      const passedTitle = hasPendingRevision
+        ? 'Revision Validation Passed'
+        : 'Automated Validation Passed';
+      const passedMessage = hasPendingRevision
+        ? `${app.name || 'MiniApp'} revision passed automated ${dto.method} validation (Score: ${dto.score}/100). Live version remains active.`
+        : initialStatuses.includes(app.lifecycleStatus)
+          ? `${app.name || 'MiniApp'} passed automated ${dto.method} security validation (Score: ${dto.score}/100) and is now Pending review.`
+          : `${app.name || 'MiniApp'} security re-scan passed (${dto.score}/100). Status remains ${app.lifecycleStatus}.`;
+
       await this.notificationsService.createNotification(
         app.ownerId || '',
-        hasPendingRevision
-          ? 'Revision Validation Passed'
-          : 'Automated Validation Passed',
-        hasPendingRevision
-          ? `${app.name || 'MiniApp'} revision passed automated ${dto.method} validation (Score: ${dto.score}/100). Live version remains active.`
-          : initialStatuses.includes(app.lifecycleStatus)
-            ? `${app.name || 'MiniApp'} passed automated ${dto.method} security validation (Score: ${dto.score}/100) and is now Pending review.`
-            : `${app.name || 'MiniApp'} security re-scan passed (${dto.score}/100). Status remains ${app.lifecycleStatus}.`,
+        passedTitle,
+        passedMessage,
         'REVIEW_STARTED',
         app.id,
+      );
+
+      await this.notificationsService.notifyAdmins(
+        passedTitle,
+        passedMessage,
+        'REVIEW_STARTED',
+        app.id,
+        undefined,
+        { skipTelegram: true, excludeUserIds: [app.ownerId] },
       );
 
       const targetEmail =

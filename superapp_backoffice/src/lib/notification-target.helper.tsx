@@ -6,17 +6,20 @@ export interface NotificationTarget {
   href: string;
   isExternal: boolean;
   actionText?: string;
+  /** True when the notification has no entity-specific destination and falls back to /notifications. */
+  isFallback?: boolean;
 }
 
 export function getNotificationTarget(item: NotificationItem): NotificationTarget {
   const metadata = item.metadata || item.data || {};
+  const typeAndTitle = `${item.type || ''} ${item.title || ''}`.toLowerCase();
 
   // 1. Explicit link or URL in metadata
   const link = metadata.link || metadata.url || metadata.targetUrl || metadata.actionUrl;
   if (link && typeof link === 'string') {
     const isExt = link.startsWith('http://') || link.startsWith('https://');
     return {
-      label: 'Open External Link',
+      label: isExt ? 'Open Link' : 'View Resource',
       href: link,
       isExternal: isExt,
       actionText: 'Open Resource',
@@ -27,7 +30,7 @@ export function getNotificationTarget(item: NotificationItem): NotificationTarge
   const downloadUrl = metadata.apkUrl || metadata.downloadUrl || metadata.nexusUrl;
   if (downloadUrl && typeof downloadUrl === 'string') {
     return {
-      label: 'Download APK Package',
+      label: 'Download APK',
       href: downloadUrl,
       isExternal: true,
       actionText: 'Download Artifact',
@@ -47,27 +50,74 @@ export function getNotificationTarget(item: NotificationItem): NotificationTarge
     metadata.target === 'superapp';
 
   if (isSuperApp) {
-    if (downloadUrl && typeof downloadUrl === 'string') {
+    const isStoreRelease =
+      metadata.buildMode === 'store' ||
+      item.type?.includes('STORE_RELEASE');
+    return isStoreRelease
+      ? {
+          label: 'Store Releases',
+          href: '/releases',
+          isExternal: false,
+          actionText: 'View Store Releases',
+        }
+      : {
+          label: 'Internal Builds',
+          href: '/releases/internal-builds',
+          isExternal: false,
+          actionText: 'View Internal Builds',
+        };
+  }
+
+  // 4. MiniApp Details & sub-pages (valid ID only - prevent /miniapps/superapp)
+  if (rawAppId && rawAppId !== 'superapp') {
+    const appName = item.miniApp?.name || metadata.miniAppName;
+    if (typeAndTitle.includes('remediation')) {
       return {
-        label: 'Download APK Package',
-        href: downloadUrl,
-        isExternal: true,
-        actionText: 'Download Artifact',
+        label: appName ? `${appName} · Remediation` : 'Remediation',
+        href: `/miniapps/${rawAppId}/remediation`,
+        isExternal: false,
+        actionText: 'View Remediation',
+      };
+    }
+    if (
+      typeAndTitle.includes('security') ||
+      typeAndTitle.includes('scan') ||
+      typeAndTitle.includes('vulnerab') ||
+      typeAndTitle.includes('issue')
+    ) {
+      return {
+        label: appName ? `${appName} · Security` : 'Security Scan',
+        href: `/miniapps/${rawAppId}/security`,
+        isExternal: false,
+        actionText: 'View Security',
+      };
+    }
+    if (typeAndTitle.includes('pipeline') || typeAndTitle.includes('deploy')) {
+      return {
+        label: appName ? `${appName} · Pipeline` : 'Build Pipeline',
+        href: `/miniapps/${rawAppId}/pipeline`,
+        isExternal: false,
+        actionText: 'View Pipeline',
+      };
+    }
+    if (typeAndTitle.includes('legal') || typeAndTitle.includes('privacy') || typeAndTitle.includes('terms')) {
+      return {
+        label: appName ? `${appName} · Legal` : 'Legal & Compliance',
+        href: `/miniapps/${rawAppId}/legal`,
+        isExternal: false,
+        actionText: 'View Legal',
+      };
+    }
+    if (typeAndTitle.includes('report')) {
+      return {
+        label: appName ? `${appName} · Reports` : 'Reports',
+        href: `/miniapps/${rawAppId}/reports`,
+        isExternal: false,
+        actionText: 'View Reports',
       };
     }
     return {
-      label: 'Notifications Center',
-      href: '/notifications',
-      isExternal: false,
-      actionText: 'View Notification',
-    };
-  }
-
-  // 4. MiniApp Details (valid ID only - prevent /miniapps/superapp)
-  if (rawAppId && rawAppId !== 'superapp') {
-    const appName = item.miniApp?.name || metadata.miniAppName;
-    return {
-      label: appName ? `${appName} Dashboard` : 'MiniApp Details',
+      label: appName ? `${appName}` : 'MiniApp Details',
       href: `/miniapps/${rawAppId}`,
       isExternal: false,
       actionText: 'View MiniApp',
@@ -82,6 +132,23 @@ export function getNotificationTarget(item: NotificationItem): NotificationTarge
     item.title?.toLowerCase().includes('capability') ||
     item.title?.toLowerCase().includes('proposal')
   ) {
+    const requestId = metadata.requestId || metadata.proposalId;
+    if (requestId) {
+      return {
+        label: 'Capability Request',
+        href: `/capabilities/requests/${requestId}`,
+        isExternal: false,
+        actionText: 'Review Request',
+      };
+    }
+    if (metadata.capabilityId) {
+      return {
+        label: 'Capability Details',
+        href: `/capabilities/${metadata.capabilityId}`,
+        isExternal: false,
+        actionText: 'View Capability',
+      };
+    }
     return {
       label: 'Capability Proposals',
       href: '/capabilities',
@@ -103,19 +170,20 @@ export function getNotificationTarget(item: NotificationItem): NotificationTarge
   // 7. Audit logs
   if (item.type?.includes('AUDIT') || item.title?.toLowerCase().includes('audit')) {
     return {
-      label: 'Audit Trail Logs',
+      label: 'Audit Logs',
       href: '/audit-logs',
       isExternal: false,
       actionText: 'View Audit Logs',
     };
   }
 
-  // 8. Default back to notifications
+  // 8. Default fallback
   return {
-    label: 'Notifications Center',
+    label: 'Notifications',
     href: '/notifications',
     isExternal: false,
     actionText: 'All Notifications',
+    isFallback: true,
   };
 }
 

@@ -14,6 +14,8 @@ import { createPaginatedResponse } from '../common/utils/pagination.util';
 import { escapeLikeString } from '../common/utils/sql.util';
 import { SortOrder } from '../common/dto/pagination-query.dto';
 
+export const PLATFORM_ADMIN_ROLES = ['SUPER_ADMIN', 'PLATFORM_ADMIN'];
+
 @Injectable()
 export class NotificationsService {
   private readonly logger = new Logger(NotificationsService.name);
@@ -255,6 +257,36 @@ export class NotificationsService {
     }
   }
 
+  private async isPlatformAdminUser(userId: string): Promise<boolean> {
+    const user = await this.userRepository.findOne({
+      where: { id: userId },
+      relations: { staffProfile: { role: true } },
+    });
+    if (!user) return false;
+    return adminReaches(user, PLATFORM_ADMIN_ROLES, undefined);
+  }
+
+  private static isPlatformOnlyNotification(n: Pick<Notification, 'type' | 'title'>): boolean {
+    const type = (n.type || '').toUpperCase();
+    if (
+      type === 'TEST_BUILD_READY' ||
+      type.startsWith('STORE_PUBLISH_') ||
+      type === 'MINIAPP_ARCHIVE_REQUESTED' ||
+      type === 'MINIAPP_ROLLBACK_REQUESTED'
+    ) {
+      return true;
+    }
+    const title = n.title || '';
+    return (
+      title.startsWith('SuperApp ') ||
+      title.startsWith('🚀 SuperApp ') ||
+      title.startsWith('🚨 SuperApp ') ||
+      title.includes('Test Build') ||
+      title.includes('Release Build') ||
+      title.includes('Store Publish')
+    );
+  }
+
   async findByUserId(
     userId: string,
     query?: QueryNotificationsDto,
@@ -265,13 +297,18 @@ export class NotificationsService {
         : [];
     }
 
+    const canSeePlatformAlerts = await this.isPlatformAdminUser(userId);
+
     if (!query) {
-      return this.notificationRepository.find({
+      const rows = await this.notificationRepository.find({
         where: { userId },
         relations: { miniApp: true },
         order: { createdAt: 'DESC' },
         take: 100,
       });
+      return canSeePlatformAlerts
+        ? rows
+        : rows.filter((r) => !NotificationsService.isPlatformOnlyNotification(r));
     }
 
     const {
@@ -288,6 +325,15 @@ export class NotificationsService {
       .createQueryBuilder('notification')
       .leftJoinAndSelect('notification.miniApp', 'miniApp')
       .where('notification.userId = :userId', { userId });
+
+    if (!canSeePlatformAlerts) {
+      qb.andWhere(
+        `UPPER(notification.type) NOT IN ('TEST_BUILD_READY', 'STORE_PUBLISH_STARTED', 'STORE_PUBLISH_SUCCEEDED', 'STORE_PUBLISH_FAILED', 'MINIAPP_ARCHIVE_REQUESTED', 'MINIAPP_ROLLBACK_REQUESTED')`,
+      );
+      qb.andWhere(
+        `notification.title NOT LIKE 'SuperApp %' AND notification.title NOT LIKE '🚀 SuperApp %' AND notification.title NOT LIKE '🚨 SuperApp %' AND notification.title NOT LIKE '%Test Build%' AND notification.title NOT LIKE '%Release Build%' AND notification.title NOT LIKE '%Store Publish%'`,
+      );
+    }
 
     if (isRead !== undefined) {
       qb.andWhere('notification.isRead = :isRead', { isRead });
