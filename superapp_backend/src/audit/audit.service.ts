@@ -287,7 +287,7 @@ export class AuditService implements OnApplicationBootstrap {
           'WHERE scope_sp."identityId"::text = log."actorId" AND scope_sp."organizationId" = :scopeOrgId) ' +
           'OR (log."resourceType" = :scopeAppType AND EXISTS (SELECT 1 FROM "mini_apps" scope_app ' +
           'WHERE scope_app."id"::text = log."resourceId" AND scope_app."organizationId" = :scopeOrgId)) ' +
-          'OR (log."resourceType" = :scopeOrgType AND log."resourceId" = :scopeOrgId))',
+          'OR (log."resourceType" = :scopeOrgType AND log."resourceId" = CAST(:scopeOrgId AS text)))',
         {
           scopeOrgId: orgId,
           scopeAppType: 'MiniApp',

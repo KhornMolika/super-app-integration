@@ -303,57 +303,68 @@ export function UserProfileCard({
   };
 
   return (
-    <div className="space-y-6">
-      {/* 1. Hero Profile Card */}
-      <Card className="p-6 sm:p-8 rounded-3xl">
-
-        <div className="relative flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-          {/* Avatar and Primary Identity Info */}
-          <div className="flex flex-col sm:flex-row items-start sm:items-center gap-5 sm:gap-6 min-w-0">
-            {/* Vibrant Avatar with Online Dot */}
-            <div className="relative shrink-0">
+    <div className="space-y-5">
+      {/* Top 2-Column Section: Identity + Alerts & Channels */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+        {/* Left (8/12): Identity & Account Actions */}
+        <Card className="lg:col-span-8 p-6 rounded-2xl flex flex-col justify-between gap-6">
+          <div className="flex flex-col sm:flex-row items-start sm:items-center gap-5 min-w-0">
+            <button
+              type="button"
+              onClick={handleOpenEdit}
+              title="Change profile photo"
+              className="relative shrink-0 group cursor-pointer rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40"
+            >
               <UserAvatar
                 name={userDisplayName}
                 email={user?.email}
                 avatarUrl={user?.avatarUrl}
                 size="xl"
-                className="w-20 h-20 sm:w-22 sm:h-22"
-                textClassName="text-2xl sm:text-3xl font-extrabold"
+                className="w-20 h-20"
+                textClassName="text-2xl font-bold"
                 gradient="bg-gradient-to-tr from-brand-600 via-indigo-600 to-violet-500 text-white"
-                ring="ring-4 ring-white/10 dark:ring-slate-800"
-                shadow="shadow-lg"
+                ring="ring-2 ring-slate-100 dark:ring-slate-800"
+                shadow="shadow-sm"
               />
               <span
-                className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-emerald-500 ring-4 ring-white dark:ring-slate-900 flex items-center justify-center shadow-xs"
-                title="Account Active & Verified"
-              >
-                <CheckIcon className="w-3 h-3 text-white stroke-[3]" />
-              </span>
-            </div>
+                className={`absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full ring-2 ring-white dark:ring-slate-900 ${
+                  isAccountActive ? 'bg-emerald-500' : 'bg-rose-500'
+                }`}
+                title={isAccountActive ? 'Active' : 'Inactive'}
+              />
+            </button>
 
-            {/* Names & Metadata */}
-            <div className="space-y-2 min-w-0">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <h3 className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight truncate">
+            <div className="space-y-2 min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tracking-tight truncate">
                   {userDisplayName}
                 </h3>
-                <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border ${roleBadgeStyle}`}>
+                <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold border ${roleBadgeStyle}`}>
                   <ShieldCheckIcon className="w-3.5 h-3.5" />
                   <span>{roleBadgeLabel}</span>
                 </span>
+                <span
+                  className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-medium border ${
+                    isAccountActive
+                      ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
+                      : 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20'
+                  }`}
+                >
+                  <span className={`w-1.5 h-1.5 rounded-full ${isAccountActive ? 'bg-emerald-500' : 'bg-rose-500'}`} />
+                  <span>{isAccountActive ? 'Active' : 'Inactive'}</span>
+                </span>
               </div>
 
-              {/* Subtitle: Email & Position */}
-              <div className="flex flex-wrap items-center gap-y-1 gap-x-3 text-xs text-slate-500 dark:text-slate-400">
+              <div className="flex flex-wrap items-center gap-y-1 gap-x-2.5 text-xs text-slate-500 dark:text-slate-400">
                 {userEmail && (
-                  <div className="flex items-center gap-1.5">
+                  <span className="inline-flex items-center gap-1.5 font-mono text-slate-700 dark:text-slate-300">
                     <MailIcon className="w-3.5 h-3.5 text-slate-400" />
-                    <span className="font-mono text-slate-700 dark:text-slate-300">{userEmail}</span>
-                  </div>
+                    {userEmail}
+                  </span>
                 )}
                 {userPosition && (
                   <>
-                    <span className="text-slate-300 dark:text-slate-700">•</span>
+                    <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
                     <span className="font-medium text-slate-700 dark:text-slate-300">{userPosition}</span>
                   </>
                 )}
@@ -361,12 +372,11 @@ export function UserProfileCard({
             </div>
           </div>
 
-          {/* Top Actions */}
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0 pt-2 lg:pt-0">
+          <div className="flex flex-wrap items-center gap-2.5 pt-4 border-t border-slate-100 dark:border-slate-800">
             <Button
               type="button"
               onClick={handleOpenEdit}
-              className="bg-brand-600 hover:bg-brand-500 text-white font-bold text-xs h-9 px-4 rounded-xl shadow-md transition-all cursor-pointer flex items-center gap-2"
+              className="bg-brand-600 hover:bg-brand-700 text-white font-semibold text-xs h-9 px-4 rounded-xl shadow-xs transition-colors cursor-pointer flex items-center gap-2"
             >
               <UserIcon className="w-3.5 h-3.5" />
               <span>Edit Profile</span>
@@ -376,162 +386,158 @@ export function UserProfileCard({
               type="button"
               variant="outline"
               onClick={handleOpenPasswordModal}
-              className="text-xs h-9 px-3.5 rounded-xl border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800/80 font-semibold flex items-center gap-2 cursor-pointer"
+              className="text-xs h-9 px-3.5 rounded-xl border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 font-semibold flex items-center gap-2 cursor-pointer"
             >
               <LockIcon className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
               <span>Change Password</span>
             </Button>
-
-            {userEmail && (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={handleOpenEmailModal}
-                disabled={sendingTestEmail}
-                className="text-xs h-9 px-3.5 rounded-xl border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800/80 font-semibold flex items-center gap-2 cursor-pointer"
-              >
-                <MailIcon className={`w-3.5 h-3.5 text-brand-500 ${sendingTestEmail ? 'animate-spin' : ''}`} />
-                <span>{sendingTestEmail ? 'Sending...' : 'Send Test Email'}</span>
-              </Button>
-            )}
           </div>
-        </div>
-      </Card>
+        </Card>
 
-      {/* 2. Account & Profile Details */}
-      <Card className="p-6 sm:p-7 rounded-3xl flex flex-col justify-between">
-            <div>
-              <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-lg bg-brand-500/10 text-brand-600 dark:text-brand-400 flex items-center justify-center">
-                    <ShieldCheckIcon className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                      Account &amp; Profile Details
-                    </h4>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Organization, staff metadata, and access permissions
-                    </p>
-                  </div>
-                </div>
+        {/* Right (4/12): Alerts & Channels */}
+        <Card className="lg:col-span-4 p-6 rounded-2xl flex flex-col justify-between gap-4">
+          <div className="space-y-3">
+            <div className="flex items-center justify-between pb-2.5 border-b border-slate-100 dark:border-slate-800">
+              <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                Alerts &amp; Channels
+              </h4>
+              <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                {isConnected ? '3 active' : '2 active'}
+              </span>
+            </div>
+
+            <div className="divide-y divide-slate-100 dark:divide-slate-800/70 text-xs">
+              <div className="py-2 flex items-center justify-between gap-3">
+                <span className="text-slate-500 dark:text-slate-400">In-App</span>
+                <span className="inline-flex items-center gap-1.5 font-medium text-emerald-600 dark:text-emerald-400">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                  Active
+                </span>
               </div>
 
-              {/* Specification Rows */}
-              <div className="divide-y divide-slate-100 dark:divide-slate-800/70 text-xs mt-2">
-                {userId && (
-                  <div className="py-3 flex items-center justify-between gap-4">
-                    <span className="text-slate-500 dark:text-slate-400 font-medium">User ID</span>
+              <div className="py-2 flex items-center justify-between gap-3">
+                <span className="text-slate-500 dark:text-slate-400">Email</span>
+                <div className="flex items-center gap-2.5">
+                  <span className="inline-flex items-center gap-1.5 font-medium text-emerald-600 dark:text-emerald-400">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                    {userEmail ? 'Verified' : 'Not set'}
+                  </span>
+                  {userEmail && (
                     <button
                       type="button"
-                      onClick={handleCopyId}
-                      className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md font-mono text-xs bg-slate-100 hover:bg-slate-200 dark:bg-slate-800/80 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 transition-colors cursor-pointer border border-slate-200/60 dark:border-slate-700/60"
-                      title="Click to copy full User ID"
+                      onClick={handleOpenEmailModal}
+                      disabled={sendingTestEmail}
+                      className="text-[11px] font-semibold text-brand-600 dark:text-brand-400 hover:underline cursor-pointer disabled:opacity-50"
                     >
-                      <span>{userId}</span>
-                      <CopyIcon className="w-3 h-3 text-slate-400 shrink-0" />
-                      {copiedId && <span className="text-emerald-500 font-bold ml-0.5">Copied!</span>}
+                      {sendingTestEmail ? 'Sending...' : 'Test'}
                     </button>
-                  </div>
-                )}
-
-                <div className="py-3 flex items-center justify-between gap-4">
-                  <span className="text-slate-500 dark:text-slate-400 font-medium">Organization</span>
-                  <div className="flex items-center gap-2 text-right">
-                    <span className="font-semibold text-slate-800 dark:text-slate-200">{orgName}</span>
-                    {orgCode && (
-                      <span className="px-1.5 py-0.5 rounded font-mono text-[11px] bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/70 dark:border-slate-700/70">
-                        {orgCode}
-                      </span>
-                    )}
-                  </div>
+                  )}
                 </div>
+              </div>
 
-                <div className="py-3 flex items-center justify-between gap-4">
-                  <span className="text-slate-500 dark:text-slate-400 font-medium">Position / Title</span>
-                  <span className="font-semibold text-slate-800 dark:text-slate-200 text-right">
-                    {userPosition || '—'}
-                  </span>
-                </div>
-
-                <div className="py-3 flex items-center justify-between gap-4">
-                  <span className="text-slate-500 dark:text-slate-400 font-medium">Staff ID</span>
-                  <span className="font-mono text-slate-800 dark:text-slate-200 text-right">
-                    {userStaffId || '—'}
-                  </span>
-                </div>
-
-                <div className="py-3 flex items-center justify-between gap-4">
-                  <span className="text-slate-500 dark:text-slate-400 font-medium">Phone Number</span>
-                  <span className="font-mono text-slate-800 dark:text-slate-200 text-right">
-                    {userPhone || '—'}
-                  </span>
-                </div>
-
-                <div className="py-3 flex items-center justify-between gap-4">
-                  <span className="text-slate-500 dark:text-slate-400 font-medium">Account Type</span>
-                  <span className="font-semibold text-slate-800 dark:text-slate-200 text-right">
-                    {accountTypeLabel}
-                  </span>
-                </div>
-
-                <div className="py-3 flex items-center justify-between gap-4">
-                  <span className="text-slate-500 dark:text-slate-400 font-medium">Account Status</span>
-                  <span
-                    className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-semibold border ${
-                      isAccountActive
-                        ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
-                        : 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20'
-                    }`}
+              <div className="py-2 flex items-center justify-between gap-3">
+                <span className="text-slate-500 dark:text-slate-400">Telegram</span>
+                <div className="flex items-center gap-2.5">
+                  {isConnected ? (
+                    <span className="inline-flex items-center gap-1.5 font-mono text-emerald-600 dark:text-emerald-400 font-medium">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                      {telegramStatus?.user?.telegramUsername ? `@${telegramStatus.user.telegramUsername}` : 'Connected'}
+                    </span>
+                  ) : (
+                    <span className="text-slate-400 dark:text-slate-500">Not connected</span>
+                  )}
+                  <Link
+                    href="/settings/telegram"
+                    className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-brand-600 dark:text-brand-400 hover:underline"
                   >
-                    <span className={`w-1.5 h-1.5 rounded-full ${isAccountActive ? 'bg-emerald-500' : 'bg-rose-500'}`} />
-                    <span>{isAccountActive ? 'Active' : 'Inactive'}</span>
-                  </span>
+                    <span>Configure</span>
+                    <ArrowRightIcon className="w-3 h-3" />
+                  </Link>
                 </div>
-
-                <div className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <span className="text-slate-500 dark:text-slate-400 font-medium shrink-0">Access Scope</span>
-                  <span className="text-slate-700 dark:text-slate-300 font-medium sm:text-right leading-relaxed">
-                    {accessScopeLabel}
-                  </span>
-                </div>
-
-                <div className="py-3 flex items-center justify-between gap-4">
-                  <span className="text-slate-500 dark:text-slate-400 font-medium">Telegram Alerts</span>
-                  <div className="flex items-center gap-3">
-                    {isConnected ? (
-                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                        <span className="font-mono">
-                          {telegramStatus?.user?.telegramUsername ? `@${telegramStatus.user.telegramUsername}` : 'Connected'}
-                        </span>
-                      </span>
-                    ) : (
-                      <span className="text-slate-400 dark:text-slate-500">Not connected</span>
-                    )}
-                    <Link
-                      href="/settings/telegram"
-                      className="inline-flex items-center gap-1 text-xs font-semibold text-brand-600 dark:text-brand-400 hover:underline"
-                    >
-                      <span>Configure</span>
-                      <ArrowRightIcon className="w-3.5 h-3.5" />
-                    </Link>
-                  </div>
-                </div>
-
-                {memberSince && (
-                  <div className="py-3 flex items-center justify-between gap-4">
-                    <span className="text-slate-500 dark:text-slate-400 font-medium">Member Since</span>
-                    <span className="font-medium text-slate-800 dark:text-slate-200 text-right">{memberSince}</span>
-                  </div>
-                )}
               </div>
             </div>
+          </div>
+        </Card>
+      </div>
 
-            <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 text-xs text-slate-400">
-              <span>Account updates synchronized in real time.</span>
+      {/* Account Details (2–4 Column Grid) */}
+      <Card className="p-6 rounded-2xl">
+        <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100 pb-3.5 border-b border-slate-100 dark:border-slate-800">
+          Account Details
+        </h4>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-y-5 gap-x-8 pt-4 text-xs">
+          <div className="space-y-1 sm:col-span-2 lg:col-span-1">
+            <span className="text-slate-500 dark:text-slate-400 block">Organization</span>
+            <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 font-semibold text-slate-900 dark:text-slate-100 leading-snug">
+              <span className="break-words">{orgName}</span>
+              {orgCode && (
+                <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
+                  ({orgCode})
+                </span>
+              )}
             </div>
-          </Card>
+          </div>
+
+          <div className="space-y-1">
+            <span className="text-slate-500 dark:text-slate-400 block">Position</span>
+            <span className="font-semibold text-slate-900 dark:text-slate-100 block truncate">
+              {userPosition || '—'}
+            </span>
+          </div>
+
+          <div className="space-y-1">
+            <span className="text-slate-500 dark:text-slate-400 block">Staff ID</span>
+            <span className="font-mono tabular-nums font-semibold text-slate-900 dark:text-slate-100 block">
+              {userStaffId || '—'}
+            </span>
+          </div>
+
+          <div className="space-y-1">
+            <span className="text-slate-500 dark:text-slate-400 block">Phone</span>
+            <span className="font-mono tabular-nums font-semibold text-slate-900 dark:text-slate-100 block">
+              {userPhone || '—'}
+            </span>
+          </div>
+
+          <div className="space-y-1">
+            <span className="text-slate-500 dark:text-slate-400 block">Account type</span>
+            <span className="font-semibold text-slate-900 dark:text-slate-100 block">
+              {accountTypeLabel}
+            </span>
+          </div>
+
+          <div className="space-y-1 sm:col-span-2 lg:col-span-1">
+            <span className="text-slate-500 dark:text-slate-400 block">Access scope</span>
+            <span className="font-medium text-slate-800 dark:text-slate-200 block leading-snug">
+              {accessScopeLabel}
+            </span>
+          </div>
+
+          <div className="space-y-1">
+            <span className="text-slate-500 dark:text-slate-400 block">Member since</span>
+            <span className="font-semibold tabular-nums text-slate-900 dark:text-slate-100 block">
+              {memberSince || '—'}
+            </span>
+          </div>
+
+          {userId && (
+            <div className="space-y-1">
+              <span className="text-slate-500 dark:text-slate-400 block">User ID</span>
+              <button
+                type="button"
+                onClick={handleCopyId}
+                className="inline-flex items-center gap-1.5 font-mono text-xs text-slate-700 dark:text-slate-300 hover:text-brand-600 dark:hover:text-brand-400 transition-colors cursor-pointer max-w-full"
+                title="Click to copy full User ID"
+              >
+                <span className="truncate">{userId}</span>
+                <CopyIcon className="w-3 h-3 text-slate-400 shrink-0" />
+                {copiedId && <span className="text-emerald-500 font-semibold">Copied</span>}
+              </button>
+            </div>
+          )}
+        </div>
+      </Card>
 
       {/* Edit Profile Modal */}
       {isEditModalOpen && typeof document !== 'undefined' && createPortal(

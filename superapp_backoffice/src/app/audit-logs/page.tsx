@@ -2,7 +2,6 @@
 
 import React, { useState, useEffect, useCallback, useMemo, Suspense } from 'react';
 import { useRouter, usePathname, useSearchParams } from 'next/navigation';
-import { createPortal } from 'react-dom';
 import { ProtectedRoute } from '@/components/ProtectedRoute';
 import { useAuth } from '@/lib/auth';
 import { auditLogsApi, AuditLog, unwrapData, unwrapMeta, PaginationMeta } from '@/api';
@@ -94,7 +93,7 @@ function AuditLogsContent() {
     hasPreviousPage: false,
   });
 
-  const [selectedLog, setSelectedLog] = useState<AuditLog | null>(null);
+  // Detail navigation handled via /audit-logs/[id]
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
@@ -526,7 +525,7 @@ function AuditLogsContent() {
           searchValue={searchQuery}
           onSearchChange={setSearchQuery}
           searchPlaceholder="Search audit trail by actor, resource..."
-          onRowClick={(log) => setSelectedLog(log)}
+          onRowClick={(log) => router.push(`/audit-logs/${log.id}`)}
           filters={[
             {
               id: 'action',
@@ -586,121 +585,6 @@ function AuditLogsContent() {
           emptySubMessage="Try adjusting your keyword or action filter to locate system security events"
           paginationProps={paginationProps}
         />
-
-        {/* Audit Log Detail Inspector Modal */}
-        {mounted && selectedLog && createPortal(
-          <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/70 backdrop-blur-md p-4 sm:p-6 overflow-y-auto animate-in fade-in duration-200">
-            <div
-              className="fixed inset-0"
-              onClick={() => setSelectedLog(null)}
-            />
-            <div className="relative bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 max-w-3xl w-full max-h-[85vh] overflow-y-auto p-6 shadow-2xl flex flex-col z-10 animate-in zoom-in-95 duration-200 my-auto">
-              <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800 mb-4">
-                <div>
-                  <h3 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                    <DocumentTextIcon className="w-5 h-5 text-brand-600 dark:text-brand-400" />
-                    <span>Audit Event Inspector</span>
-                  </h3>
-                  <p className="text-xs text-slate-500 font-mono mt-0.5">ID: {selectedLog.id}</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setSelectedLog(null)}
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-                >
-                  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                  </svg>
-                </button>
-              </div>
-
-              <div className="space-y-4 text-sm">
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 p-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700/50">
-                  <div>
-                    <span className="text-xs text-slate-400 uppercase font-semibold">Action Event</span>
-                    <div className="font-bold text-slate-800 dark:text-slate-100 mt-0.5">
-                      {selectedLog.action}
-                    </div>
-                  </div>
-                  <div>
-                    <span className="text-xs text-slate-400 uppercase font-semibold">Actor Name</span>
-                    <div className="font-bold text-slate-800 dark:text-slate-100 mt-0.5 truncate">
-                      {selectedLog.actorName ||
-                        selectedLog.newValue?.owner?.name ||
-                        (selectedLog.actorId === 'admin'
-                          ? 'System Administrator'
-                          : selectedLog.actorId === 'system'
-                          ? 'System Engine'
-                          : 'Operator')}
-                    </div>
-                    <div className="text-xs text-slate-500 dark:text-slate-400 font-mono truncate">
-                      {selectedLog.actorEmail || (selectedLog.actorId ? `ID: ${selectedLog.actorId.substring(0, 8)}...` : 'System')}
-                    </div>
-                    {selectedLog.actorRole && (
-                      <span
-                        className={`inline-flex mt-1 px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border ${getRoleBadgeClass(
-                          selectedLog.actorRole
-                        )}`}
-                      >
-                        {selectedLog.actorRole}
-                      </span>
-                    )}
-                  </div>
-                  <div>
-                    <span className="text-xs text-slate-400 uppercase font-semibold">Resource</span>
-                    <div className="font-bold text-slate-800 dark:text-slate-100 mt-0.5">
-                      {selectedLog.resourceType}
-                    </div>
-                    {selectedLog.resourceId && (
-                      <div className="text-xs text-slate-400 font-mono truncate max-w-[140px]" title={selectedLog.resourceId}>
-                        {selectedLog.resourceId}
-                      </div>
-                    )}
-                  </div>
-                  <div>
-                    <span className="text-xs text-slate-400 uppercase font-semibold">IP Address</span>
-                    <div className="font-mono text-slate-700 dark:text-slate-300 mt-0.5 text-xs">
-                      {selectedLog.ipAddress || '127.0.0.1'}
-                    </div>
-                  </div>
-                </div>
-
-                {selectedLog.metadata && (
-                  <div>
-                    <h4 className="font-bold text-xs uppercase tracking-wider text-slate-500 mb-1.5">
-                      Event Metadata
-                    </h4>
-                    <pre className="p-4 rounded-xl bg-slate-900 text-slate-100 text-xs font-mono overflow-x-auto border border-slate-800">
-                      {JSON.stringify(selectedLog.metadata, null, 2)}
-                    </pre>
-                  </div>
-                )}
-
-                {selectedLog.newValue && (
-                  <div>
-                    <h4 className="font-bold text-xs uppercase tracking-wider text-slate-500 mb-1.5">
-                      Payload / Value Snapshot
-                    </h4>
-                    <pre className="p-4 rounded-xl bg-slate-900 text-slate-100 text-xs font-mono overflow-x-auto border border-slate-800">
-                      {JSON.stringify(selectedLog.newValue, null, 2)}
-                    </pre>
-                  </div>
-                )}
-              </div>
-
-              <div className="flex justify-end pt-4 border-t border-slate-100 dark:border-slate-800 mt-6">
-                <button
-                  type="button"
-                  onClick={() => setSelectedLog(null)}
-                  className="px-4 py-2 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded-xl text-sm font-semibold hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors cursor-pointer"
-                >
-                  Close
-                </button>
-              </div>
-            </div>
-          </div>,
-          document.body
-        )}
       </div>
     </ProtectedRoute>
   );
