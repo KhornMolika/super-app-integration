@@ -613,22 +613,11 @@ export class SuperAppService implements OnApplicationBootstrap {
     if (row?.releasedAt) {
       return `${formatted} is already an official release. Use ${next}.`;
     }
-    const promotesNextTestVersion =
-      formatted === next &&
-      row &&
-      !row.isRelease &&
-      (!official || SuperAppService.compareVersions(formatted, official) > 0);
-    if (
-      row &&
-      !row.isRelease &&
-      !(await this.isReusableVersion(row)) &&
-      !promotesNextTestVersion
-    ) {
-      return `${formatted} is already used by a test build. Use ${next}.`;
-    }
     if (official && SuperAppService.compareVersions(formatted, official) <= 0) {
       return `${formatted} is not newer than the live release ${official}. Use ${next}.`;
     }
+    // An internal official release may reuse a version already used by a test
+    // build; reserveReleaseVersion() promotes that version row to a release.
     return null;
   }
 

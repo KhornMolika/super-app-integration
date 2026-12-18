@@ -15,7 +15,6 @@ import { forMiniApp, useLiveEvent, useLiveRefresh } from '@/lib/realtime';
 import { isReleaseQueueEligible, resolveMiniAppPackageName, resolveMiniAppReleaseVersion } from '@/lib/release-assembly.helper';
 import { toast } from '@/components/ui/Toast';
 import {
-  AlertTriangleIcon,
   ArrowRightIcon,
   ClockIcon,
   DownloadIcon,
@@ -55,7 +54,6 @@ export function InternalBuildsWorkspace() {
   const [releaseVersion, setReleaseVersion] = useState('v0.0.3');
   const [isAssembling, setIsAssembling] = useState(false);
   const [gate2Result, setGate2Result] = useState<any>(null);
-  const [verifyError, setVerifyError] = useState<string | null>(null);
   const [releaseBuildStages, setReleaseBuildStages] = useState<Record<string, any> | null>(null);
   const [releaseBuildStatus, setReleaseBuildStatus] = useState<'BUILDING' | 'COMPLETED' | 'FAILED' | null>(null);
   const [releaseBuildError, setReleaseBuildError] = useState<string | null>(null);
@@ -368,7 +366,6 @@ export function InternalBuildsWorkspace() {
 
   const handleRunGate2 = async () => {
     setIsAssembling(true);
-    setVerifyError(null);
     try {
       const payload = {
         releaseVersion,
@@ -409,11 +406,11 @@ export function InternalBuildsWorkspace() {
       }
     } catch (err: any) {
       console.error('Failed to run Gate 2 assembly', err);
-      const msg =
+      const raw =
         err?.response?.data?.message ||
         err?.message ||
         'Failed to verify release assembly.';
-      setVerifyError(msg);
+      const msg = Array.isArray(raw) ? raw.join(', ') : String(raw);
       toast.error(msg, 'Release Verification Failed');
     } finally {
       setIsAssembling(false);
@@ -563,27 +560,6 @@ export function InternalBuildsWorkspace() {
           )}
         </div>
       </section>
-
-      {verifyError && (
-        <div className="flex items-start justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50/70 px-4 py-3 text-xs text-rose-900 dark:border-rose-900/60 dark:bg-rose-950/20 dark:text-rose-200">
-          <div className="flex items-start gap-2.5">
-            <AlertTriangleIcon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-500" aria-hidden="true" />
-            <div>
-              <p className="text-sm font-semibold text-rose-800 dark:text-rose-100">
-                Release verification failed
-              </p>
-              <p className="mt-1">{verifyError}</p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => setVerifyError(null)}
-            className="shrink-0 rounded-lg px-2 py-1 font-medium text-rose-600 transition-colors hover:bg-rose-100/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/30 dark:text-rose-300 dark:hover:bg-rose-950/40"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
 
       {gate2Result && (
         <ReleaseBuildPanel
