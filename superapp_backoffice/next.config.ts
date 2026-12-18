@@ -40,6 +40,15 @@ const nextConfig: NextConfig = {
   output: 'standalone',
   reactCompiler: true,
   allowedDevOrigins: getAllowedOrigins(),
+  async redirects() {
+    return [
+      {
+        source: '/internal-builds',
+        destination: '/releases/internal-builds',
+        permanent: true,
+      },
+    ];
+  },
 };
 
 export default nextConfig;

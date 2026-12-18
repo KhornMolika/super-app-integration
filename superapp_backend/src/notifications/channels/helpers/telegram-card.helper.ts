@@ -368,7 +368,7 @@ ${cleanIssue}
         buttons.push([
           {
             text: '📊 View Build Progress',
-            url: isRelease ? `${baseUrl}/internal-builds` : detailsUrl,
+            url: isRelease ? `${baseUrl}/releases/internal-builds` : detailsUrl,
           },
         ]);
         return { text, buttons };
@@ -462,7 +462,7 @@ ${statusLine}
 
         buttons.push(
           isRelease
-            ? [{ text: '🚀 View Internal Builds', url: `${baseUrl}/internal-builds` }]
+            ? [{ text: '🚀 View Internal Builds', url: `${baseUrl}/releases/internal-builds` }]
             : [
                 { text: '🌐 Launch Sandbox', url: sandboxUrl },
                 { text: '📋 View in Backoffice', url: detailsUrl },

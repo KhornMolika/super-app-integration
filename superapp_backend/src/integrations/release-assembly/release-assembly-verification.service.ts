@@ -942,7 +942,7 @@ export class ReleaseAssemblyVerificationService {
 
     for (const email of emails) {
       try {
-        await this.mailService.sendReleaseReadyEmail(email, normVersion, apkUrl, appNames, `${backofficeBase}/internal-builds`);
+        await this.mailService.sendReleaseReadyEmail(email, normVersion, apkUrl, appNames, `${backofficeBase}/releases/internal-builds`);
       } catch (err: any) {
         this.logger.warn(`Failed to send release email to ${email}: ${err?.message || err}`);
       }

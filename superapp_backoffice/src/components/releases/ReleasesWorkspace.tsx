@@ -402,7 +402,7 @@ export function ReleasesWorkspace() {
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           {canManageStore && (
             <Link
-              href="/internal-builds"
+              href="/releases/internal-builds"
               className="inline-flex h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/30 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700/80"
             >
               <span>Internal builds</span>
@@ -418,7 +418,7 @@ export function ReleasesWorkspace() {
                 ? 'Build an official release in Internal builds first'
                 : 'Publish the Live official release to a store'
             }
-            className="inline-flex h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-brand-600 px-4 text-xs font-semibold text-white transition-colors hover:bg-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-brand-600 px-4 text-xs font-semibold text-white transition-colors hover:bg-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 disabled:opacity-100 dark:bg-brand-500 dark:hover:bg-brand-400 dark:disabled:bg-slate-800 dark:disabled:text-slate-500"
           >
             <RocketIcon className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Publish to store</span>
@@ -436,8 +436,8 @@ export function ReleasesWorkspace() {
             Build and verify an official release in Internal builds first. Store publishing becomes available once a Live official release exists.
           </p>
           <Link
-            href="/internal-builds"
-            className="mt-4 inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/30 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+            href="/releases/internal-builds"
+            className="mt-4 inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/30 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700/80"
           >
             <span>Open Internal builds</span>
             <ArrowRightIcon className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
