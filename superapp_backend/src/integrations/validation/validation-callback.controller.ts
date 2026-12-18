@@ -649,8 +649,9 @@ export class ValidationCallbackController {
       await this.runs?.syncScan(app);
       await this.miniappRepository.save(app);
       await persistAppVersions(this.miniappRepository, app);
+      let resolvedIssueCount = 0;
       try {
-        await resolveOperationalIssues(
+        resolvedIssueCount = await resolveOperationalIssues(
           this.issueRepository,
           app.id,
           [OPERATIONAL_ISSUE_TYPES.scan],
@@ -659,6 +660,35 @@ export class ValidationCallbackController {
       } catch (issueErr: any) {
         this.logger.warn(
           `Could not resolve scan failure issues for ${app.id}: ${issueErr?.message || issueErr}`,
+        );
+      }
+
+      if (resolvedIssueCount > 0) {
+        const resolvedMessage = `${resolvedIssueCount} scan pipeline issue${resolvedIssueCount === 1 ? '' : 's'} for "${app.name || app.appId}" resolved after the scan passed.`;
+        await this.notificationsService.createNotification(
+          app.ownerId || '',
+          'Security scan issues resolved',
+          resolvedMessage,
+          'ISSUE_RESOLVED',
+          app.id,
+          { resolvedCount: resolvedIssueCount, resolvedBy: 'scan-passed' },
+          false,
+          'USER',
+          {
+            organizationId: app.organizationId ?? null,
+            entityType: 'ISSUE',
+          },
+        );
+        await this.notificationsService.notifyAdmins(
+          'Security scan issues resolved',
+          resolvedMessage,
+          'ISSUE_RESOLVED',
+          app.id,
+          { resolvedCount: resolvedIssueCount, resolvedBy: 'scan-passed' },
+          {
+            excludeUserIds: [app.ownerId],
+            entityType: 'ISSUE',
+          },
         );
       }
 
@@ -685,7 +715,7 @@ export class ValidationCallbackController {
         'REVIEW_STARTED',
         app.id,
         undefined,
-        { skipTelegram: true, excludeUserIds: [app.ownerId] },
+        { excludeUserIds: [app.ownerId] },
       );
 
       const targetEmail =
@@ -764,13 +794,33 @@ export class ValidationCallbackController {
             },
           });
 
+          const malwareTitle = 'CRITICAL: Package Quarantined & Purged';
+          const malwareMessage = `The package submitted for ${app.name || app.appId} was permanently purged due to detected malware/security violations (${malwareFindings.length} threat signature(s)).`;
           // Urgent in-app notification to developer (also dispatches to Telegram if configured)
           await this.notificationsService.createNotification(
             app.ownerId || '',
-            'CRITICAL: Package Quarantined & Purged',
-            `The package submitted for ${app.name || app.appId} was permanently purged due to detected malware/security violations (${malwareFindings.length} threat signature(s)).`,
+            malwareTitle,
+            malwareMessage,
             'HIGH',
             app.id,
+            { severity: 'CRITICAL', issueType: 'MALWARE' },
+            false,
+            'USER',
+            {
+              organizationId: app.organizationId ?? null,
+              entityType: 'ISSUE',
+            },
+          );
+          await this.notificationsService.notifyAdmins(
+            malwareTitle,
+            `${app.name || app.appId}: ${malwareMessage}`,
+            'HIGH',
+            app.id,
+            { severity: 'CRITICAL', issueType: 'MALWARE' },
+            {
+              excludeUserIds: [app.ownerId],
+              entityType: 'ISSUE',
+            },
           );
 
           // Dedicated high-priority security incident email to developer
@@ -959,9 +1009,12 @@ export class ValidationCallbackController {
         );
       }
 
-      if (issuesToCreate.length > 0) {
-        await this.issueRepository.save(issuesToCreate);
-      }
+      const savedIssues =
+        issuesToCreate.length > 0
+          ? await this.issueRepository.save(issuesToCreate)
+          : [];
+      const primaryIssueId =
+        (Array.isArray(savedIssues) ? savedIssues[0] : issuesToCreate[0])?.id;
 
       if (dto.sbom) {
         if (!app.validationReport) app.validationReport = {};
@@ -996,17 +1049,57 @@ export class ValidationCallbackController {
         0,
       );
       const firstCheckName = issueModel.blocks[0]?.checkName || 'Security validation';
-      await this.notificationsService.createNotification(
-        app.ownerId || '',
-        `${firstCheckName} failed — ${totalIssues} issue${totalIssues === 1 ? '' : 's'}`,
-        formatIssueNotificationMessage(issueModel),
+      const issueTitle = `${firstCheckName} failed — ${totalIssues} issue${totalIssues === 1 ? '' : 's'}`;
+      const issueMessage = formatIssueNotificationMessage(issueModel);
+      const issueMetadata = issueNotificationMetadata(issueModel, {
+        appName: app.name || app.appId,
+        score: dto.score ?? 0,
+        detailsUrl,
+      });
+      const allPlatformOwned =
+        issueModel.blocks.length > 0 &&
+        issueModel.blocks.every(
+          (block) =>
+            block.findings.length > 0 &&
+            block.findings.every(
+              (finding) => finding.responsibleParty === 'PLATFORM',
+            ),
+        );
+
+      if (!allPlatformOwned) {
+        await this.notificationsService.createNotification(
+          app.ownerId || '',
+          issueTitle,
+          issueMessage,
+          'ISSUE_CREATED',
+          app.id,
+          issueMetadata,
+          false,
+          'USER',
+          {
+            organizationId: app.organizationId ?? null,
+            entityType: 'ISSUE',
+            entityId: primaryIssueId,
+          },
+        );
+      }
+
+      await this.notificationsService.notifyAdmins(
+        issueTitle,
+        allPlatformOwned ? `${app.name || app.appId}: ${issueMessage}` : issueMessage,
         'ISSUE_CREATED',
         app.id,
-        issueNotificationMetadata(issueModel, {
-          appName: app.name || app.appId,
-          score: dto.score ?? 0,
-          detailsUrl,
-        }),
+        issueMetadata,
+        {
+          ...(allPlatformOwned
+            ? {
+                roles: ['SUPER_ADMIN', 'PLATFORM_ADMIN'],
+                audience: 'PLATFORM_ADMINS' as const,
+              }
+            : { excludeUserIds: [app.ownerId] }),
+          entityType: 'ISSUE',
+          entityId: primaryIssueId,
+        },
       );
 
       const targetEmail =

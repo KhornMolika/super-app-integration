@@ -1288,8 +1288,7 @@ export class ReleaseAssemblyVerificationService {
         }
       }
 
-      // Deliver single in-app notification per owner (skipTelegram = true so Telegram is not spammed)
-      // Broadcast single platform-level Telegram card & APK binary
+      // Broadcast one platform-level in-app + Telegram alert to platform admins
       if (buildingApps.length > 0) {
         const primaryApp = buildingApps[0];
         const aggregatedNames = buildingApps.map((a) => a.name).filter(Boolean).join(', ');

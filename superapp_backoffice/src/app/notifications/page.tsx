@@ -3,11 +3,14 @@
 import { useState, useEffect, useCallback, useMemo, Suspense } from 'react';
 import Link from 'next/link';
 import { useRouter, usePathname, useSearchParams } from 'next/navigation';
+import { Megaphone } from 'lucide-react';
 import { NotificationItem } from '@/api';
+import { useAuth } from '@/lib/auth';
 import { useNotifications } from '@/context/NotificationContext';
 import { toast } from '@/components/ui/Toast';
 import { useConfirm } from '@/components/ui/ConfirmationProvider';
 import { Pagination } from '@/components/ui/Pagination';
+import PlatformAnnouncementModal from '@/components/notifications/PlatformAnnouncementModal';
 import {
   getNotificationTarget,
   getNotificationTypeStyle,
@@ -90,6 +93,8 @@ function NotificationsPageContent() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const confirm = useConfirm();
+  const { can } = useAuth();
+  const canPublishAnnouncements = can('settings:manage');
 
   const {
     notifications,
@@ -108,6 +113,7 @@ function NotificationsPageContent() {
   const initialState = useMemo(() => readNotificationState(searchParams), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [searchInput, setSearchInput] = useState(initialState.searchQuery);
+  const [isAnnouncementModalOpen, setIsAnnouncementModalOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState(initialState.searchQuery);
   const [filters, setFilters] = useState<NotificationFiltersState>(initialState.filters);
   const [isFilterModalOpen, setIsFilterModalOpen] = useState(false);
@@ -432,6 +438,16 @@ function NotificationsPageContent() {
               <span>Mark all as read</span>
             </button>
           )}
+          {canPublishAnnouncements && (
+            <button
+              type="button"
+              onClick={() => setIsAnnouncementModalOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-brand-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-brand-700 cursor-pointer"
+            >
+              <Megaphone className="h-4 w-4" aria-hidden="true" />
+              <span>New announcement</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={handleRefresh}
@@ -446,6 +462,16 @@ function NotificationsPageContent() {
           </button>
         </div>
       </div>
+
+      {canPublishAnnouncements && (
+        <PlatformAnnouncementModal
+          isOpen={isAnnouncementModalOpen}
+          onClose={() => setIsAnnouncementModalOpen(false)}
+          onPublished={async () => {
+            await refreshNotifications();
+          }}
+        />
+      )}
 
       {/* Filter Toolbar & Search Bar */}
       <div className="space-y-3">

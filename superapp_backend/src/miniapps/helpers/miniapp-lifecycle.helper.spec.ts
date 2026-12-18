@@ -18,6 +18,7 @@ describe('MiniappLifecycleHelper - Revision & Approval Lifecycle', () => {
     };
     mockNotificationsService = {
       createNotification: jest.fn().mockResolvedValue({}),
+      notifyAdmins: jest.fn().mockResolvedValue({}),
     };
     mockMailService = {
       sendMiniAppApprovedEmail: jest.fn().mockResolvedValue({}),

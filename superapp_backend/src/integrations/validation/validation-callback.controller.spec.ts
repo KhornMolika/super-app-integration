@@ -30,6 +30,7 @@ function setup(
   };
   const notificationsService = {
     createNotification: jest.fn().mockResolvedValue(undefined),
+    notifyAdmins: jest.fn().mockResolvedValue(undefined),
     emitStageUpdate: jest.fn(),
   };
   const auditService = { log: jest.fn().mockResolvedValue(undefined) };
@@ -357,12 +358,19 @@ describe('ValidationCallbackController: passed Jenkins scan', () => {
       responsibleLabel: 'Reviewer / Platform team',
     });
 
-    const notificationCall = notificationsService.createNotification.mock.calls.find(
-      (c: any[]) => c[2]?.includes?.('Registry credential missing on scan runner'),
+    // Platform-owned findings go to platform admins only; the app owner is not
+    // blamed or notified for a scan-runner credential problem.
+    expect(
+      notificationsService.createNotification.mock.calls.some(
+        (c: any[]) => c[2]?.includes?.('Registry credential missing on scan runner'),
+      ),
+    ).toBe(false);
+    const adminNotification = notificationsService.notifyAdmins.mock.calls.find(
+      (c: any[]) => c[1]?.includes?.('Registry credential missing on scan runner'),
     );
-    expect(notificationCall?.[2]).toContain('FSA_PUB_TOKEN');
-    expect(notificationCall?.[2]).toContain('Responsible: Reviewer / Platform team');
-    expect(notificationCall?.[5]?.issueNotification?.blocks?.[0]).toMatchObject({
+    expect(adminNotification?.[1]).toContain('FSA_PUB_TOKEN');
+    expect(adminNotification?.[1]).toContain('Responsible: Reviewer / Platform team');
+    expect(adminNotification?.[4]?.issueNotification?.blocks?.[0]).toMatchObject({
       checkId: 'dependency_scan',
       findings: [
         expect.objectContaining({
@@ -373,6 +381,10 @@ describe('ValidationCallbackController: passed Jenkins scan', () => {
           responsible: 'Reviewer / Platform team',
         }),
       ],
+    });
+    expect(adminNotification?.[5]).toMatchObject({
+      roles: ['SUPER_ADMIN', 'PLATFORM_ADMIN'],
+      audience: 'PLATFORM_ADMINS',
     });
     expect(result).toMatchObject({ success: true, validationStatus: 'FAILED' });
   });

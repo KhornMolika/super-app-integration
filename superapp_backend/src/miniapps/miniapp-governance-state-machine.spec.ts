@@ -21,6 +21,7 @@ describe('Phase 3: Lifecycle & Governance State Machine Testing', () => {
     };
     mockNotificationsService = {
       createNotification: jest.fn().mockResolvedValue({}),
+      notifyAdmins: jest.fn().mockResolvedValue({}),
       emitBuildCompleted: jest.fn(),
       emitBuildStageUpdate: jest.fn(),
       emitStageUpdate: jest.fn(),

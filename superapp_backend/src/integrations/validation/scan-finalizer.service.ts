@@ -120,12 +120,22 @@ export class ScanFinalizerService {
           }),
         );
       }
+      const resumedTitle = 'MiniApp Resumed';
+      const resumedMessage = `"${app.name}" resumed automatically after the rollback target passed its security scan.`;
       await this.notificationsService.createNotification(
         app.ownerId || '',
-        'MiniApp Resumed',
-        `"${app.name}" resumed automatically after the rollback target passed its security scan.`,
+        resumedTitle,
+        resumedMessage,
         'MINIAPP_RESUMED',
         app.id,
+      );
+      await this.notificationsService.notifyAdmins(
+        resumedTitle,
+        resumedMessage,
+        'MINIAPP_RESUMED',
+        app.id,
+        undefined,
+        { excludeUserIds: [app.ownerId] },
       );
       await this.auditService.log({
         actorId: 'system:rollback-resume',
@@ -236,8 +246,9 @@ export class ScanFinalizerService {
       await this.runs?.syncScan(app);
       await this.miniappRepository.save(app);
       await persistAppVersions(this.miniappRepository, app);
+      let resolvedIssueCount = 0;
       try {
-        await resolveOperationalIssues(
+        resolvedIssueCount = await resolveOperationalIssues(
           this.issueRepository,
           app.id,
           [OPERATIONAL_ISSUE_TYPES.scan],
@@ -246,6 +257,35 @@ export class ScanFinalizerService {
       } catch (issueErr: any) {
         this.logger.warn(
           `Could not resolve scan failure issues for ${app.id}: ${issueErr?.message || issueErr}`,
+        );
+      }
+
+      if (resolvedIssueCount > 0) {
+        const resolvedMessage = `${resolvedIssueCount} scan pipeline issue${resolvedIssueCount === 1 ? '' : 's'} for "${app.name || app.appId}" resolved after the scan passed.`;
+        await this.notificationsService.createNotification(
+          app.ownerId || '',
+          'Security scan issues resolved',
+          resolvedMessage,
+          'ISSUE_RESOLVED',
+          app.id,
+          { resolvedCount: resolvedIssueCount, resolvedBy: 'scan-passed' },
+          false,
+          'USER',
+          {
+            organizationId: app.organizationId ?? null,
+            entityType: 'ISSUE',
+          },
+        );
+        await this.notificationsService.notifyAdmins(
+          'Security scan issues resolved',
+          resolvedMessage,
+          'ISSUE_RESOLVED',
+          app.id,
+          { resolvedCount: resolvedIssueCount, resolvedBy: 'scan-passed' },
+          {
+            excludeUserIds: [app.ownerId],
+            entityType: 'ISSUE',
+          },
         );
       }
 
@@ -283,7 +323,7 @@ export class ScanFinalizerService {
         'VALIDATION_SUCCESS',
         app.id,
         undefined,
-        { skipTelegram: true, excludeUserIds: [app.ownerId] },
+        { excludeUserIds: [app.ownerId] },
       );
 
       const targetPassedEmail =
@@ -390,9 +430,12 @@ export class ScanFinalizerService {
         );
       }
 
-      if (issuesToCreate.length > 0) {
-        await this.issueRepository.save(issuesToCreate);
-      }
+      const savedIssues =
+        issuesToCreate.length > 0
+          ? await this.issueRepository.save(issuesToCreate)
+          : [];
+      const primaryIssueId =
+        (Array.isArray(savedIssues) ? savedIssues[0] : issuesToCreate[0])?.id;
 
       await this.runs?.syncScan(app);
       await this.miniappRepository.save(app);
@@ -417,17 +460,57 @@ export class ScanFinalizerService {
         0,
       );
       const firstCheckName = issueModel.blocks[0]?.checkName || 'Security validation';
-      await this.notificationsService.createNotification(
-        app.ownerId || '',
-        `${firstCheckName} failed — ${totalIssues} issue${totalIssues === 1 ? '' : 's'}`,
-        formatIssueNotificationMessage(issueModel),
+      const issueTitle = `${firstCheckName} failed — ${totalIssues} issue${totalIssues === 1 ? '' : 's'}`;
+      const issueMessage = formatIssueNotificationMessage(issueModel);
+      const issueMetadata = issueNotificationMetadata(issueModel, {
+        appName: app.name || app.appId,
+        score,
+        detailsUrl,
+      });
+      const allPlatformOwned =
+        issueModel.blocks.length > 0 &&
+        issueModel.blocks.every(
+          (block) =>
+            block.findings.length > 0 &&
+            block.findings.every(
+              (finding) => finding.responsibleParty === 'PLATFORM',
+            ),
+        );
+
+      if (!allPlatformOwned) {
+        await this.notificationsService.createNotification(
+          app.ownerId || '',
+          issueTitle,
+          issueMessage,
+          'ISSUE_CREATED',
+          app.id,
+          issueMetadata,
+          false,
+          'USER',
+          {
+            organizationId: app.organizationId ?? null,
+            entityType: 'ISSUE',
+            entityId: primaryIssueId,
+          },
+        );
+      }
+
+      await this.notificationsService.notifyAdmins(
+        issueTitle,
+        allPlatformOwned ? `${app.name || app.appId}: ${issueMessage}` : issueMessage,
         'ISSUE_CREATED',
         app.id,
-        issueNotificationMetadata(issueModel, {
-          appName: app.name || app.appId,
-          score,
-          detailsUrl,
-        }),
+        issueMetadata,
+        {
+          ...(allPlatformOwned
+            ? {
+                roles: ['SUPER_ADMIN', 'PLATFORM_ADMIN'],
+                audience: 'PLATFORM_ADMINS' as const,
+              }
+            : { excludeUserIds: [app.ownerId] }),
+          entityType: 'ISSUE',
+          entityId: primaryIssueId,
+        },
       );
 
       const targetFailedEmail =

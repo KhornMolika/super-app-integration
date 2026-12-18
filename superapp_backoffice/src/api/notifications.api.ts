@@ -14,11 +14,45 @@ export interface NotificationItem {
   title: string;
   message: string;
   type?: string;
+  audience?:
+    | 'USER'
+    | 'APP_ADMINS'
+    | 'ORG_ADMINS'
+    | 'PLATFORM_ADMINS'
+    | 'ALL_STAFF'
+    | 'ROLE'
+    | 'ORGANIZATION'
+    | string;
+  entityType?: string;
+  entityId?: string;
+  organizationId?: string;
   isRead: boolean;
   createdAt: string;
   metadata?: any;
   data?: any;
 }
+
+export interface PublishAnnouncementPayload {
+  title: string;
+  message: string;
+  link?: string;
+  targetType: 'ALL_STAFF' | 'ROLE' | 'ORGANIZATION';
+  roles?: string[];
+  organizationId?: string;
+}
+
+export const announcementsApi = {
+  publish: (data: PublishAnnouncementPayload) =>
+    apiClient<{
+      success: boolean;
+      id: string;
+      recipients: number;
+      targetType: string;
+    }>('/api/announcements', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+};
 
 export const notificationsApi = {
   getAll: (params?: { page?: number; limit?: number; search?: string; isRead?: boolean; type?: string }) => {

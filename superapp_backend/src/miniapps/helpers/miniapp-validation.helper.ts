@@ -680,18 +680,40 @@ export class MiniappValidationHelper {
         actionLabel: 'Fix validation issues',
       });
 
+      const validationIssueTitle = `Validation failed — ${issues.length} issue${issues.length === 1 ? '' : 's'}`;
+      const validationIssueMessage = formatIssueNotificationMessage(issueModel);
+      const validationIssueMetadata = issueNotificationMetadata(issueModel, {
+        errors,
+        issueCount: issues.length,
+        score: 0,
+        detailsUrl,
+      });
       await this.notificationsService.createNotification(
         app.ownerId || '',
-        `Validation failed — ${issues.length} issue${issues.length === 1 ? '' : 's'}`,
-        formatIssueNotificationMessage(issueModel),
+        validationIssueTitle,
+        validationIssueMessage,
         'VALIDATION_FAILED',
         app.id,
-        issueNotificationMetadata(issueModel, {
-          errors,
-          issueCount: issues.length,
-          score: 0,
-          detailsUrl,
-        }),
+        validationIssueMetadata,
+        false,
+        'USER',
+        {
+          organizationId: app.organizationId ?? null,
+          entityType: 'ISSUE',
+          entityId: (Array.isArray(issues) ? issues[0] : undefined)?.id,
+        },
+      );
+      await this.notificationsService?.notifyAdmins?.(
+        validationIssueTitle,
+        validationIssueMessage,
+        'VALIDATION_FAILED',
+        app.id,
+        validationIssueMetadata,
+        {
+          excludeUserIds: [app.ownerId],
+          entityType: 'ISSUE',
+          entityId: (Array.isArray(issues) ? issues[0] : undefined)?.id,
+        },
       );
       if (logActivityFn) {
         await logActivityFn(
@@ -956,12 +978,13 @@ export class MiniappValidationHelper {
       },
     });
 
-    await this.notificationsService.createNotification(
-      app.ownerId || 'system',
-      'New Capability Proposed',
-      `MiniApp "${app.name || app.appId}" proposed a new capability: "${cleanKey}". Ready for review & injection.`,
+    await this.notificationsService.notifyAdmins(
+      'New capability request',
+      `MiniApp "${app.name || app.appId}" proposed a new capability: "${cleanKey}". It is waiting for your review.`,
       'PROPOSAL_CREATED',
       app.id,
+      { proposalId: proposal.id, capabilityKey: cleanKey },
+      { roles: ['SUPER_ADMIN'] },
     );
 
     return proposal;

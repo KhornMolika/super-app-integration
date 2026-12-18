@@ -7,7 +7,10 @@ function setup(deps: Record<string, any> = {}) {
     save: jest.fn((entity: MiniApp) => Promise.resolve(entity)),
     findOne: jest.fn().mockResolvedValue(null),
   };
-  const notifications = { createNotification: jest.fn().mockResolvedValue({}) };
+  const notifications = {
+    createNotification: jest.fn().mockResolvedValue({}),
+    notifyAdmins: jest.fn().mockResolvedValue({}),
+  };
   const pipelinePacerService = deps.pipelinePacerService ?? {
     paceBuildTrigger: jest.fn().mockResolvedValue(undefined),
   };

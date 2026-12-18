@@ -22,6 +22,7 @@ import { CreateOrganizationDto } from './dto/create-organization.dto';
 import { UpdateOrganizationDto } from './dto/update-organization.dto';
 import { StaffProfile } from '../staff/entities/staff-profile.entity';
 import { Identity } from '../identities/entities/identity.entity';
+import { NotificationsService } from '../notifications/notifications.service';
 import { MiniApp } from '../miniapps/entities/miniapp.entity';
 import { QueryOrganizationsDto } from './dto/query-organizations.dto';
 import { PaginatedResult } from '../common/interfaces/paginated-result.interface';
@@ -39,7 +40,49 @@ export class OrganizationsService implements OnApplicationBootstrap {
     @Optional()
     @Inject(forwardRef(() => StorageService))
     private storageService?: StorageService,
+    @Optional()
+    private notificationsService?: NotificationsService,
   ) {}
+
+  /** Notify platform admins and the affected organization's admins. */
+  private async notifyOrganizationAdmins(
+    title: string,
+    message: string,
+    type: string,
+    organization: Pick<Organization, 'id' | 'name' | 'code'>,
+    options: {
+      excludeUserIds?: Array<string | null | undefined>;
+      roles?: string[];
+      metadata?: Record<string, any>;
+    } = {},
+  ): Promise<void> {
+    try {
+      await this.notificationsService?.notifyAdmins?.(
+        title,
+        message,
+        type,
+        undefined,
+        {
+          organizationId: organization.id,
+          organizationName: organization.name,
+          organizationCode: organization.code,
+          ...(options.metadata || {}),
+        },
+        {
+          roles: options.roles,
+          organizationId: organization.id,
+          excludeUserIds: options.excludeUserIds,
+          entityType: 'ORGANIZATION',
+          entityId: organization.id,
+          audience: options.roles ? undefined : 'ORG_ADMINS',
+        },
+      );
+    } catch (err: any) {
+      this.logger.warn(
+        `Could not notify organization admins for ${organization.id}: ${err?.message || err}`,
+      );
+    }
+  }
 
   async uploadLogo(id: string, file: Express.Multer.File): Promise<Organization> {
     const org = await this.findOne(id);
@@ -290,7 +333,14 @@ export class OrganizationsService implements OnApplicationBootstrap {
       parentAuthority: parentAuthority || null,
       status: data.status || OrganizationStatus.ACTIVE,
     });
-    return this.organizationRepository.save(org);
+    const saved = await this.organizationRepository.save(org);
+    await this.notifyOrganizationAdmins(
+      'Organization created',
+      `Organization "${saved.name}" (${saved.code}) was created.`,
+      'ORGANIZATION_CREATED',
+      saved,
+    );
+    return saved;
   }
 
   async update(
@@ -302,6 +352,13 @@ export class OrganizationsService implements OnApplicationBootstrap {
     if (!org) {
       throw new NotFoundException(`Organization ${id} not found`);
     }
+    const before = {
+      name: org.name,
+      code: org.code,
+      status: org.status,
+      parentId: org.parentId ?? null,
+      parentAuthority: org.parentAuthority ?? null,
+    };
 
     // Guard: Prevent self-parenting
     if (data.parentId && data.parentId === id) {
@@ -390,7 +447,39 @@ export class OrganizationsService implements OnApplicationBootstrap {
     }
 
     const merged = this.organizationRepository.merge(org, data);
-    return this.organizationRepository.save(merged);
+    const saved = await this.organizationRepository.save(merged);
+
+    const changes: string[] = [];
+    if (before.status !== saved.status) {
+      changes.push(`status changed from ${before.status} to ${saved.status}`);
+    }
+    if (before.code !== saved.code) changes.push('organization code changed');
+    if (
+      (before.parentId ?? null) !== (saved.parentId ?? null) ||
+      (before.parentAuthority ?? null) !== (saved.parentAuthority ?? null)
+    ) {
+      changes.push('parent authority changed');
+    }
+    if (changes.length > 0) {
+      const actorId = currentUser?.sub || currentUser?.id;
+      await this.notifyOrganizationAdmins(
+        'Organization updated',
+        `Organization "${saved.name}" (${saved.code}): ${changes.join(', ')}.`,
+        'ORGANIZATION_UPDATED',
+        saved,
+        {
+          excludeUserIds: actorId ? [actorId] : [],
+          metadata: {
+            changes,
+            previousStatus: before.status,
+            status: saved.status,
+            previousParentId: before.parentId,
+            parentId: saved.parentId ?? null,
+          },
+        },
+      );
+    }
+    return saved;
   }
 
   /**
@@ -463,6 +552,35 @@ export class OrganizationsService implements OnApplicationBootstrap {
       );
     }
     const result = await this.organizationRepository.delete(id);
-    return (result.affected ?? 0) > 0;
+    const deleted = (result.affected ?? 0) > 0;
+    if (deleted) {
+      const actorId = currentUser?.sub || currentUser?.id;
+      try {
+        await this.notificationsService?.notifyAdmins?.(
+          'Organization deleted',
+          `Organization "${org.name}" (${org.code}) was deleted.`,
+          'ORGANIZATION_DELETED',
+          undefined,
+          {
+            organizationId: id,
+            organizationName: org.name,
+            organizationCode: org.code,
+          },
+          {
+            roles: ['SUPER_ADMIN', 'PLATFORM_ADMIN'],
+            organizationId: null,
+            excludeUserIds: actorId ? [actorId] : [],
+            entityType: 'ORGANIZATION',
+            entityId: id,
+            audience: 'PLATFORM_ADMINS',
+          },
+        );
+      } catch (err: any) {
+        this.logger.warn(
+          `Could not notify platform admins about deleted organization ${id}: ${err?.message || err}`,
+        );
+      }
+    }
+    return deleted;
   }
 }

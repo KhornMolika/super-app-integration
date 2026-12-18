@@ -78,7 +78,7 @@ describe('MiniappRetirementHelper', () => {
       );
     });
 
-    it('tells the owner (with Telegram) and the admins by role (in-app, no second Telegram)', async () => {
+    it('tells the owner and the admins by role, each with their own Telegram audience', async () => {
       const { helper, log, notifications } = setup();
       await helper.suspend(app(), superAdmin, { reason: 'Fraud reports' }, log);
       expect(notifications.createNotification).toHaveBeenCalledWith(
@@ -91,17 +91,17 @@ describe('MiniappRetirementHelper', () => {
         'MINIAPP_SUSPENDED',
         'app-1',
         undefined,
-        { roles: ['SUPER_ADMIN', 'ORG_ADMIN'], skipTelegram: true, excludeUserIds: ['dev-1'] },
+        { roles: ['SUPER_ADMIN', 'ORG_ADMIN'], excludeUserIds: ['dev-1'] },
       );
     });
 
-    it('sends the Telegram through the admin broadcast when the app has no owner', async () => {
+    it('still broadcasts to admins when the app has no owner', async () => {
       const { helper, log, notifications } = setup();
       await helper.suspend(app({ ownerId: undefined }), superAdmin, { reason: 'Fraud reports' }, log);
       expect(notifications.createNotification).not.toHaveBeenCalled();
       expect(notifications.notifyAdmins).toHaveBeenCalledWith(
         'MiniApp suspended', expect.any(String), 'MINIAPP_SUSPENDED', 'app-1', undefined,
-        expect.objectContaining({ skipTelegram: false }),
+        { roles: ['SUPER_ADMIN', 'ORG_ADMIN'] },
       );
     });
 

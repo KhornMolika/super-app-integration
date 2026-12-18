@@ -25,7 +25,12 @@ describe('NotificationsService (user-scoped isolation)', () => {
 
     const service = new NotificationsService(
       notificationRepository as any,
-      {} as any,
+      {
+        findOne: jest.fn(async () => ({
+          id: 'user-123',
+          staffProfile: { role: { name: 'MA_DEVELOPER' } },
+        })),
+      } as any,
       {} as any,
       { emitNotification: jest.fn() } as any,
       {} as any,
@@ -100,7 +105,7 @@ describe('NotificationsService (user-scoped isolation)', () => {
     });
   });
 
-  it('delivers once to the owner and each team chat without duplicate chat IDs', async () => {
+  it('delivers once to the owner and any explicitly configured team chat without duplicate chat IDs', async () => {
     const notificationRepository = {
       create: jest.fn((data) => data),
       save: jest.fn(async (data) => ({ id: 'n-team', ...data })),
@@ -144,7 +149,10 @@ describe('NotificationsService (user-scoped isolation)', () => {
     expect(telegramService.notifyNotificationCreated).toHaveBeenCalledTimes(1);
     expect(
       telegramService.notifyNotificationCreated.mock.calls[0][4],
-    ).toEqual(['owner-chat', 'team-chat', 'ops-chat']);
+    ).toEqual(['owner-chat', 'ops-chat', 'team-chat']);
+    expect(notificationRepository.create).toHaveBeenCalledWith(
+      expect.objectContaining({ audience: 'USER' }),
+    );
   });
 });
 

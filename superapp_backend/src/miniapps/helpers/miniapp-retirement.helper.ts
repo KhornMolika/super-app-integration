@@ -142,11 +142,9 @@ export class MiniappRetirementHelper {
   }
 
   /**
-   * Admins by role level: every Super Admin, and the org admins of the app's
-   * organization, get the event in-app (who did it, and why). Found on prod:
-   * only the owner was told, so admins saw nothing in the Back Office. The
-   * owner's notification already sent the one Telegram fan-out to these same
-   * admins, so this adds no second Telegram message.
+   * Admins by role level: platform admins and the org admins of the app's
+   * organization get their own in-app row and Telegram card (who did it, and
+   * why). The owner is excluded so they only get their direct notification.
    */
   private async tellAdmins(
     app: MiniApp,
@@ -164,8 +162,7 @@ export class MiniappRetirementHelper {
         undefined,
         {
           roles: ['SUPER_ADMIN', 'ORG_ADMIN'],
-          skipTelegram: Boolean(app.ownerId),
-          excludeUserIds: [app.ownerId],
+          ...(app.ownerId ? { excludeUserIds: [app.ownerId] } : {}),
         },
       );
     } catch (err) {

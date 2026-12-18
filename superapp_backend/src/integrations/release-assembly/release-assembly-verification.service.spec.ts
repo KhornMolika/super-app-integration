@@ -301,7 +301,7 @@ describe('ReleaseAssemblyVerificationService', () => {
       ]);
     });
 
-    it('moves the apps of the build to TESTING, notifies owner and emits build_completed', async () => {
+    it('moves the apps of the build to TESTING, notifies platform admins and emits build_completed', async () => {
       const res = await service.handleBuildCallback({
         appName: 'superapp',
         releaseVersion: 'v1.0.0',
@@ -313,14 +313,14 @@ describe('ReleaseAssemblyVerificationService', () => {
       // Every app of the build is now under test: the stage goes to its version
       // row (applyLifecycle); the app status is not touched
       expect(mockMiniappRepo.update).not.toHaveBeenCalledWith('app-1', expect.objectContaining({ appStatus: expect.anything() }));
-      expect(notificationsService.createNotification).toHaveBeenCalledWith(
-        'u1',
-        'SuperApp Test Build Ready',
+      expect(notificationsService.createNotification).not.toHaveBeenCalled();
+      expect(notificationsService.notifyAdmins).toHaveBeenCalledWith(
+        '🚀 SuperApp Test Build Ready (v1.0.0)',
         expect.any(String),
         'TEST_BUILD_READY',
-        'app-1',
-        expect.objectContaining({ releaseVersion: 'v1.0.0' }),
-        expect.anything(),
+        undefined,
+        expect.objectContaining({ releaseVersion: 'v1.0.0', miniAppSet: 'test' }),
+        { roles: ['SUPER_ADMIN', 'PLATFORM_ADMIN'] },
       );
       expect(notificationsService.emitBuildCompleted).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -462,8 +462,9 @@ describe('ReleaseAssemblyVerificationService', () => {
         expect.stringContaining('Release Ready'),
         expect.any(String),
         'TEST_BUILD_READY',
-        'app-trust',
+        undefined,
         expect.objectContaining({ miniAppSet: 'release', buildType: 'release' }),
+        { roles: ['SUPER_ADMIN', 'PLATFORM_ADMIN'] },
       );
       expect(mailService.sendTestBuildReadyEmail).not.toHaveBeenCalled();
       // Release builds email platform-level roles only (SUPER_ADMIN / PLATFORM_ADMIN), not app owners or org admins.
@@ -539,12 +540,13 @@ describe('ReleaseAssemblyVerificationService', () => {
         expect.stringContaining('Test Build Ready'),
         expect.any(String),
         'TEST_BUILD_READY',
-        'app-test-rel-mode',
+        undefined,
         expect.objectContaining({
           miniAppSet: 'test',
           buildType: 'release',
           apkUrl: expect.stringContaining('type=test'),
         }),
+        { roles: ['SUPER_ADMIN', 'PLATFORM_ADMIN'] },
       );
       expect(fs.existsSync(tempManifestPath)).toBe(false);
       expect(res).toEqual({ success: true });
@@ -603,17 +605,17 @@ describe('ReleaseAssemblyVerificationService', () => {
         'app-1',
         expect.objectContaining({ status: 'FAILED', error: 'APK build error' }),
       );
-      expect(notificationsService.createNotification).toHaveBeenCalledWith(
-        'u1',
+      expect(notificationsService.createNotification).not.toHaveBeenCalled();
+      expect(notificationsService.notifyAdmins).toHaveBeenCalledWith(
         expect.stringContaining('SuperApp Build Failed'),
         expect.any(String),
         'BUILD_FAILED',
-        'app-1',
+        undefined,
         expect.objectContaining({
           releaseVersion: 'v1.0.0',
           error: 'APK build error',
         }),
-        true,
+        { roles: ['SUPER_ADMIN', 'PLATFORM_ADMIN'] },
       );
       expect(notificationsService.emitBuildCompleted).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -625,7 +627,7 @@ describe('ReleaseAssemblyVerificationService', () => {
       expect(res).toEqual({ success: true });
     });
 
-    it('routes a build failure to the app support contact and team Telegram group', async () => {
+    it('emails the app support contact and notifies platform admins on build failure', async () => {
       const contactApp = {
         id: 'app-contact',
         name: 'Contact App',
@@ -662,30 +664,18 @@ describe('ReleaseAssemblyVerificationService', () => {
         }),
         expect.stringContaining('/miniapps/app-contact'),
       );
-      expect(notificationsService.createNotification).toHaveBeenCalledWith(
-        'u-owner',
-        expect.stringContaining('SuperApp Build Failed'),
-        expect.any(String),
-        'BUILD_FAILED',
-        'app-contact',
-        expect.objectContaining({
-          teamTelegramChatId: 'team-chat-1, team-chat-2',
-          failureDiagnosis: expect.objectContaining({
-            title: 'Test build failed',
-          }),
-        }),
-        true,
-      );
+      expect(notificationsService.createNotification).not.toHaveBeenCalled();
       expect(notificationsService.notifyAdmins).toHaveBeenCalledWith(
         expect.stringContaining('SuperApp Build Failed'),
         expect.any(String),
         'BUILD_FAILED',
-        'app-contact',
+        undefined,
         expect.objectContaining({
           failureDiagnosis: expect.objectContaining({
             title: 'Test build failed',
           }),
         }),
+        { roles: ['SUPER_ADMIN', 'PLATFORM_ADMIN'] },
       );
     });
 
