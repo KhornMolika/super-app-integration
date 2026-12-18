@@ -41,9 +41,9 @@ export function AppSidebar() {
                 <Image src="/fsa-logo.png" alt="FSA Logo" width={40} height={40} className="object-cover" />
               </div>
               {showLabels && (
-                <div className="overflow-hidden transition-all duration-300">
+                <div className="min-w-0 overflow-hidden transition-all duration-300">
                   <h1 className="text-2xl font-extrabold text-white tracking-tight whitespace-nowrap">SuperApp</h1>
-                  <p className="text-xs font-semibold text-brand-300 uppercase tracking-widest whitespace-nowrap">
+                  <p className="text-[11px] font-semibold text-brand-300 uppercase tracking-wider whitespace-nowrap">
                     FSA SuperApp Platform
                   </p>
                 </div>

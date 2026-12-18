@@ -19,7 +19,11 @@ import {
   GIT_ONLY_FLUTTER_KEYS,
 } from '@/components/miniapp-register/utils/flutterConfig.utils';
 
-export function useMiniAppDetail(id: string, can: (permission: string) => boolean) {
+export function useMiniAppDetail(
+  id: string,
+  can: (permission: string) => boolean,
+  canViewBuildProgress = true,
+) {
   const router = useRouter();
 
   const [formData, setFormData] = useState<MiniAppDetailFormData>(INITIAL_MINIAPP_FORM_DATA);
@@ -42,7 +46,6 @@ export function useMiniAppDetail(id: string, can: (permission: string) => boolea
     status: 'building',
   });
   const [revisionModalOpen, setRevisionModalOpen] = useState(false);
-  const [isReviewDiffOpen, setIsReviewDiffOpen] = useState(false);
 
   // Field Validation & Uniqueness check
   useEffect(() => {
@@ -95,9 +98,10 @@ export function useMiniAppDetail(id: string, can: (permission: string) => boolea
           const paramsToCheck: { appId?: string; name?: string; excludeId?: string } = {};
           if (formData.appId && !errors.appId) paramsToCheck.appId = formData.appId;
           if (formData.name && !errors.name) paramsToCheck.name = formData.name;
-          if (id) paramsToCheck.excludeId = id;
 
           if (paramsToCheck.appId || paramsToCheck.name) {
+            // Send the row UUID when known; the backend also resolves slugs/App IDs.
+            paramsToCheck.excludeId = formData.id || id || undefined;
             const data = await miniappsApi.checkExists(paramsToCheck);
             if (data) {
               setLocalErrors((prev) => {
@@ -112,7 +116,7 @@ export function useMiniAppDetail(id: string, can: (permission: string) => boolea
       }, 600);
       return () => clearTimeout(timeoutId);
     }
-  }, [formData.appId, formData.name, formData.ownerEmail, formData.supportEmail, formData.logo, formData.integrationMethod, formData.integrationConfigWebView?.productionUrl, id]);
+  }, [formData.appId, formData.name, formData.ownerEmail, formData.supportEmail, formData.logo, formData.integrationMethod, formData.integrationConfigWebView?.productionUrl, id, formData.id]);
 
   // Aggregate active integration errors
   const rawErrors = { ...localErrors, ...(formData.validationErrors || {}) };
@@ -177,6 +181,8 @@ export function useMiniAppDetail(id: string, can: (permission: string) => boolea
         setFormData({
           ...data,
           ...activeOrRev,
+          versionStage:
+            data.pendingRevision?.revisionStatus ?? data.versionStage ?? null,
           pendingRevision: data.pendingRevision,
           homeWidget: activeOrRev.homeWidget ?? null,
           permissions: Array.isArray(activeOrRev.permissions) ? activeOrRev.permissions : [],
@@ -283,7 +289,7 @@ export function useMiniAppDetail(id: string, can: (permission: string) => boolea
           activeTestVersion: updated.activeTestVersion || prev.activeTestVersion,
         }));
 
-        setBuildModalState((prev) => {
+        if (canViewBuildProgress) setBuildModalState((prev) => {
           if (!prev.isOpen) return prev;
 
           const hasFailedStage =
@@ -358,7 +364,7 @@ export function useMiniAppDetail(id: string, can: (permission: string) => boolea
         });
       }
     } catch (_) {}
-  }, [isSubmitting, id]);
+  }, [isSubmitting, id, canViewBuildProgress]);
   useLiveRefresh(forMiniApp([id, formData.id], ['build', 'miniapp']), refreshBuild, {
     enabled: isBuilding,
     debounceMs: 250,
@@ -376,7 +382,7 @@ export function useMiniAppDetail(id: string, can: (permission: string) => boolea
       if (!isThisApp(data)) return;
       if (data.stage) {
         const isStageFailed = data.stage.status === 'FAILED';
-        setBuildModalState((prev) => {
+        if (canViewBuildProgress) setBuildModalState((prev) => {
           const currentStages = {
             ...(prev.stages || {}),
             [data.stage.id]: data.stage,
@@ -407,7 +413,7 @@ export function useMiniAppDetail(id: string, can: (permission: string) => boolea
         });
       }
     },
-    [isThisApp],
+    [isThisApp, canViewBuildProgress],
   );
   const onBuildCompleted = useCallback(
     (data: any) => {
@@ -418,7 +424,7 @@ export function useMiniAppDetail(id: string, can: (permission: string) => boolea
         data.errorMessage ||
         (isFailed ? 'SuperApp compilation failed.' : undefined);
 
-      setBuildModalState((prev) => ({
+      if (canViewBuildProgress) setBuildModalState((prev) => ({
         ...prev,
         status: isFailed ? 'error' : 'success',
         errorMessage: errorMsg,
@@ -435,7 +441,7 @@ export function useMiniAppDetail(id: string, can: (permission: string) => boolea
 
       fetchApp(false);
     },
-    [isThisApp, fetchApp],
+    [isThisApp, fetchApp, canViewBuildProgress],
   );
   useLiveEvent('miniapp.build_stage_updated', onBuildStage, Boolean(id));
   useLiveEvent('miniapp.build_completed', onBuildCompleted, Boolean(id));
@@ -479,7 +485,10 @@ export function useMiniAppDetail(id: string, can: (permission: string) => boolea
 
         const statusUpper = (appData.status || '').toUpperCase();
         const valStatusUpper = (appData.validationStatus || '').toUpperCase();
-        if (statusUpper === 'PROCESSING' || valStatusUpper === 'RUNNING') {
+        if (
+          statusUpper === 'PROCESSING' ||
+          ['RUNNING', 'QUEUED', 'PENDING'].includes(valStatusUpper)
+        ) {
           return;
         }
 
@@ -507,6 +516,18 @@ export function useMiniAppDetail(id: string, can: (permission: string) => boolea
       }
     } catch (_) { }
   }, [id, fetchApp]);
+  /** Opens the shared scan-progress modal and follows the scan until it settles. */
+  const startValidationWatch = useCallback(() => {
+    setModalState({
+      isOpen: true,
+      status: 'loading',
+      createdId: formDataIdRef.current || id,
+      integrationMethod: formData.integrationMethod,
+      securityChecks: formData.securityChecks,
+      stages: formData.validationStages,
+    });
+    setAwaitingValidation(true);
+  }, [id, formData.integrationMethod, formData.securityChecks, formData.validationStages]);
   useLiveRefresh(forMiniApp([id, formData.id], ['miniapp', 'scan', 'issue']), checkValidation, {
     enabled: awaitingValidation,
     debounceMs: 250,
@@ -1072,12 +1093,11 @@ export function useMiniAppDetail(id: string, can: (permission: string) => boolea
     setCustomPermission,
     modalState,
     setModalState,
+    startValidationWatch,
     buildModalState,
     setBuildModalState,
     revisionModalOpen,
     setRevisionModalOpen,
-    isReviewDiffOpen,
-    setIsReviewDiffOpen,
     handleChange,
     handleWebViewChange,
     handleFlutterChange,

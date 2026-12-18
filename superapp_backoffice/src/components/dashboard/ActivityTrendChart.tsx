@@ -210,25 +210,17 @@ export default function ActivityTrendChart({
             {yTicks.map((val) => {
               const y = padding.top + chartHeight * (1 - val / maxVal);
               return (
-                <g key={val}>
-                  <line
-                    x1={padding.left}
-                    y1={y}
-                    x2={svgWidth - padding.right}
-                    y2={y}
-                    stroke="currentColor"
-                    strokeDasharray="4 4"
-                    className="text-slate-200 dark:text-slate-700/40"
-                  />
-                  <text
-                    x={padding.left - 8}
-                    y={y + 3}
-                    textAnchor="end"
-                    className="text-xs fill-slate-400 dark:fill-slate-500 font-mono font-medium"
-                  >
-                    {val}
-                  </text>
-                </g>
+                <line
+                  key={val}
+                  x1={padding.left}
+                  y1={y}
+                  x2={svgWidth - padding.right}
+                  y2={y}
+                  stroke="currentColor"
+                  strokeDasharray="4 4"
+                  vectorEffect="non-scaling-stroke"
+                  className="text-slate-200 dark:text-slate-700/40"
+                />
               );
             })}
 
@@ -243,6 +235,7 @@ export default function ActivityTrendChart({
                 stroke="#94a3b8"
                 strokeWidth="2"
                 strokeDasharray="4 4"
+                vectorEffect="non-scaling-stroke"
                 className="transition-all duration-300"
               />
             )}
@@ -255,36 +248,10 @@ export default function ActivityTrendChart({
                 stroke="url(#lineSubGradient)"
                 strokeWidth="2.75"
                 strokeLinecap="round"
+                vectorEffect="non-scaling-stroke"
                 className="transition-all duration-300"
               />
             )}
-
-            {/* X Axis Date Labels */}
-            {displayData.map((d, i) => {
-              let showLabel = false;
-              if (activeTf === '7D') {
-                showLabel = true;
-              } else if (activeTf === '30D') {
-                showLabel = i === 0 || i === displayData.length - 1 || i % 5 === 0;
-              } else {
-                showLabel = i === 0 || i === displayData.length - 1 || i % 15 === 0;
-              }
-              if (!showLabel) return null;
-
-              const step = displayData.length > 1 ? chartWidth / (displayData.length - 1) : chartWidth;
-              const x = padding.left + i * step;
-              return (
-                <text
-                  key={d.label + i}
-                  x={x}
-                  y={svgHeight - 10}
-                  textAnchor="middle"
-                  className="text-xs fill-slate-400 dark:fill-slate-500 font-medium"
-                >
-                  {d.label}
-                </text>
-              );
-            })}
 
             {/* Interactive Touch/Hover Columns */}
             {points.subCoords.map((pt, i) => {
@@ -305,40 +272,86 @@ export default function ActivityTrendChart({
                   />
 
                   {isHovered && (
-                    <>
-                      <line
-                        x1={pt.x}
-                        y1={padding.top}
-                        x2={pt.x}
-                        y2={padding.top + chartHeight}
-                        stroke="#6366f1"
-                        strokeWidth="1.5"
-                        strokeDasharray="2 2"
-                      />
-                      <circle
-                        cx={pt.x}
-                        cy={pt.y}
-                        r="5"
-                        fill="#6366f1"
-                        stroke="#ffffff"
-                        strokeWidth="2"
-                        className="dark:stroke-slate-900"
-                      />
-                      <circle
-                        cx={pt.x}
-                        cy={points.revCoords[i].y}
-                        r="4"
-                        fill="#94a3b8"
-                        stroke="#ffffff"
-                        strokeWidth="2"
-                        className="dark:stroke-slate-900"
-                      />
-                    </>
+                    <line
+                      x1={pt.x}
+                      y1={padding.top}
+                      x2={pt.x}
+                      y2={padding.top + chartHeight}
+                      stroke="#6366f1"
+                      strokeWidth="1.5"
+                      strokeDasharray="2 2"
+                      vectorEffect="non-scaling-stroke"
+                    />
                   )}
                 </g>
               );
             })}
           </svg>
+
+          {/* HTML Y-Axis Labels (un-stretched native typography) */}
+          {yTicks.map((val) => {
+            const y = padding.top + chartHeight * (1 - val / maxVal);
+            return (
+              <span
+                key={`y-${val}`}
+                style={{
+                  left: `${((padding.left - 8) / svgWidth) * 100}%`,
+                  top: `${(y / svgHeight) * 100}%`,
+                }}
+                className="pointer-events-none absolute -translate-x-full -translate-y-1/2 text-xs text-slate-400 dark:text-slate-500 font-mono font-medium tabular-nums"
+              >
+                {val}
+              </span>
+            );
+          })}
+
+          {/* HTML X-Axis Date Labels (un-stretched native typography) */}
+          {displayData.map((d, i) => {
+            let showLabel = false;
+            if (activeTf === '7D') {
+              showLabel = true;
+            } else if (activeTf === '30D') {
+              showLabel = i === 0 || i === displayData.length - 1 || i % 5 === 0;
+            } else {
+              showLabel = i === 0 || i === displayData.length - 1 || i % 15 === 0;
+            }
+            if (!showLabel) return null;
+
+            const step = displayData.length > 1 ? chartWidth / (displayData.length - 1) : chartWidth;
+            const x = padding.left + i * step;
+            return (
+              <span
+                key={d.label + i}
+                style={{
+                  left: `${(x / svgWidth) * 100}%`,
+                  top: `${((svgHeight - 14) / svgHeight) * 100}%`,
+                }}
+                className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap text-xs text-slate-400 dark:text-slate-500 font-medium"
+              >
+                {d.label}
+              </span>
+            );
+          })}
+
+          {/* HTML Hovered Dots (stay circular at any aspect ratio) */}
+          {hoveredIdx !== null && points.subCoords[hoveredIdx] && (
+            <>
+              <span
+                style={{
+                  left: `${(points.subCoords[hoveredIdx].x / svgWidth) * 100}%`,
+                  top: `${(points.subCoords[hoveredIdx].y / svgHeight) * 100}%`,
+                }}
+                className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-indigo-500 ring-2 ring-white dark:ring-slate-900"
+              />
+              <span
+                style={{
+                  left: `${(points.revCoords[hoveredIdx].x / svgWidth) * 100}%`,
+                  top: `${(points.revCoords[hoveredIdx].y / svgHeight) * 100}%`,
+                }}
+                className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 w-2 h-2 rounded-full bg-slate-400 ring-2 ring-white dark:ring-slate-900"
+              />
+            </>
+          )}
 
           {/* Floating Tooltip Card */}
           {hoveredIdx !== null && displayData[hoveredIdx] && (

@@ -473,38 +473,3 @@ export function renderCapabilityIcon(
   const combinedClass = className || `w-4 h-4 ${visual.iconColor}`;
   return <IconComponent className={combinedClass} />;
 }
-
-/**
- * Returns a complete styled badge previewing the automatically assigned visual icon,
- * category, and styling.
- */
-export function CapabilityVisualBadge({
-  capabilityKey,
-  capabilityName,
-  className = '',
-}: {
-  capabilityKey?: string;
-  capabilityName?: string;
-  className?: string;
-}) {
-  const visual = getCapabilityVisual(capabilityKey, capabilityName);
-  const IconComponent = visual.Icon;
-
-  return (
-    <div
-      className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border ${visual.bgColor} ${visual.borderColor} transition-all ${className}`}
-    >
-      <div className={`p-1 rounded-lg ${visual.pillBgColor} shrink-0`}>
-        <IconComponent className={`w-4 h-4 ${visual.iconColor}`} />
-      </div>
-      <div className="flex flex-col text-left">
-        <span className={`text-xs font-bold leading-tight ${visual.badgeTextColor}`}>
-          {visual.category}
-        </span>
-        <span className="text-xs text-slate-500 dark:text-slate-400 font-mono">
-          Auto-matched
-        </span>
-      </div>
-    </div>
-  );
-}

@@ -91,6 +91,7 @@ export interface ValidatedUrlInputProps {
   optional?: boolean;
   externalError?: string;
   disabled?: boolean;
+  hideLabel?: boolean;
 }
 
 import { miniappsApi } from '@/api';
@@ -106,6 +107,7 @@ export function ValidatedUrlInput({
   optional,
   externalError,
   disabled = false,
+  hideLabel = false,
 }: ValidatedUrlInputProps) {
   const isRequired = required === true || (required === undefined && optional === false);
   const isOptional = !isRequired;
@@ -211,51 +213,57 @@ export function ValidatedUrlInput({
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-1">
-        <Label>
-          {label} {isRequired && <span className="text-rose-500 font-bold">*</span>}
-        </Label>
-        {validation.status !== 'idle' ? (
-          <span
-            className={`text-xs font-semibold flex items-center gap-1.5 ${
-              validation.status === 'valid'
-                ? 'text-emerald-600 dark:text-emerald-400'
-                : validation.status === 'checking'
-                ? 'text-sky-600 dark:text-sky-400'
-                : validation.status === 'unreachable'
-                ? 'text-amber-600 dark:text-amber-400'
-                : 'text-rose-600 dark:text-rose-400'
-            }`}
-          >
-            {validation.status === 'checking' && (
-              <svg className="animate-spin w-3.5 h-3.5" fill="none" viewBox="0 0 24 24">
-                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
-              </svg>
-            )}
-            {validation.status === 'valid' && (
-              <span className="flex items-center gap-1">
-                <CheckCircleIcon className="w-3.5 h-3.5 text-emerald-500" />
-                <span>Reachable</span>
-              </span>
-            )}
-            {validation.status === 'unreachable' && (
-              <span className="flex items-center gap-1">
-                <AlertTriangleIcon className="w-3.5 h-3.5 text-amber-500" />
-                <span>Unreachable</span>
-              </span>
-            )}
-            {validation.status === 'invalid' && (
-              <span className="flex items-center gap-1">
-                <XCircleIcon className="w-3.5 h-3.5 text-rose-500" />
-                <span>Format Error</span>
-              </span>
-            )}
-          </span>
-        ) : isOptional ? (
-          <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">Optional</span>
-        ) : null}
-      </div>
+      {(!hideLabel || validation.status !== 'idle') && (
+        <div className="flex items-center justify-between mb-1">
+          {!hideLabel ? (
+            <Label>
+              {label} {isRequired && <span className="text-rose-500 font-bold">*</span>}
+            </Label>
+          ) : (
+            <span />
+          )}
+          {validation.status !== 'idle' ? (
+            <span
+              className={`text-xs font-semibold flex items-center gap-1.5 ${
+                validation.status === 'valid'
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : validation.status === 'checking'
+                  ? 'text-sky-600 dark:text-sky-400'
+                  : validation.status === 'unreachable'
+                  ? 'text-amber-600 dark:text-amber-400'
+                  : 'text-rose-600 dark:text-rose-400'
+              }`}
+            >
+              {validation.status === 'checking' && (
+                <svg className="animate-spin w-3.5 h-3.5" fill="none" viewBox="0 0 24 24">
+                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
+                </svg>
+              )}
+              {validation.status === 'valid' && (
+                <span className="flex items-center gap-1">
+                  <CheckCircleIcon className="w-3.5 h-3.5 text-emerald-500" />
+                  <span>Reachable</span>
+                </span>
+              )}
+              {validation.status === 'unreachable' && (
+                <span className="flex items-center gap-1">
+                  <AlertTriangleIcon className="w-3.5 h-3.5 text-amber-500" />
+                  <span>Unreachable</span>
+                </span>
+              )}
+              {validation.status === 'invalid' && (
+                <span className="flex items-center gap-1">
+                  <XCircleIcon className="w-3.5 h-3.5 text-rose-500" />
+                  <span>Format Error</span>
+                </span>
+              )}
+            </span>
+          ) : isOptional && !hideLabel ? (
+            <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">Optional</span>
+          ) : null}
+        </div>
+      )}
 
       <div className="relative">
         <Input

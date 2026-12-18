@@ -26,6 +26,7 @@ import {
   generateCapabilityCodeSample,
 } from '@/lib/capability-methods';
 import { AppLogoAvatar } from '@/components/ui/AppLogoAvatar';
+import { miniAppPath } from '@/lib/miniapp-routes';
 import { CreateProposalModal } from '@/components/capabilities/CreateProposalModal';
 import {
   Copy,
@@ -169,9 +170,17 @@ export default function CapabilityDetailPage({
         // Find associated mini apps by permission key
         const allApps = unwrapData<MiniApp>(appsRes);
         const capKey = (capData.key || '').toLowerCase();
+        const toKey = (item: unknown): string => {
+          if (typeof item === 'string') return item.toLowerCase();
+          if (item && typeof item === 'object') {
+            const obj = item as Record<string, unknown>;
+            return String(obj.key ?? obj.type ?? obj.permissionKey ?? obj.name ?? '').toLowerCase();
+          }
+          return '';
+        };
         const matching = allApps.filter((app: any) => {
-          const perms = (app.requiredPermissions || []).map((p: string) => p.toLowerCase());
-          const caps = (app.capabilities || []).map((c: string) => c.toLowerCase());
+          const perms = (app.requiredPermissions || []).map(toKey);
+          const caps = (app.capabilities || []).map(toKey);
           return perms.includes(capKey) || caps.includes(capKey);
         });
         setAssociatedApps(matching);
@@ -878,7 +887,7 @@ export default function CapabilityDetailPage({
                         v{app.version || '1.0.0'}
                       </span>
                       <Link
-                        href={`/miniapps/${app.id}`}
+                        href={miniAppPath(app)}
                         className="text-xs font-semibold text-brand-600 dark:text-brand-400 inline-flex items-center gap-1 group-hover:translate-x-0.5 transition-transform"
                       >
                         <span>View MiniApp</span>

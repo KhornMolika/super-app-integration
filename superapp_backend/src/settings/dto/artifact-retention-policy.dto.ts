@@ -65,5 +65,9 @@ export class UpdateArtifactRetentionDto {
 
   @IsBoolean()
   @IsOptional()
+  pruneSuperAppReleaseBuilds?: boolean;
+
+  @IsBoolean()
+  @IsOptional()
   pruneMiniAppArtifacts?: boolean;
 }

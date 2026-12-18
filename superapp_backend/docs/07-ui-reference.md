@@ -27,11 +27,21 @@
 - `/notifications`, `/notifications/[id]` — Notification center
 
 ### Administration & Settings
-- `/users`, `/users/new`, `/users/[id]`, `/users/[id]/edit` — Staff & user management
-- `/roles`, `/roles/create`, `/roles/[id]/edit`, `/permissions` — RBAC roles & permissions
+- `/users`, `/users/new`, `/users/[id]`, `/users/[id]/edit` — Staff & user management (roles: `SUPER_ADMIN`, `PLATFORM_ADMIN`, `ORG_ADMIN`, `MA_DEVELOPER`, `STAFF`; `APP_REVIEWER` removed)
+- `/roles`, `/roles/create`, `/roles/[id]/edit`, `/permissions` — RBAC roles & permissions (`miniapp:publish`/`miniapp:rollback` Super Admin only; `miniapp:reject` removed)
 - `/organizations`, `/organizations/[id]` — Organization hierarchy
 - `/audit-logs` — Immutable audit log viewer
 - `/settings` — Hub with `/settings/profile`, `/settings/tokens`, `/settings/cicd`, `/settings/retention`, `/settings/telegram`, `/settings/guide`
+
+### MiniApp detail actions (rendered from `GET /miniapps/:id/allowed-actions`)
+- **DRAFT**: owner / org admin requester only: Edit, Submit for Review, Delete app when eligible, and Delete revision when a live/suspended app has a Draft revision. Platform Admin / Super Admin: View only.
+- **PENDING_REVIEW**: View, Approve (scan `PASSED`), Request Changes; requester only: Revert to Draft. Every method moves to Testing. No Download Test APK.
+- **CHANGES_REQUESTED**: View feedback, Revert to Draft (requester only; no Edit, no Submit).
+- **TESTING** (all methods): View, Sandbox Preview, Pass Testing (requester/editor); compiled only: Download Test APK and, for Platform Admin / Super Admin, Rebuild Test Build. No Revert to Draft.
+- **READY_TO_PUBLISH**: View, Sandbox Preview; Super Admin: Activate / Publish Revision. No Revert to Draft, no Download Test APK, no Rebuild Test Build.
+- **LIVE / SUSPENDED**: Edit (stages a new `DRAFT` revision), Delete revision, Suspend/Resume, Request rollback / Cancel rollback request / Decide rollback (Super Admin), Archive (Platform Admin or Super Admin), Rollback (Super Admin).
+- **ARCHIVED**: Restore, Delete permanently (Super Admin, App ID typed).
+- Version History rollback picker lists only `PREVIOUS` versions with a `PASSED` scan (`targets.rollback`); no client-side rule re-derivation.
 
 ---
 

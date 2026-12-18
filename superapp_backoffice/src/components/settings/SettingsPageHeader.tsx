@@ -46,9 +46,9 @@ export function SettingsPageHeader({
           <span className="text-slate-300 dark:text-slate-700">•</span>
           <span>{section}</span>
         </div>
-        <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-slate-100 tracking-tight">
+        <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-slate-100 tracking-tight">
           {title}
-        </h2>
+        </h1>
         <p className="text-slate-500 dark:text-slate-400 text-sm max-w-2xl leading-relaxed">
           {description}
         </p>
@@ -62,11 +62,6 @@ export function SettingsPageHeader({
               className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border shadow-xs ${TONE_CLASSES[tone]}`}
             >
               <span className="relative flex h-2 w-2">
-                {badge.pulse && (
-                  <span
-                    className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${DOT_CLASSES[tone]}`}
-                  />
-                )}
                 <span
                   className={`relative inline-flex rounded-full h-2 w-2 ${DOT_CLASSES[tone]}`}
                 />

@@ -7,6 +7,22 @@ import { Repository } from 'typeorm';
 import { isEmail } from 'class-validator';
 import { MiniApp } from '../entities/miniapp.entity';
 import { MiniAppIssue } from '../entities/miniapp-issue.entity';
+import {
+  buildFailureDiagnosis,
+  failureNotificationMetadata,
+  formatFailureMessage,
+} from '../../notifications/helpers/failure-diagnosis.helper';
+import {
+  buildIssueNotificationModel,
+  formatIssueNotificationMessage,
+  issueNotificationMetadata,
+} from '../../notifications/helpers/issue-notification.helper';
+import {
+  OPERATIONAL_ISSUE_TYPES,
+  resolveOperationalIssues,
+  upsertOperationalIssue,
+} from './operational-issue.helper';
+import { resolveBackofficeBaseUrl } from '../../common/utils/network.utils';
 import { IsUrlReachableConstraint } from '../../common/validators/is-url-reachable.validator';
 import { NotificationsService, MailService } from '../../notifications';
 import { CapabilitiesService } from '../../capabilities/capabilities.service';
@@ -645,19 +661,59 @@ export class MiniappValidationHelper {
       });
       await this.issueRepository.save(issues);
 
-      // Create a notification with full issue details
-      const issuesList = Object.values(errors)
-        .map((msg) => `• ${msg}`)
-        .join('\n');
-      const notificationMessage = issuesList;
+      // Create a structured notification shared by in-app, Telegram and email.
+      const detailsUrl = `${resolveBackofficeBaseUrl(
+        process.env.BACKOFFICE_BASE_URL || process.env.WEBAPP_URL,
+      )}/miniapps/${id}`;
+      const issueModel = buildIssueNotificationModel({
+        appName: app.name || app.appId || 'MiniApp',
+        findings: Object.entries(errors).map(([field, value]) => ({
+          id: `VALIDATION_ERROR_${field}`,
+          title: field
+            .replace(/[._]+/g, ' ')
+            .replace(/\b\w/g, (c) => c.toUpperCase()),
+          description: String(value),
+          category: 'VALIDATION',
+          engineId: 'validation',
+        })),
+        detailsUrl,
+        actionLabel: 'Fix validation issues',
+      });
 
+      const validationIssueTitle = `Validation failed — ${issues.length} issue${issues.length === 1 ? '' : 's'}`;
+      const validationIssueMessage = formatIssueNotificationMessage(issueModel);
+      const validationIssueMetadata = issueNotificationMetadata(issueModel, {
+        errors,
+        issueCount: issues.length,
+        score: 0,
+        detailsUrl,
+      });
       await this.notificationsService.createNotification(
         app.ownerId || '',
-        'Validation Failed',
-        notificationMessage,
+        validationIssueTitle,
+        validationIssueMessage,
         'VALIDATION_FAILED',
         app.id,
-        { errors, issueCount: issues.length, score: 0 },
+        validationIssueMetadata,
+        false,
+        'USER',
+        {
+          organizationId: app.organizationId ?? null,
+          entityType: 'ISSUE',
+          entityId: (Array.isArray(issues) ? issues[0] : undefined)?.id,
+        },
+      );
+      await this.notificationsService?.notifyAdmins?.(
+        validationIssueTitle,
+        validationIssueMessage,
+        'VALIDATION_FAILED',
+        app.id,
+        validationIssueMetadata,
+        {
+          excludeUserIds: [app.ownerId],
+          entityType: 'ISSUE',
+          entityId: (Array.isArray(issues) ? issues[0] : undefined)?.id,
+        },
       );
       if (logActivityFn) {
         await logActivityFn(
@@ -675,11 +731,27 @@ export class MiniappValidationHelper {
       const failEmail =
         (app as any).ownerEmail || app.supportEmail || app.owner?.email;
       if (failEmail) {
-        await this.mailService.sendRegistrationFailureEmail(
-          failEmail,
-          app.name || app.appId || 'Unknown App',
-          errors,
-        );
+        if (typeof this.mailService.sendIssueNotificationEmail === 'function') {
+          try {
+            await this.mailService.sendIssueNotificationEmail(
+              failEmail,
+              app.name || app.appId || 'Unknown App',
+              '',
+              issueModel,
+              detailsUrl,
+            );
+          } catch (mailErr: any) {
+            this.logger.warn(
+              `Failed to deliver issue notification email for ${id}: ${mailErr?.message || mailErr}`,
+            );
+          }
+        } else {
+          await this.mailService.sendRegistrationFailureEmail(
+            failEmail,
+            app.name || app.appId || 'Unknown App',
+            errors,
+          );
+        }
       }
     } else {
       const method = (app.integrationMethod || 'WEBVIEW') as
@@ -906,12 +978,13 @@ export class MiniappValidationHelper {
       },
     });
 
-    await this.notificationsService.createNotification(
-      app.ownerId || 'system',
-      'New Capability Proposed',
-      `MiniApp "${app.name || app.appId}" proposed a new capability: "${cleanKey}". Ready for review & injection.`,
+    await this.notificationsService.notifyAdmins(
+      'New capability request',
+      `MiniApp "${app.name || app.appId}" proposed a new capability: "${cleanKey}". It is waiting for your review.`,
       'PROPOSAL_CREATED',
       app.id,
+      { proposalId: proposal.id, capabilityKey: cleanKey },
+      { roles: ['SUPER_ADMIN'] },
     );
 
     return proposal;
@@ -1204,6 +1277,22 @@ export class MiniappValidationHelper {
     if (app) await this.runs?.loadScanInProgress(app);
     if (!app || app.validationStatus !== 'RUNNING') return;
 
+    const backofficeBase = resolveBackofficeBaseUrl(
+      process.env.BACKOFFICE_BASE_URL || process.env.WEBAPP_URL,
+    );
+    const detailsUrl = `${backofficeBase}/miniapps/${app.id}`;
+    const diagnosis = buildFailureDiagnosis({
+      stage: 'SCAN',
+      appName: app.name || app.appId || 'MiniApp',
+      version:
+        (app.pendingRevision as any)?.version ||
+        app.integrationConfig?.superAppTestVersion ||
+        undefined,
+      errorMessage,
+      detailsUrl,
+    });
+    const friendlyDetails = `${diagnosis.title}: ${diagnosis.summary}`;
+
     const stages: Record<string, any> = { ...(app.validationStages || {}) };
     let hadRunning = false;
     for (const k of Object.keys(stages)) {
@@ -1211,7 +1300,8 @@ export class MiniappValidationHelper {
         stages[k] = {
           ...stages[k],
           status: 'FAILED',
-          details: errorMessage,
+          details: friendlyDetails,
+          diagnosisCode: diagnosis.code,
           updatedAt: new Date().toISOString(),
         };
         hadRunning = true;
@@ -1222,7 +1312,8 @@ export class MiniappValidationHelper {
       stages[firstKey] = {
         ...stages[firstKey],
         status: 'FAILED',
-        details: errorMessage,
+        details: friendlyDetails,
+        diagnosisCode: diagnosis.code,
         updatedAt: new Date().toISOString(),
       };
     }
@@ -1238,9 +1329,11 @@ export class MiniappValidationHelper {
         {
           id: 'JENKINS_PIPELINE_ERROR',
           severity: 'CRITICAL',
-          title: 'Jenkins Pipeline Execution Failed',
-          description: errorMessage,
-          recommendation: 'Check the Jenkins build console logs and re-run the security scan.',
+          title: diagnosis.title,
+          description: diagnosis.summary,
+          recommendation: diagnosis.fixes.map((fix) => fix.text).join(' '),
+          technicalDetails: diagnosis.technicalDetails,
+          diagnosisCode: diagnosis.code,
         },
       ],
     };
@@ -1248,6 +1341,24 @@ export class MiniappValidationHelper {
     await this.miniappRepository.save(app);
     await persistAppVersions(this.miniappRepository, app);
     await this.runs?.syncScan(app);
+
+    try {
+      await upsertOperationalIssue(this.issueRepository, {
+        miniAppId: app.id,
+        type: OPERATIONAL_ISSUE_TYPES.scan,
+        diagnosis,
+        sourceKey: 'scan',
+        version:
+          (app.pendingRevision as any)?.version ||
+          app.integrationConfig?.superAppTestVersion ||
+          undefined,
+        detailsUrl,
+      });
+    } catch (issueErr: any) {
+      this.logger.warn(
+        `Could not persist scan failure issue for ${app.id}: ${issueErr?.message || issueErr}`,
+      );
+    }
 
     this.notificationsService?.emitStageUpdate?.({
       miniAppId: app.id,
@@ -1258,11 +1369,37 @@ export class MiniappValidationHelper {
     if (app.ownerId) {
       await this.notificationsService.createNotification(
         app.ownerId,
-        'Security Validation Failed',
-        `Automated security scan for "${app.name}" failed: ${errorMessage}`,
+        diagnosis.title,
+        formatFailureMessage(diagnosis),
         'SCAN_FAILED',
         app.id,
+        failureNotificationMetadata(diagnosis, {
+          appName: app.name || app.appId,
+          score: 0,
+          issueType: OPERATIONAL_ISSUE_TYPES.scan,
+          detailsUrl,
+        }),
       );
+    }
+
+    const targetEmail =
+      app.supportEmail || app.owner?.email || (app as any).ownerEmail;
+    if (targetEmail) {
+      try {
+        await this.mailService.sendFailureDiagnosisEmail(
+          targetEmail,
+          app.name || app.appId || 'MiniApp',
+          (app.pendingRevision as any)?.version ||
+            app.integrationConfig?.superAppTestVersion ||
+            '',
+          diagnosis,
+          detailsUrl,
+        );
+      } catch (mailErr: any) {
+        this.logger.warn(
+          `Could not send scan failure email for ${app.id}: ${mailErr?.message || mailErr}`,
+        );
+      }
     }
   }
 
@@ -1307,6 +1444,19 @@ export class MiniappValidationHelper {
     await this.miniappRepository.save(app);
     await persistAppVersions(this.miniappRepository, app);
     await this.runs?.syncScan(app);
+
+    try {
+      await resolveOperationalIssues(
+        this.issueRepository,
+        app.id,
+        [OPERATIONAL_ISSUE_TYPES.scan],
+        'scan-passed',
+      );
+    } catch (issueErr: any) {
+      this.logger.warn(
+        `Could not resolve scan failure issues for ${app.id}: ${issueErr?.message || issueErr}`,
+      );
+    }
 
     this.notificationsService?.emitStageUpdate?.({
       miniAppId: app.id,

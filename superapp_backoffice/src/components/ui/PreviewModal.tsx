@@ -11,6 +11,51 @@ import DownloadApkModal from './DownloadApkModal';
 import { miniappsApi } from '@/api/miniapps.api';
 import { authApi } from '@/api/auth.api';
 
+function DeepLinkPreviewPanel({ url, title }: { url: string; title: string }) {
+  const [copied, setCopied] = useState(false);
+  const target = url || 'app://open';
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(target);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setCopied(false);
+    }
+  };
+  return (
+    <div className="flex h-full w-full flex-col items-center justify-center gap-4 bg-slate-950 p-6 text-center">
+      <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-500/15 text-indigo-300">
+        <svg className="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13.19 8.69a4 4 0 0 1 5.65 5.65l-3 3a4 4 0 0 1-5.65-5.65m.81 2.62a4 4 0 0 1-5.65-5.65l3-3a4 4 0 0 1 5.65 5.65" />
+        </svg>
+      </div>
+      <div>
+        <p className="text-sm font-bold text-white">{title} uses a Deep Link</p>
+        <p className="mt-1 max-w-xs text-xs leading-relaxed text-slate-400">
+          This app opens from a link on a device with the test SuperApp installed.
+          It cannot be embedded in the browser preview.
+        </p>
+      </div>
+      <div className="flex w-full max-w-xs items-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2">
+        <code className="min-w-0 flex-1 truncate text-left text-xs text-indigo-300">
+          {target}
+        </code>
+        <button
+          type="button"
+          onClick={copy}
+          className="shrink-0 rounded-lg bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-slate-200 hover:bg-slate-700"
+        >
+          {copied ? 'Copied' : 'Copy'}
+        </button>
+      </div>
+      <p className="text-[11px] text-slate-500">
+        Test on device: install the test APK, then open this link.
+      </p>
+    </div>
+  );
+}
+
 export type DeviceType = 
   | 'Responsive' | 'Custom' 
   | 'iPhone 16 Pro' | 'Galaxy S25 Ultra' | 'iPad Pro 11"' | 'Laptop 14"';
@@ -26,9 +71,14 @@ interface PreviewModalProps {
   apkUrl?: string;
   isFlutter?: boolean;
   integrationMethod?: string;
+  /** Server-computed allowedActions.downloadTestApk; falls back to compiled-method check. */
+  canDownloadApk?: boolean;
   packageName?: string;
   status?: string;
   buildCompletedAt?: string | Date;
+  /** Restored from the URL so a refresh reopens the same preview tab. */
+  initialTab?: 'sandbox' | 'miniapp';
+  onTabChange?: (tab: 'sandbox' | 'miniapp') => void;
 }
 
 const DEVICE_DIMENSIONS = {
@@ -48,9 +98,12 @@ export default function PreviewModal({
   apkUrl = '/api/download-apk?type=test&version=v0.0.1',
   isFlutter = false,
   integrationMethod,
+  canDownloadApk,
   packageName,
   status,
   buildCompletedAt,
+  initialTab,
+  onTabChange,
 }: PreviewModalProps) {
   const [device, setDevice] = useState<DeviceType>('iPhone 16 Pro');
   const [orientation, setOrientation] = useState<Orientation>('Portrait');
@@ -64,12 +117,16 @@ export default function PreviewModal({
   const [isLoadingToken, setIsLoadingToken] = useState<boolean>(false);
   const [sandboxPreviewCode, setSandboxPreviewCode] = useState<string | null>(null);
   const [sandboxSessionReady, setSandboxSessionReady] = useState<boolean>(false);
+  const [miniAppPreviewCode, setMiniAppPreviewCode] = useState<string | null>(null);
+  const [miniAppSessionReady, setMiniAppSessionReady] = useState<boolean>(false);
   
   const previewAreaRef = useRef<HTMLDivElement>(null);
   const [autoScale, setAutoScale] = useState(1);
   const [containerSize, setContainerSize] = useState({ width: 1024, height: 768 });
 
   const methodUpper = (integrationMethod || (isFlutter ? 'FLUTTER_PACKAGE' : 'WEBVIEW')).toUpperCase();
+  const isCompiledMethod = methodUpper === 'FLUTTER_PACKAGE' || methodUpper === 'NATIVE_SDK';
+  const showDownloadApk = canDownloadApk ?? (isCompiledMethod && status === 'TESTING');
 
   // Check if this is an external direct Web URL (only for WebView method)
   const isDirectWebUrl = Boolean(
@@ -82,12 +139,19 @@ export default function PreviewModal({
     !url.includes('repository')
   );
 
-  // Set initial active screen whenever preview opens
+  // Set initial active screen whenever preview opens (and clear consumed
+  // single-use preview codes so a fresh session is fetched for each iframe).
   useEffect(() => {
     if (isOpen) {
-      setCurrentScreen(isDirectWebUrl ? 'miniapp' : 'sandbox');
+      setSandboxSessionReady(false);
+      setSandboxPreviewCode(null);
+      setMiniAppSessionReady(false);
+      setMiniAppPreviewCode(null);
+      setCurrentScreen(
+        isDirectWebUrl ? 'miniapp' : initialTab === 'miniapp' ? 'miniapp' : 'sandbox',
+      );
     }
-  }, [isOpen, isDirectWebUrl]);
+  }, [isOpen, isDirectWebUrl, initialTab]);
 
   // Live reload preview iframe when new SuperApp Web builds are published
   const reloadPreview = useCallback(() => setReloadKey((k) => k + 1), []);
@@ -120,13 +184,18 @@ export default function PreviewModal({
     ? `${sandboxBase}?t=${reloadKey}${sandboxPreviewCode ? `&previewCode=${encodeURIComponent(sandboxPreviewCode)}` : ''}`
     : 'about:blank';
 
-  // Effective MiniApp starting URL (Loads directly into the mini app's own home screen)
+  // Effective MiniApp starting URL (Loads directly into the mini app's own home screen).
+  // Each iframe needs its own single-use previewCode, because the SuperApp iframe
+  // already consumed the first one; without it the MiniApp iframe has no catalog session.
   const tokenQueryParam = previewToken ? `&token=${encodeURIComponent(previewToken)}` : '';
+  const miniAppPreviewCodeParam = miniAppPreviewCode
+    ? `&previewCode=${encodeURIComponent(miniAppPreviewCode)}`
+    : '';
   const miniAppHomeUrl = isDirectWebUrl
     ? url
     : (targetAppId
-        ? `${sandboxBase}?t=${reloadKey}#/miniapp/${encodeURIComponent(targetAppId)}?pkg=${encodeURIComponent(pkgParam)}&name=${encodeURIComponent(title)}&method=${encodeURIComponent(methodUpper)}&preview=true${tokenQueryParam}`
-        : `${sandboxBase}?t=${reloadKey}`);
+        ? `${sandboxBase}?t=${reloadKey}${miniAppPreviewCodeParam}#/miniapp/${encodeURIComponent(targetAppId)}?pkg=${encodeURIComponent(pkgParam)}&name=${encodeURIComponent(title)}&method=${encodeURIComponent(methodUpper)}&preview=true${tokenQueryParam}`
+        : `${sandboxBase}?t=${reloadKey}${miniAppPreviewCodeParam}`);
 
   const displayMiniAppSubtitle = isDirectWebUrl
     ? url.replace(/^https?:\/\//, '')
@@ -155,6 +224,30 @@ export default function PreviewModal({
       cancelled = true;
     };
   }, [isOpen, currentScreen, reloadKey]);
+
+  // Fetch a fresh single-use preview SSO code for the MiniApp iframe when it opens
+  useEffect(() => {
+    let cancelled = false;
+    if (isOpen && currentScreen === 'miniapp' && !isDirectWebUrl) {
+      setMiniAppSessionReady(false);
+      authApi
+        .createMobilePreviewSession()
+        .then((res) => {
+          if (!cancelled && res?.code) {
+            setMiniAppPreviewCode(res.code);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) setMiniAppPreviewCode(null);
+        })
+        .finally(() => {
+          if (!cancelled) setMiniAppSessionReady(true);
+        });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, currentScreen, reloadKey, isDirectWebUrl]);
 
   // Fetch dynamic preview token from backend only when user accesses the MiniApp tab or reloads
   useEffect(() => {
@@ -199,8 +292,29 @@ export default function PreviewModal({
     return () => { document.body.style.overflow = 'auto'; };
   }, [isOpen]);
 
+  const openSandboxScreen = useCallback(() => {
+    if (currentScreen === 'sandbox') return;
+    setSandboxSessionReady(false);
+    setSandboxPreviewCode(null);
+    setCurrentScreen('sandbox');
+    onTabChange?.('sandbox');
+  }, [currentScreen, onTabChange]);
+
+  const openMiniAppScreen = useCallback(() => {
+    if (currentScreen === 'miniapp') return;
+    setPreviewToken(null);
+    setMiniAppSessionReady(false);
+    setMiniAppPreviewCode(null);
+    setCurrentScreen('miniapp');
+    onTabChange?.('miniapp');
+  }, [currentScreen, onTabChange]);
+
   const handleReload = () => {
     setPreviewToken(null);
+    setSandboxSessionReady(false);
+    setSandboxPreviewCode(null);
+    setMiniAppSessionReady(false);
+    setMiniAppPreviewCode(null);
     setReloadKey(prev => prev + 1);
   };
   const handleZoomIn = () => setZoom(z => Math.min(z + 25, 200));
@@ -384,7 +498,7 @@ export default function PreviewModal({
           <div className="flex bg-slate-800/90 rounded-xl p-0.5 border border-slate-700/80 text-xs shadow-xs">
             <button
               type="button"
-              onClick={() => setCurrentScreen('sandbox')}
+              onClick={openSandboxScreen}
               className={`px-3 py-1 font-semibold rounded-lg transition-all flex items-center gap-1.5 ${
                 currentScreen === 'sandbox'
                   ? 'bg-brand-600 text-white shadow-xs'
@@ -398,12 +512,7 @@ export default function PreviewModal({
             </button>
             <button
               type="button"
-              onClick={() => {
-                if (currentScreen !== 'miniapp') {
-                  setPreviewToken(null);
-                  setCurrentScreen('miniapp');
-                }
-              }}
+              onClick={openMiniAppScreen}
               className={`px-3 py-1 font-semibold rounded-lg transition-all flex items-center gap-1.5 ${
                 currentScreen === 'miniapp'
                   ? 'bg-brand-600 text-white shadow-xs'
@@ -415,8 +524,8 @@ export default function PreviewModal({
             </button>
           </div>
 
-          {/* Direct APK Download Button (only available after approval and build in TESTING/ACTIVE) */}
-          {(status === 'TESTING' || status === 'ACTIVE') && (
+          {/* Test APK download exists only for compiled MiniApps (Flutter Package / Native SDK). */}
+          {showDownloadApk && (
             <button
               type="button"
               onClick={() => setShowApkModal(true)}
@@ -503,13 +612,17 @@ export default function PreviewModal({
 
                   {/* Sandboxed Flutter Web Iframe */}
                   <div className="flex-1 relative bg-slate-900 w-full h-full">
-                    <iframe
-                      key={`sandbox-${reloadKey}`}
-                      src={superAppContainerUrl}
-                      className="w-full h-full border-0 bg-slate-900"
-                      title="Flutter SuperApp Web Container"
-                      allow="geolocation; camera; microphone; clipboard-read; clipboard-write; autoplay"
-                    />
+                    {methodUpper === 'DEEP_LINK' ? (
+                      <DeepLinkPreviewPanel url={url} title={title} />
+                    ) : (
+                      <iframe
+                        key={`sandbox-${reloadKey}`}
+                        src={superAppContainerUrl}
+                        className="w-full h-full border-0 bg-slate-900"
+                        title="Flutter SuperApp Web Container"
+                        allow="geolocation; camera; microphone; clipboard-read; clipboard-write; autoplay"
+                      />
+                    )}
                   </div>
                 </div>
               ) : (
@@ -521,7 +634,7 @@ export default function PreviewModal({
                   <div className="h-11 bg-slate-900 border-b border-slate-800 text-white px-2.5 flex items-center justify-between gap-2 z-20 flex-shrink-0">
                     <button
                       type="button"
-                      onClick={() => setCurrentScreen('sandbox')}
+                      onClick={openSandboxScreen}
                       className="flex items-center gap-1 text-xs text-brand-400 hover:text-brand-300 font-semibold px-2 py-1 rounded-lg hover:bg-slate-800 transition-colors shrink-0 whitespace-nowrap"
                       title="Switch to SuperApp Shell"
                     >
@@ -553,7 +666,7 @@ export default function PreviewModal({
                       </button>
                       <button
                         type="button"
-                        onClick={() => setCurrentScreen('sandbox')}
+                        onClick={openSandboxScreen}
                         className="p-1.5 text-slate-400 hover:text-rose-400 rounded-lg hover:bg-slate-800"
                         title="Back to SuperApp"
                       >
@@ -564,9 +677,11 @@ export default function PreviewModal({
 
                   {/* Sandboxed MiniApp Engine: Direct Webview or Sandboxed Flutter Web MiniApp Home */}
                   <div className="flex-1 relative bg-white">
-                    {isDirectWebUrl ? (
+                    {methodUpper === 'DEEP_LINK' ? (
+                      <DeepLinkPreviewPanel url={url} title={title} />
+                    ) : isDirectWebUrl ? (
                       <IframePreviewEngine url={miniAppHomeUrl} reloadKey={reloadKey} />
-                    ) : isLoadingToken && !previewToken ? (
+                    ) : !miniAppSessionReady || (isLoadingToken && !previewToken) ? (
                       <div className="w-full h-full flex flex-col items-center justify-center bg-slate-900 text-slate-400 gap-3">
                         <div className="w-8 h-8 border-2 border-emerald-500 border-t-transparent rounded-full animate-spin" />
                         <span className="text-xs font-medium text-slate-300">

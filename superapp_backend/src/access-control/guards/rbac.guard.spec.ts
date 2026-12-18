@@ -128,14 +128,23 @@ describe('canActInOrg', () => {
   });
 });
 
-describe('review decisions are SUPER_ADMIN only', () => {
+describe('review decisions belong to platform roles', () => {
   const { effectivePermissions } = jest.requireActual('./rbac.guard');
 
-  it('an organization admin gets no approve or reject from the role fallback', () => {
+  it('an organization admin gets no approve, reject or suspend', () => {
     const perms: Set<string> = effectivePermissions({ roles: ['ORG_ADMIN'] });
     expect(perms.has('miniapp:approve')).toBe(false);
     expect(perms.has('miniapp:reject')).toBe(false);
+    expect(perms.has('miniapp:suspend')).toBe(false);
+  });
+
+  it('a platform admin approves and suspends but does not edit, publish or roll back', () => {
+    const perms: Set<string> = effectivePermissions({ roles: ['PLATFORM_ADMIN'] });
+    expect(perms.has('miniapp:update')).toBe(false);
+    expect(perms.has('miniapp:approve')).toBe(true);
     expect(perms.has('miniapp:suspend')).toBe(true);
+    expect(perms.has('miniapp:publish')).toBe(false);
+    expect(perms.has('miniapp:rollback')).toBe(false);
   });
 
   it('a super admin is unrestricted', () => {

@@ -1,4 +1,4 @@
-import { retirementStateOf } from './status-events';
+import { retirementStateOf, rollbackResumePending } from './status-events';
 
 const at = (min: number) => new Date(Date.UTC(2026, 9, 1, 8, min)).toISOString();
 
@@ -41,7 +41,7 @@ describe('suspension and archive request replayed from the status events', () =>
         { type: 'SUSPENDED', reason: 'x', createdAt: at(0) },
         { type: 'RESUMED', createdAt: at(1) },
       ]),
-    ).toEqual({ suspension: null, archiveRequest: null });
+    ).toEqual({ suspension: null, archiveRequest: null, rollbackRequest: null });
     expect(
       retirementStateOf([
         { type: 'SUSPENDED', reason: 'x', createdAt: at(0) },
@@ -55,5 +55,52 @@ describe('suspension and archive request replayed from the status events', () =>
         { type: 'RESTORED', createdAt: at(1) },
       ]).suspension,
     ).toBeNull();
+  });
+
+  it('a rollback request is replayed until it is decided or cancelled', () => {
+    const open = retirementStateOf([
+      {
+        type: 'ROLLBACK_REQUESTED',
+        reason: '1.2 broke checkout',
+        targetVersionId: 'v-1.1',
+        actorId: 'u2',
+        actorName: 'Bea',
+        createdAt: at(0),
+      },
+    ]);
+    expect(open.rollbackRequest).toEqual({
+      reason: '1.2 broke checkout',
+      targetVersionId: 'v-1.1',
+      requestedById: 'u2',
+      requestedByName: 'Bea',
+      requestedAt: at(0),
+    });
+
+    for (const ending of ['ROLLBACK_DECLINED', 'ROLLBACK_CANCELLED', 'ROLLBACK_APPLIED']) {
+      expect(
+        retirementStateOf([
+          { type: 'ROLLBACK_REQUESTED', reason: 'x', targetVersionId: 'v', createdAt: at(0) },
+          { type: ending, createdAt: at(1) },
+        ]).rollbackRequest,
+      ).toBeNull();
+    }
+  });
+
+  it('a rollback rescan armed for a suspended app stays pending until a resume or a new suspension', () => {
+    expect(
+      rollbackResumePending([
+        { type: 'SUSPENDED', reason: 'x', createdAt: at(0) },
+        { type: 'ROLLBACK_APPLIED', createdAt: at(1) },
+        { type: 'ROLLBACK_RESUME_PENDING', createdAt: at(2) },
+      ]),
+    ).toBe(true);
+    expect(
+      rollbackResumePending([
+        { type: 'SUSPENDED', reason: 'x', createdAt: at(0) },
+        { type: 'ROLLBACK_RESUME_PENDING', createdAt: at(1) },
+        { type: 'RESUMED', createdAt: at(2) },
+      ]),
+    ).toBe(false);
+    expect(rollbackResumePending([])).toBe(false);
   });
 });

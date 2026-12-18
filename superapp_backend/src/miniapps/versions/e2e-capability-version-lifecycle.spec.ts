@@ -99,7 +99,9 @@ describe('E2E Capability Version Upgrade & Zero-Binary Rollback Workflow', () =>
       {} as any, // apkBuildManager
       {} as any, // capabilitiesService
       {} as any, // artifactPublisher
-      {} as any, // runs
+      {
+        passedScanAtForVersion: jest.fn().mockResolvedValue(new Date('2026-01-01T00:00:00.000Z')),
+      } as any, // runs
       versionsService, // versions
     );
   });
@@ -183,7 +185,7 @@ describe('E2E Capability Version Upgrade & Zero-Binary Rollback Workflow', () =>
     // Developer submits revision v1.1.0 asking for biometric_auth and secure_storage
     bankingApp.pendingRevision = {
       version: '1.1.0',
-      revisionStatus: 'SUBMITTED',
+      revisionStatus: 'PENDING_REVIEW',
       submittedAt: new Date(),
       changelog: 'Added biometric funds transfer and encrypted local storage',
       capabilities: ['get_location', 'biometric_auth', 'secure_storage'],
@@ -198,7 +200,7 @@ describe('E2E Capability Version Upgrade & Zero-Binary Rollback Workflow', () =>
     const draftRow = midVersions.find((v: any) => v.version === '1.1.0');
 
     expect(liveRow.status).toBe(MiniAppVersionStatus.ACTIVE);
-    expect(draftRow.status).toBe('SUBMITTED');
+    expect(draftRow.status).toBe('PENDING_REVIEW');
 
     // Capabilities for v1.1.0 are created in REQUESTED state
     const draftCaps = await capsRepo.find({ where: { versionId: draftRow.id } });
@@ -291,8 +293,8 @@ describe('E2E Capability Version Upgrade & Zero-Binary Rollback Workflow', () =>
 
     // v1.0.0 is back to ACTIVE
     expect(rolledBackActiveRow.status).toBe(MiniAppVersionStatus.ACTIVE);
-    // v1.1.0 is demoted to PREVIOUS
-    expect(demotedRow.status).toBe(MiniAppVersionStatus.PREVIOUS);
+    // v1.1.0 is displaced to DEPRECATED (never PREVIOUS)
+    expect(demotedRow.status).toBe(MiniAppVersionStatus.DEPRECATED);
 
     // Verify audit log
     expect(loggedActivities).toHaveLength(1);

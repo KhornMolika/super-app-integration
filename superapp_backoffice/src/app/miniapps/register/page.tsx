@@ -20,10 +20,13 @@ function RegisterMiniAppContent() {
     setFormData,
     step,
     setStep,
+    selectStep,
     nextStep,
     prevStep,
     isCurrentStepComplete,
     missingForStep,
+    completionMap,
+    errorSteps,
     isSubmitting,
     modalState,
     setModalState,
@@ -55,24 +58,29 @@ function RegisterMiniAppContent() {
     allowedCapabilityKeys,
   } = useMiniAppRegister();
 
+  const canSubmitReview =
+    step === TOTAL_STEPS &&
+    [1, 2, 3, 4, 5].every((s) => Boolean(completionMap[s])) &&
+    Object.keys(allErrors).length === 0;
+
   return (
     <>
-      <div className="w-full min-w-0 pb-6">
+      <div className="w-full min-w-0 min-h-[calc(100dvh-7.5rem)] flex flex-col pb-2">
         {hasRestoredDraft && (
-          <div className="mb-4 px-4 py-2.5 rounded-xl border border-sky-200 dark:border-sky-800/60 bg-sky-50 dark:bg-sky-950/30 flex items-center justify-between text-xs text-sky-800 dark:text-sky-300">
+          <div className="mb-4 px-3.5 py-2 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/50 flex items-center justify-between text-xs text-slate-600 dark:text-slate-400">
             <div className="flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-sky-500 animate-pulse" />
+              <span className="w-1.5 h-1.5 rounded-full bg-sky-500" />
               <span>
-                Auto-restored your in-progress draft
-                {draftSavedAt ? ` (saved ${new Date(draftSavedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})` : ''}.
+                Restored form
+                {draftSavedAt ? ` · saved ${new Date(draftSavedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}
               </span>
             </div>
             <button
               type="button"
               onClick={handleDiscardDraft}
-              className="text-xs font-semibold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer ml-3"
+              className="text-xs font-medium text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400 transition-colors cursor-pointer ml-3"
             >
-              Discard draft & start fresh
+              Clear saved form
             </button>
           </div>
         )}
@@ -83,12 +91,17 @@ function RegisterMiniAppContent() {
           stepDescription={STEP_DESCRIPTIONS[step - 1]}
           miniAppName={formData.name}
           isSubmitting={isSubmitting}
+          completedSteps={completionMap}
+          errorSteps={errorSteps}
+          onSelectStep={selectStep}
           onCancel={() => router.push('/miniapps')}
           onSaveDraft={handleSaveDraft}
+          onSubmitReview={() => handleSubmit()}
+          canSubmitReview={canSubmitReview}
         />
 
         <form
-          className="space-y-4"
+          className="flex-1 flex flex-col justify-between gap-4"
           onSubmit={(e) => {
             e.preventDefault();
             // Only the explicit "Submit for review" button may submit; this blocks
@@ -97,30 +110,33 @@ function RegisterMiniAppContent() {
             if (step === TOTAL_STEPS && submitter?.dataset.submitIntent === 'review') handleSubmit(e);
           }}
         >
-          <RegisterWizardStepContent
-            step={step}
-            formData={formData}
-            setFormData={setFormData}
-            handleChange={handleChange}
-            allErrors={allErrors}
-            handleWebViewChange={handleWebViewChange}
-            handleFlutterChange={handleFlutterChange}
-            onUpdateFlutterConfig={handleUpdateFlutterConfig}
-            handleNativeSdkChange={handleNativeSdkChange}
-            onUpdateNativeSdkConfig={handleUpdateNativeSdkConfig}
-            handleDeepLinkChange={handleDeepLinkChange}
-            onDomainVerified={handleDomainVerified}
-            togglePermission={togglePermission}
-            handlePermissionFieldChange={handlePermissionFieldChange}
-            customPermission={customPermission}
-            setCustomPermission={setCustomPermission}
-            setStep={setStep}
-          />
+          <div className="flex-1">
+            <RegisterWizardStepContent
+              step={step}
+              formData={formData}
+              setFormData={setFormData}
+              handleChange={handleChange}
+              allErrors={allErrors}
+              handleWebViewChange={handleWebViewChange}
+              handleFlutterChange={handleFlutterChange}
+              onUpdateFlutterConfig={handleUpdateFlutterConfig}
+              handleNativeSdkChange={handleNativeSdkChange}
+              onUpdateNativeSdkConfig={handleUpdateNativeSdkConfig}
+              handleDeepLinkChange={handleDeepLinkChange}
+              onDomainVerified={handleDomainVerified}
+              togglePermission={togglePermission}
+              handlePermissionFieldChange={handlePermissionFieldChange}
+              customPermission={customPermission}
+              setCustomPermission={setCustomPermission}
+              setStep={setStep}
+            />
+          </div>
 
           <RegisterWizardBottomBar
             step={step}
             isSubmitting={isSubmitting}
             isCurrentStepComplete={isCurrentStepComplete}
+            canSubmitReview={canSubmitReview}
             missing={missingForStep}
             onPrevStep={prevStep}
             onNextStep={nextStep}

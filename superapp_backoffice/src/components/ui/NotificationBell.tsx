@@ -77,24 +77,11 @@ export function NotificationBell() {
 
   const handleItemClick = (item: NotificationItem) => {
     if (!item?.id || item.id === 'undefined') return;
-    // 1. Mark as read immediately if unread
     if (!item.isRead) {
       markAsRead(item.id);
     }
 
-    // 2. Close dropdown and navigate to dedicated Notification Detail Page
     setIsOpen(false);
-    router.push(`/notifications/${item.id}`);
-  };
-
-  const handleQuickNavigate = (e: React.MouseEvent, item: NotificationItem) => {
-    e.stopPropagation();
-    if (!item?.id || item.id === 'undefined') return;
-    if (!item.isRead) {
-      markAsRead(item.id);
-    }
-    setIsOpen(false);
-
     const target = getNotificationTarget(item);
     if (target.isExternal) {
       window.open(target.href, '_blank', 'noopener,noreferrer');
@@ -191,63 +178,52 @@ export function NotificationBell() {
               displayedNotifications.map((item, idx) => {
                 const style = getNotificationTypeStyle(item.type, item.title);
                 const target = getNotificationTarget(item);
-                const showQuickAction = target.href !== '/notifications' || target.isExternal;
                 const itemKey = item.id || `notif-bell-${idx}-${item.createdAt || ''}`;
 
                 return (
-                  <div
+                  <button
                     key={itemKey}
+                    type="button"
                     onClick={() => handleItemClick(item)}
-                    className={`p-3 sm:p-3.5 transition-all duration-150 flex items-start gap-3 cursor-pointer group hover:bg-slate-50 dark:hover:bg-slate-800/70 ${
-                      !item.isRead ? 'bg-brand-50/20 dark:bg-slate-800/40' : ''
+                    className={`w-full text-left px-3.5 py-3 transition-colors duration-150 flex items-start gap-3 cursor-pointer group hover:bg-slate-50 focus-visible:outline-none focus-visible:bg-slate-50 dark:hover:bg-slate-800/60 dark:focus-visible:bg-slate-800/60 ${
+                      !item.isRead ? 'bg-brand-50/25 dark:bg-slate-800/40' : ''
                     }`}
                   >
-                    <div className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 border ${style.bg} shadow-2xs mt-0.5`}>
+                    <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 border ${style.bg} mt-0.5 [&_svg]:w-4 [&_svg]:h-4`}>
                       {style.icon}
                     </div>
 
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-1.5">
-                        <h5 className={`text-xs truncate ${!item.isRead ? 'font-bold text-slate-900 dark:text-white' : 'font-semibold text-slate-700 dark:text-slate-300'}`}>
-                          {item.title}
-                        </h5>
-                        <span className="text-xs text-slate-400 dark:text-slate-500 shrink-0 font-medium">
-                          {formatNotificationRelativeTime(item.createdAt)}
-                        </span>
-                      </div>
+                      <p className={`text-xs truncate ${!item.isRead ? 'font-semibold text-slate-900 dark:text-white' : 'font-medium text-slate-700 dark:text-slate-200'}`}>
+                        {item.title}
+                      </p>
 
-                      <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2 mt-0.5 leading-relaxed">
+                      <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2 mt-0.5 leading-snug">
                         {item.message}
                       </p>
 
-                      <div className="mt-2 flex items-center justify-between gap-2 flex-wrap">
-                        {showQuickAction ? (
-                          <button
-                            type="button"
-                            onClick={(e) => handleQuickNavigate(e, item)}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-semibold bg-brand-50 dark:bg-brand-950/60 text-brand-700 dark:text-brand-300 border border-brand-200/60 dark:border-brand-800/40 hover:bg-brand-100 dark:hover:bg-brand-900/50 transition-colors shadow-2xs cursor-pointer"
-                          >
-                            <span>{target.label}</span>
-                            <svg className="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7" />
-                            </svg>
-                          </button>
-                        ) : (
-                          <span className="text-xs font-medium text-slate-400 dark:text-slate-500">
-                            Notification Detail
-                          </span>
-                        )}
-
-                        <span className="text-xs text-slate-400 dark:text-slate-500 group-hover:text-brand-600 dark:group-hover:text-brand-400 transition-colors font-medium">
-                          Page Details →
+                      <div className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-400 dark:text-slate-500">
+                        <span className="tabular-nums shrink-0">
+                          {formatNotificationRelativeTime(item.createdAt)}
                         </span>
+                        {!target.isFallback && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="truncate font-medium text-slate-500 dark:text-slate-400 group-hover:text-brand-600 dark:group-hover:text-brand-400 transition-colors">
+                              {target.label}
+                            </span>
+                          </>
+                        )}
                       </div>
                     </div>
 
                     {!item.isRead && (
-                      <span className="w-2 h-2 rounded-full bg-brand-600 dark:bg-brand-400 ring-4 ring-brand-500/20 shrink-0 mt-1.5" />
+                      <span
+                        className="w-2 h-2 rounded-full bg-brand-600 dark:bg-brand-400 shrink-0 mt-2"
+                        aria-label="Unread"
+                      />
                     )}
-                  </div>
+                  </button>
                 );
               })
             )}

@@ -1,14 +1,18 @@
 'use client';
 
 import React, { useEffect, ReactNode, useCallback } from 'react';
+import { usePathname } from 'next/navigation';
 import { useNotificationStore } from '@/store/useNotificationStore';
 import { useNotificationSocket } from '@/hooks/useNotificationSocket';
 import { useAuth } from '@/lib/auth';
 import { useLiveRefresh } from '@/lib/realtime';
 
 export function NotificationProvider({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
   const { user, isAuthenticated } = useAuth();
-  const userId = isAuthenticated ? (user?.id ?? null) : null;
+  const isPasswordChangeLocked =
+    pathname === '/change-password' || Boolean((user as any)?.mustChangePassword);
+  const userId = isAuthenticated && !isPasswordChangeLocked ? (user?.id ?? null) : null;
 
   const fetchNotifications = useNotificationStore((s) => s.fetchNotifications);
   const addNotification = useNotificationStore((s) => s.addNotification);

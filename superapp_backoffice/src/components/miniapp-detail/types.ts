@@ -26,6 +26,18 @@ export type MiniAppDetailFormData = Partial<CreateMiniAppDto> & {
   updatedAt?: string;
   ownerId?: string;
   availabilityStatus?: string;
+  appStatus?: string;
+  versionStage?: string | null;
+  allowedActions?: {
+    phase?: string;
+    actions?: Record<string, boolean>;
+    reasons?: Record<string, string>;
+    edit?: {
+      info: 'editable' | 'new-version' | 'locked';
+      config: 'editable' | 'new-version' | 'locked';
+    };
+    targets?: { rollback?: Array<{ versionId: string; version: string; passedAt: string }> };
+  };
   suspension?: {
     reason: string;
     suspendedByName?: string;
@@ -46,10 +58,16 @@ export type LifecycleActionType =
   | 'request-changes'
   | 'start-testing'
   | 'pass-testing'
+  | 'fail-testing'
   | 'activate'
   | 'suspend'
   | 'publish-revision'
   | 'discard-revision'
+  | 'delete-revision'
+  | 'revert-to-draft'
+  | 'request-rollback'
+  | 'cancel-rollback-request'
+  | 'decide-rollback'
   | 'resume'
   | 'request-archive'
   | 'archive'
@@ -58,7 +76,18 @@ export type LifecycleActionType =
 
 export interface LifecycleReasonModalState {
   isOpen: boolean;
-  action: 'reject' | 'request-changes' | 'discard-revision' | 'suspend' | 'request-archive' | 'archive' | 'decline-archive' | 'delete-permanently';
+  action:
+    | 'reject'
+    | 'request-changes'
+    | 'fail-testing'
+    | 'discard-revision'
+    | 'delete-revision'
+    | 'revert-to-draft'
+    | 'suspend'
+    | 'request-archive'
+    | 'archive'
+    | 'decline-archive'
+    | 'delete-permanently';
   title: string;
   description: string;
   confirmText: string;

@@ -60,11 +60,23 @@ export function AssignMiniAppModal({
       toast.warning('Please enter a Telegram Chat ID first.', 'Missing ID');
       return;
     }
+    if (/^\d+$/.test(trimmed)) {
+      const msg = 'This looks like a personal DM ID. Telegram group IDs start with "-" (e.g. -100...).';
+      setChatValidation({ isValid: false, error: msg });
+      toast.warning(msg, 'Group ID Required');
+      return;
+    }
 
     setValidatingChat(true);
     setChatValidation(null);
     try {
       const data = await telegramApi.validateChat(trimmed);
+      if ((data as any)?.type === 'private') {
+        const msg = 'This is a personal 1-on-1 DM chat. Please enter a Telegram group or channel ID (-100...).';
+        setChatValidation({ isValid: false, error: msg });
+        toast.warning(msg, 'Group ID Required');
+        return;
+      }
       setChatValidation(data as any);
       if ((data as any).valid || (data as any).isValid) {
         toast.success(`Group "${data.title || trimmed}" verified active!`, 'Group Verified');

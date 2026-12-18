@@ -14,11 +14,45 @@ export interface NotificationItem {
   title: string;
   message: string;
   type?: string;
+  audience?:
+    | 'USER'
+    | 'APP_ADMINS'
+    | 'ORG_ADMINS'
+    | 'PLATFORM_ADMINS'
+    | 'ALL_STAFF'
+    | 'ROLE'
+    | 'ORGANIZATION'
+    | string;
+  entityType?: string;
+  entityId?: string;
+  organizationId?: string;
   isRead: boolean;
   createdAt: string;
   metadata?: any;
   data?: any;
 }
+
+export interface PublishAnnouncementPayload {
+  title: string;
+  message: string;
+  link?: string;
+  targetType: 'ALL_STAFF' | 'ROLE' | 'ORGANIZATION';
+  roles?: string[];
+  organizationId?: string;
+}
+
+export const announcementsApi = {
+  publish: (data: PublishAnnouncementPayload) =>
+    apiClient<{
+      success: boolean;
+      id: string;
+      recipients: number;
+      targetType: string;
+    }>('/api/announcements', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+};
 
 export const notificationsApi = {
   getAll: (params?: { page?: number; limit?: number; search?: string; isRead?: boolean; type?: string }) => {
@@ -28,7 +62,7 @@ export const notificationsApi = {
     if (params?.search) query.set('search', params.search);
     if (params?.isRead !== undefined) query.set('isRead', String(params.isRead));
     if (params?.type) query.set('type', params.type);
-    return apiClient<any>(`/api/mini-apps/notifications?${query.toString()}`).then((res) =>
+    return apiClient<any>(`/api/notifications?${query.toString()}`).then((res) =>
       unwrapData<NotificationItem>(res)
     );
   },
@@ -37,20 +71,20 @@ export const notificationsApi = {
     if (!id || id === 'undefined' || id === 'null') {
       return Promise.reject(new Error('Invalid notification ID'));
     }
-    return apiClient<NotificationItem>(`/api/mini-apps/notifications/${id}`);
+    return apiClient<NotificationItem>(`/api/notifications/${id}`);
   },
 
   markAsRead: (id: string) => {
     if (!id || id === 'undefined' || id === 'null') {
       return Promise.resolve({ success: false });
     }
-    return apiClient<{ success: boolean }>(`/api/mini-apps/notifications/${id}/mark-read`, {
+    return apiClient<{ success: boolean }>(`/api/notifications/${id}/mark-read`, {
       method: 'POST',
     });
   },
 
   markAllAsRead: () =>
-    apiClient<{ success: boolean }>('/api/mini-apps/notifications/mark-all-read', {
+    apiClient<{ success: boolean }>('/api/notifications/mark-all-read', {
       method: 'POST',
     }),
 
@@ -59,7 +93,7 @@ export const notificationsApi = {
       return Promise.resolve({ success: true, updatedCount: 0 });
     }
     return apiClient<{ success: boolean; updatedCount: number }>(
-      '/api/mini-apps/notifications/bulk-read',
+      '/api/notifications/bulk-read',
       {
         method: 'POST',
         body: JSON.stringify({ ids }),
@@ -71,7 +105,7 @@ export const notificationsApi = {
     if (!id || id === 'undefined' || id === 'null') {
       return Promise.resolve({ success: false });
     }
-    return apiClient<{ success: boolean }>(`/api/mini-apps/notifications/${id}`, {
+    return apiClient<{ success: boolean }>(`/api/notifications/${id}`, {
       method: 'DELETE',
     });
   },
@@ -81,7 +115,7 @@ export const notificationsApi = {
       return Promise.resolve({ success: true, deletedCount: 0 });
     }
     return apiClient<{ success: boolean; deletedCount: number }>(
-      '/api/mini-apps/notifications/bulk',
+      '/api/notifications/bulk',
       {
         method: 'DELETE',
         body: JSON.stringify({ ids }),

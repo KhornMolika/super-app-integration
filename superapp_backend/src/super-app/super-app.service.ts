@@ -1,6 +1,8 @@
 import { MiniAppRunsService } from '../miniapps/miniapp-runs.service';
 import {
+  BadRequestException,
   Injectable,
+  NotFoundException,
   OnApplicationBootstrap,
   Logger,
   Optional,
@@ -12,6 +14,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as crypto from 'crypto';
 import { SuperAppCapability } from './entities/super-app-capability.entity';
+import { SuperAppStoreRelease } from './entities/super-app-store-release.entity';
 import { MiniApp } from '../miniapps/entities/miniapp.entity';
 import { CapabilitiesService } from '../capabilities/capabilities.service';
 
@@ -27,6 +30,9 @@ export class SuperAppService implements OnApplicationBootstrap {
     private configService: ConfigService,
     private capabilitiesService: CapabilitiesService,
     @Optional() private readonly runs?: MiniAppRunsService,
+    @Optional()
+    @InjectRepository(SuperAppStoreRelease)
+    private readonly storeReleaseRepository?: Repository<SuperAppStoreRelease>,
   ) {}
 
   async onApplicationBootstrap() {
@@ -189,16 +195,167 @@ export class SuperAppService implements OnApplicationBootstrap {
     return manifest?.releasedAt ? manifest.version : null;
   }
 
+  /** Why [version] cannot be deleted, or null when it is safe to remove. */
+  private getBuildDeleteBlockReason(params: {
+    version: string;
+    isOfficial: boolean;
+    liveOfficialVersion: string | null;
+    apps: MiniApp[];
+    storeRows: SuperAppStoreRelease[];
+  }): string | null {
+    const { version, isOfficial, liveOfficialVersion, apps, storeRows } =
+      params;
+    if (isOfficial && liveOfficialVersion === version) {
+      return 'The current Live official release cannot be deleted.';
+    }
+    if (storeRows.some((row) => row.sourceReleaseVersion === version)) {
+      return 'Referenced by a store submission.';
+    }
+    const referencedByApp = apps.some((app) => {
+      if (isOfficial) {
+        return (
+          String(
+            (app.integrationConfig as any)?.superAppReleaseVersion || '',
+          ).trim() === version
+        );
+      }
+      return String((app as any).activeTestVersion || '').trim() === version;
+    });
+    if (referencedByApp) {
+      return isOfficial
+        ? 'Referenced by a MiniApp release.'
+        : 'In use by a MiniApp test build.';
+    }
+    return null;
+  }
+
+  /**
+   * Validates that a build can be deleted and returns the Nexus repository
+   * holding its artifacts. Live official releases, store-submitted releases
+   * and versions referenced by MiniApps are protected.
+   */
+  async getBuildDeletionTarget(version: string): Promise<{
+    version: string;
+    isOfficial: boolean;
+    repoName: 'apk-releases' | 'apk-test-builds';
+  }> {
+    const formatted = String(version || '')
+      .trim()
+      .replace(/^(?!v)/, 'v');
+    if (!/^v\d+\.\d+\.\d+$/.test(formatted)) {
+      throw new BadRequestException(
+        `"${version}" is not a valid build version like v1.2.3.`,
+      );
+    }
+    const row = await this.superAppCapabilityRepository.findOne({
+      where: { superAppVersion: formatted },
+    });
+    if (!row) {
+      throw new NotFoundException(`Build ${formatted} was not found.`);
+    }
+    if (row.isRelease && !row.releasedAt) {
+      throw new BadRequestException(
+        `${formatted} is an official release build that has not been verified yet.`,
+      );
+    }
+    const isOfficial = Boolean(row.releasedAt);
+    const [liveOfficialVersion, apps, storeRows] = await Promise.all([
+      this.resolveOfficialReleaseVersion(),
+      this.miniAppRepository.find(),
+      this.storeReleaseRepository
+        ? this.storeReleaseRepository.find({
+            where: { sourceReleaseVersion: formatted },
+          })
+        : Promise.resolve([] as SuperAppStoreRelease[]),
+    ]);
+    const blockedReason = this.getBuildDeleteBlockReason({
+      version: formatted,
+      isOfficial,
+      liveOfficialVersion,
+      apps,
+      storeRows,
+    });
+    if (blockedReason) {
+      throw new BadRequestException(blockedReason);
+    }
+    return {
+      version: formatted,
+      isOfficial,
+      repoName: isOfficial ? 'apk-releases' : 'apk-test-builds',
+    };
+  }
+
+  /** Removes the version registry row after its Nexus artifacts are deleted. */
+  async deleteBuildVersionRecord(version: string): Promise<void> {
+    const formatted = String(version || '')
+      .trim()
+      .replace(/^(?!v)/, 'v');
+    await this.superAppCapabilityRepository.delete({
+      superAppVersion: formatted,
+    });
+  }
+
+  /**
+   * Removes registry rows whose Nexus artifacts were pruned (or are already
+   * missing). Protected versions still referenced by a MiniApp, a store
+   * submission, or the Live official release are skipped.
+   */
+  async pruneOrphanedBuildVersionRecords(params: {
+    testVersionsPresent?: string[] | null;
+    releaseVersionsPresent?: string[] | null;
+  }): Promise<{
+    removed: string[];
+    skipped: Array<{ version: string; reason: string }>;
+  }> {
+    const rows = await this.superAppCapabilityRepository.find();
+    const testPresent = params.testVersionsPresent
+      ? new Set(params.testVersionsPresent)
+      : null;
+    const releasePresent = params.releaseVersionsPresent
+      ? new Set(params.releaseVersionsPresent)
+      : null;
+    const removed: string[] = [];
+    const skipped: Array<{ version: string; reason: string }> = [];
+
+    for (const row of rows) {
+      const version = row.superAppVersion;
+      const isOfficial = Boolean(row.releasedAt);
+      const isOrphan = isOfficial
+        ? Boolean(releasePresent) && !releasePresent!.has(version)
+        : Boolean(row.publishedAt) &&
+          Boolean(testPresent) &&
+          !testPresent!.has(version);
+      if (!isOrphan) continue;
+      try {
+        const target = await this.getBuildDeletionTarget(version);
+        const expectedRepo = isOfficial ? 'apk-releases' : 'apk-test-builds';
+        if (target.repoName !== expectedRepo) continue;
+        await this.deleteBuildVersionRecord(target.version);
+        removed.push(target.version);
+      } catch (err: any) {
+        if (err instanceof NotFoundException) continue;
+        skipped.push({
+          version,
+          reason: err?.message || String(err),
+        });
+      }
+    }
+    return { removed, skipped };
+  }
+
   /** Records [version] as an official release that succeeded at [when]. */
   async markOfficialRelease(
     version: string,
     when: Date | string = new Date(),
+    commitSha?: string,
   ): Promise<void> {
     const formatted = String(version || '')
       .trim()
       .replace(/^(?!v)/, 'v');
     if (!/^v\d+\.\d+\.\d+$/.test(formatted)) return;
     const at = new Date(when);
+    const rawCommit = String(commitSha || '').trim();
+    const sourceCommit = /^[0-9a-f]{40}$/i.test(rawCommit) ? rawCommit : undefined;
     const row = await this.superAppCapabilityRepository.findOne({
       where: { superAppVersion: formatted },
     });
@@ -206,6 +363,7 @@ export class SuperAppService implements OnApplicationBootstrap {
       row.isRelease = true;
       row.releasedAt = row.releasedAt || at;
       row.publishedAt = row.publishedAt || at;
+      if (sourceCommit) row.releaseCommitSha = sourceCommit;
       await this.superAppCapabilityRepository.save(row);
       return;
     }
@@ -219,6 +377,7 @@ export class SuperAppService implements OnApplicationBootstrap {
       isRelease: true,
       releasedAt: at,
       publishedAt: at,
+      ...(sourceCommit ? { releaseCommitSha: sourceCommit } : {}),
     });
   }
 
@@ -257,18 +416,43 @@ export class SuperAppService implements OnApplicationBootstrap {
   private async nextVersionInSequence(
     forRelease: boolean,
   ): Promise<{ version: string; reuse: boolean }> {
-    const highest = await this.findHighestVersionRow();
     const official = await this.resolveOfficialReleaseVersion();
+    if (forRelease) {
+      const rows = await this.superAppCapabilityRepository.find();
+      const pendingRelease = rows
+        .filter((row) => row.isRelease && !row.releasedAt)
+        .sort((a, b) =>
+          SuperAppService.compareVersions(b.superAppVersion, a.superAppVersion),
+        )[0];
+      if (pendingRelease) {
+        return { version: pendingRelease.superAppVersion, reuse: true };
+      }
+      if (official) {
+        // Official release suggestions stay on the official release line and
+        // ignore how many test builds were created above the Live release.
+        return { version: this.computeNextVersion(official), reuse: false };
+      }
+      const highest =
+        [...rows].sort((a, b) =>
+          SuperAppService.compareVersions(b.superAppVersion, a.superAppVersion),
+        )[0] ?? null;
+      if (!highest) return { version: 'v1.0.0', reuse: false };
+      if (await this.isReusableVersion(highest)) {
+        return { version: highest.superAppVersion, reuse: true };
+      }
+      return {
+        version: this.computeNextVersion(highest.superAppVersion),
+        reuse: false,
+      };
+    }
+
+    const highest = await this.findHighestVersionRow();
     if (!highest && !official) return { version: 'v1.0.0', reuse: false };
     const highestWins =
       highest &&
       SuperAppService.compareVersions(highest.superAppVersion, official) >= 0;
     if (highest && highestWins) {
-      const pendingRelease = highest.isRelease && !highest.releasedAt;
-      if (
-        (forRelease && pendingRelease) ||
-        (await this.isReusableVersion(highest))
-      ) {
+      if (await this.isReusableVersion(highest)) {
         return { version: highest.superAppVersion, reuse: true };
       }
       return {
@@ -405,9 +589,9 @@ export class SuperAppService implements OnApplicationBootstrap {
   }
 
   /**
-   * Next version for an official release: above every version already used by
-   * a test build or a release (one sequence), or the version of a release
-   * build that has not succeeded yet, to try again.
+   * Next version for an official release: continues from the current Live
+   * official release version (or reuses a pending official release build),
+   * independent of how many test builds were created above it.
    */
   async getNextOfficialReleaseVersion(): Promise<string> {
     return (await this.nextVersionInSequence(true)).version;
@@ -422,19 +606,18 @@ export class SuperAppService implements OnApplicationBootstrap {
       return `"${version}" is not a version like v1.2.3.`;
     }
     const next = await this.getNextOfficialReleaseVersion();
+    const official = await this.resolveOfficialReleaseVersion();
     const row = await this.superAppCapabilityRepository.findOne({
       where: { superAppVersion: formatted },
     });
     if (row?.releasedAt) {
       return `${formatted} is already an official release. Use ${next}.`;
     }
-    if (row && !row.isRelease && !(await this.isReusableVersion(row))) {
-      return `${formatted} is already used by a test build. Use ${next}.`;
-    }
-    const official = await this.resolveOfficialReleaseVersion();
     if (official && SuperAppService.compareVersions(formatted, official) <= 0) {
       return `${formatted} is not newer than the live release ${official}. Use ${next}.`;
     }
+    // An internal official release may reuse a version already used by a test
+    // build; reserveReleaseVersion() promotes that version row to a release.
     return null;
   }
 
@@ -761,6 +944,186 @@ export class SuperAppService implements OnApplicationBootstrap {
     }
 
     return releases;
+  }
+
+  /**
+   * SuperApp version + MiniApp inventory for the Store releases page:
+   * - versions: each SuperApp release/version with its status, APK link and
+   *   latest store submissions (Google Play, TestFlight, App Store).
+   * - apps: MiniApps with their current app status, integration method,
+   *   shipped SuperApp version and MiniApp version.
+   * Supports filtering by SuperApp version, MiniApp status, method and search.
+   */
+  async getReleaseInventory(params?: {
+    scope?: 'official' | 'all';
+    superAppVersion?: string;
+    appStatus?: string;
+    method?: string;
+    q?: string;
+  }): Promise<any> {
+    const releases = await this.getReleaseHistory();
+    const [allApps, storeRows, officialReleaseVersion] = await Promise.all([
+      this.miniAppRepository.find(),
+      this.storeReleaseRepository
+        ? this.storeReleaseRepository.find({
+            order: { createdAt: 'DESC' },
+            take: 200,
+          })
+        : Promise.resolve([] as SuperAppStoreRelease[]),
+      this.resolveOfficialReleaseVersion(),
+    ]);
+
+    const mapStoreSubmission = (row?: SuperAppStoreRelease | null) => {
+      if (!row) return null;
+      return {
+        id: row.id,
+        sourceReleaseVersion: row.sourceReleaseVersion,
+        platform: row.platform,
+        storeVersionName: row.storeVersionName,
+        storeBuildNumber: row.storeBuildNumber,
+        displayVersion: `${row.storeVersionName} (${row.storeBuildNumber})`,
+        status: row.status,
+        track: row.track || null,
+        playStoreTrack: row.playStoreTrack || null,
+        appStoreStatus: row.appStoreStatus || null,
+        storePublishedAt: row.storePublishedAt || null,
+        completedAt: row.completedAt || null,
+        createdAt: row.createdAt || null,
+        errorMessage: row.errorMessage || null,
+      };
+    };
+
+    const visibleReleases =
+      params?.scope === 'official'
+        ? releases.filter(
+            (release: any) =>
+              release.type === 'LIVE_OFFICIAL' || release.type === 'ARCHIVED',
+          )
+        : releases;
+
+    const versions = visibleReleases.map((release: any) => {
+      const rows = storeRows.filter(
+        (row) => row.sourceReleaseVersion === release.version,
+      );
+      const android = rows.find((row) => row.platform === 'ANDROID') || null;
+      const iosRows = rows.filter((row) => row.platform === 'IOS');
+      const iosTestFlight =
+        iosRows.find((row) => (row.track || 'testflight') === 'testflight') ||
+        null;
+      const iosAppStore =
+        iosRows.find((row) => row.track === 'appstore') || null;
+      const isOfficial =
+        release.type === 'LIVE_OFFICIAL' || release.type === 'ARCHIVED';
+      const deleteBlockedReason = this.getBuildDeleteBlockReason({
+        version: release.version,
+        isOfficial,
+        liveOfficialVersion: officialReleaseVersion,
+        apps: allApps,
+        storeRows,
+      });
+      return {
+        version: release.version,
+        type: release.type,
+        status: release.status,
+        isLive: Boolean(release.isLive),
+        releasedAt: release.assembledAt || null,
+        assembledAt: release.assembledAt || null,
+        buildMode: release.buildMode || null,
+        title: release.title || null,
+        description: release.description || null,
+        apkUrl: release.apkUrl || null,
+        miniAppCount: Array.isArray(release.bundledMiniApps)
+          ? release.bundledMiniApps.length
+          : 0,
+        canDelete: deleteBlockedReason === null,
+        deleteBlockedReason,
+        storeSubmissions: {
+          googlePlay: mapStoreSubmission(android),
+          testFlight: mapStoreSubmission(iosTestFlight),
+          appStore: mapStoreSubmission(iosAppStore),
+        },
+      };
+    });
+
+    const packageNameOf = (app: MiniApp) =>
+      app.integrationConfig?.packageName ||
+      (app as any).packageId ||
+      app.appId ||
+      `ma_${String(app.name || 'app')
+        .toLowerCase()
+        .replace(/[^a-z0-9_]/g, '_')}`;
+
+    const apps = allApps.map((app) => {
+      const shippedVersion =
+        String(app.integrationConfig?.superAppReleaseVersion || '').trim() ||
+        null;
+      const appStatus = String(app.appStatus || (app as any).status || 'DRAFT')
+        .toUpperCase();
+      const effectiveSuperAppVersion =
+        shippedVersion ||
+        (appStatus === 'LIVE' && officialReleaseVersion
+          ? officialReleaseVersion
+          : null);
+      return {
+        id: app.id,
+        appId: app.appId,
+        name: app.name,
+        logo: app.logo || null,
+        packageName: packageNameOf(app),
+        integrationMethod: app.integrationMethod || null,
+        appStatus,
+        superAppVersion: effectiveSuperAppVersion,
+        pendingOfficialRelease: !effectiveSuperAppVersion,
+        shippedMiniAppVersion:
+          app.currentReleaseVersion || (app as any).version || '1.0.0',
+        currentLiveVersion:
+          app.currentReleaseVersion || (app as any).version || null,
+        versionStage: (app as any).versionStage || null,
+      };
+    });
+
+    const superAppFilter = String(params?.superAppVersion || '').trim();
+    const appStatusFilter = String(params?.appStatus || '')
+      .trim()
+      .toUpperCase();
+    const methodFilter = String(params?.method || '').trim().toUpperCase();
+    const query = String(params?.q || '').trim().toLowerCase();
+
+    const filteredApps = apps.filter((app) => {
+      if (superAppFilter && superAppFilter.toUpperCase() !== 'ALL') {
+        if (superAppFilter.toUpperCase() === 'PENDING') {
+          if (!app.pendingOfficialRelease) return false;
+        } else if (app.superAppVersion !== superAppFilter) {
+          return false;
+        }
+      }
+      if (
+        appStatusFilter &&
+        appStatusFilter !== 'ALL' &&
+        app.appStatus !== appStatusFilter
+      ) {
+        return false;
+      }
+      if (
+        methodFilter &&
+        methodFilter !== 'ALL' &&
+        String(app.integrationMethod || '').toUpperCase() !== methodFilter
+      ) {
+        return false;
+      }
+      if (query) {
+        const haystack = `${app.name || ''} ${app.appId || ''} ${app.packageName || ''}`.toLowerCase();
+        if (!haystack.includes(query)) return false;
+      }
+      return true;
+    });
+
+    return {
+      officialReleaseVersion,
+      versions,
+      apps: filteredApps,
+      total: filteredApps.length,
+    };
   }
 
   /**

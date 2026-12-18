@@ -269,23 +269,23 @@ export class CapabilityProposalsController {
 
     if (recipients.size > 0) {
       let message = '';
-      let type = 'proposal_reviewed';
+      let type = 'PROPOSAL_REVIEWED';
 
       if (decision === 'APPROVED') {
         message = `Great news! Your proposal for '${proposal.capabilityKey}' has been approved and targeted for version ${targetVersion || 'a future release'}.${
-          codeChange?.status === 'created' && codeChange.mrUrl
-            ? ` The Super App code change is ready for review: ${codeChange.mrUrl}`
+          codeChange?.status === 'created'
+            ? ' The Super App team has prepared the code change for review.'
             : codeChange?.status === 'needs_work'
               ? ' The Super App team has been given a task to add it.'
               : ''
         }`;
-        type = 'proposal_approved';
+        type = 'PROPOSAL_APPROVED';
       } else if (decision === 'IN_DEVELOPMENT') {
         message = `Your proposal for '${proposal.capabilityKey}' is now under development for SuperApp support. You will be notified once ready for release.`;
-        type = 'proposal_in_development';
+        type = 'PROPOSAL_IN_DEVELOPMENT';
       } else {
         message = `Your proposal for '${proposal.capabilityKey}' was rejected. Reason: ${reason || 'N/A'}`;
-        type = 'proposal_rejected';
+        type = 'PROPOSAL_REJECTED';
       }
 
       for (const userId of recipients) {
@@ -295,10 +295,44 @@ export class CapabilityProposalsController {
             `Capability Proposal ${decision === 'IN_DEVELOPMENT' ? 'In Development' : decision}`,
             message,
             type,
+            undefined,
+            { proposalId: proposal.id, capabilityKey: proposal.capabilityKey },
+            false,
+            'USER',
+            {
+              entityType: 'CAPABILITY_PROPOSAL',
+              entityId: proposal.id,
+            },
           );
         } catch (err) {
           this.logger.warn(`Could not notify ${userId} about proposal ${id}: ${(err as Error)?.message}`);
         }
+      }
+    }
+
+    if (decision === 'APPROVED' && codeChange?.status === 'failed') {
+      try {
+        await this.notificationsService.notifyAdmins(
+          'Capability code change failed',
+          `The Super App code change for '${proposal.capabilityKey}' failed: ${codeChange.error || codeChange.message || 'unknown error'}`,
+          'PROPOSAL_CODE_CHANGE_FAILED',
+          undefined,
+          {
+            proposalId: proposal.id,
+            capabilityKey: proposal.capabilityKey,
+            error: codeChange.error,
+          },
+          {
+            roles: ['SUPER_ADMIN', 'PLATFORM_ADMIN'],
+            audience: 'PLATFORM_ADMINS',
+            entityType: 'CAPABILITY_PROPOSAL',
+            entityId: proposal.id,
+          },
+        );
+      } catch (err) {
+        this.logger.warn(
+          `Could not notify platform admins about failed code change for proposal ${id}: ${(err as Error)?.message}`,
+        );
       }
     }
 
@@ -355,6 +389,66 @@ export class CapabilityProposalsController {
     await this.capabilityProposalsService.update(id, {
       metadata: this.withCodeChange(proposal.metadata, codeChange),
     });
+
+    if (codeChange.status === 'failed') {
+      try {
+        await this.notificationsService.notifyAdmins(
+          'Capability code change retry failed',
+          `The retry of the Super App code change for '${proposal.capabilityKey}' failed: ${codeChange.error || codeChange.message || 'unknown error'}`,
+          'PROPOSAL_CODE_CHANGE_FAILED',
+          undefined,
+          {
+            proposalId: proposal.id,
+            capabilityKey: proposal.capabilityKey,
+            error: codeChange.error,
+            retry: true,
+          },
+          {
+            roles: ['SUPER_ADMIN', 'PLATFORM_ADMIN'],
+            audience: 'PLATFORM_ADMINS',
+            entityType: 'CAPABILITY_PROPOSAL',
+            entityId: proposal.id,
+          },
+        );
+      } catch (err) {
+        this.logger.warn(
+          `Could not notify platform admins about failed code-change retry for proposal ${id}: ${(err as Error)?.message}`,
+        );
+      }
+    } else {
+      const recipients = new Set<string>();
+      if (proposal.requestedBy?.id) recipients.add(proposal.requestedBy.id);
+      for (const supporter of (proposal.metadata?.supporters || []) as Array<{ userId?: string }>) {
+        if (supporter?.userId) recipients.add(supporter.userId);
+      }
+      for (const userId of recipients) {
+        try {
+          await this.notificationsService.createNotification(
+            userId,
+            'Capability code change ready',
+            `The Super App code change for '${proposal.capabilityKey}' is ready for the next release step.`,
+            'PROPOSAL_CODE_CHANGE_READY',
+            undefined,
+            {
+              proposalId: proposal.id,
+              capabilityKey: proposal.capabilityKey,
+              status: codeChange.status,
+            },
+            false,
+            'USER',
+            {
+              entityType: 'CAPABILITY_PROPOSAL',
+              entityId: proposal.id,
+            },
+          );
+        } catch (err) {
+          this.logger.warn(
+            `Could not notify ${userId} about code-change retry for proposal ${id}: ${(err as Error)?.message}`,
+          );
+        }
+      }
+    }
+
     return { success: true, codeChange, message: codeChange.message };
   }
 }

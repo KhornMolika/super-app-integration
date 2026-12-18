@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { ShieldCheckIcon, BuildingIcon, DevicePhoneIcon, PackageIcon, LockIcon, GlobeIcon, AndroidIcon, AppleIcon } from '@/components/ui/Icons';
+import { ShieldCheckIcon, BuildingIcon, LockIcon, GlobeIcon, AndroidIcon, AppleIcon } from '@/components/ui/Icons';
 import { MarkdownRenderer } from '@/components/ui/MarkdownRenderer';
 import { AppLogoAvatar } from '@/components/ui/AppLogoAvatar';
 import { CreateMiniAppDto, HOME_WIDGET_FIELD, IntegrationMethod } from '@/types/miniapp.types';
@@ -12,6 +12,21 @@ import { copyText } from '@/lib/clipboard';
 export interface ReviewSummaryStepProps {
   formData: Partial<CreateMiniAppDto>;
   onEditStep?: (step: number) => void;
+}
+
+function SectionEditButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="inline-flex items-center gap-1 text-xs font-semibold text-brand-600 hover:text-brand-700 dark:text-brand-400 bg-brand-50/80 hover:bg-brand-100/80 dark:bg-brand-950/40 dark:hover:bg-brand-900/60 px-2.5 py-1 rounded-lg transition-colors border border-brand-200/50 dark:border-brand-800/50 cursor-pointer"
+    >
+      <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+      </svg>
+      <span>Edit</span>
+    </button>
+  );
 }
 
 export default function ReviewSummaryStep({ formData, onEditStep }: ReviewSummaryStepProps) {
@@ -110,156 +125,15 @@ export default function ReviewSummaryStep({ formData, onEditStep }: ReviewSummar
 
   const methodMeta = getMethodBadge(formData.integrationMethod);
 
+  const cardClass =
+    'rounded-2xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-800/75 shadow-sm dark:shadow-lg dark:shadow-black/25 ring-1 ring-slate-900/[0.03] dark:ring-white/[0.06]';
+
   return (
-    <div className="space-y-8 p-6 lg:p-8">
-      {/* ─── Hero Overview Header Card ─── */}
-      <div className="relative overflow-hidden rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-gradient-to-br from-white via-slate-50/50 to-slate-100/30 dark:from-slate-900 dark:via-slate-900/90 dark:to-slate-950 p-6 shadow-sm">
-        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-5">
-          <div className="flex items-center gap-4">
-            {/* Logo Display */}
-            <AppLogoAvatar logo={formData.logo} name={formData.name || 'M'} size="xl" />
-
-            {/* Title & Identifiers */}
-            <div>
-              <div className="flex flex-wrap items-center gap-2 mb-1">
-                <h3 className="text-xl font-extrabold text-slate-900 dark:text-white tracking-tight">
-                  {formData.name || 'Untitled MiniApp'}
-                </h3>
-                {(formData.organization) && (
-                  <span 
-                    className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-50 text-slate-700 dark:bg-slate-950/60 dark:text-slate-300 border border-slate-200/60 dark:border-slate-800"
-                    title={getOrganizationFullName(formData.organization)}
-                  >
-                    <BuildingIcon className="w-3 h-3 text-slate-500" />
-                    <span>{getOrganizationCode(formData.organization)}</span>
-                  </span>
-                )}
-                <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold border ${methodMeta.color}`}>
-                  <span className={`w-1.5 h-1.5 rounded-full ${methodMeta.dot} animate-pulse`} />
-                  {methodMeta.label}
-                </span>
-                <span
-                  className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold border ${
-                    formData.targetAudience === 'ORGANIZATION_ONLY'
-                      ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400 border-amber-200 dark:border-amber-800'
-                      : formData.targetAudience === 'ALL_FSA_STAFF'
-                      ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-400 border-indigo-200 dark:border-indigo-800'
-                      : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800'
-                  }`}
-                  title="Target Audience Scope"
-                >
-                  <span
-                    className={`w-1.5 h-1.5 rounded-full ${
-                      formData.targetAudience === 'ORGANIZATION_ONLY'
-                        ? 'bg-amber-500'
-                        : formData.targetAudience === 'ALL_FSA_STAFF'
-                        ? 'bg-indigo-500'
-                        : 'bg-emerald-500'
-                    }`}
-                  />
-                  <span>
-                    {formData.targetAudience === 'ORGANIZATION_ONLY'
-                      ? 'Private Authority'
-                      : formData.targetAudience === 'ALL_FSA_STAFF'
-                      ? 'All FSA Staff'
-                      : 'Public Store'}
-                  </span>
-                </span>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">App ID:</span>
-                <code className="font-mono text-xs font-bold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700">
-                  {formData.appId || 'miniapp_unassigned'}
-                </code>
-                <button
-                  type="button"
-                  onClick={handleCopyAppId}
-                  className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors p-1"
-                  title="Copy App ID"
-                >
-                  {copiedAppId ? (
-                    <span className="text-xs text-brand-600 font-semibold flex items-center gap-1">
-                      <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7" />
-                      </svg>
-                      Copied!
-                    </span>
-                  ) : (
-                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" />
-                    </svg>
-                  )}
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <div className="hidden sm:flex items-center gap-2 bg-brand-50 dark:bg-brand-950/40 border border-brand-200 dark:border-brand-800 px-3.5 py-2 rounded-xl text-xs font-semibold text-brand-700 dark:text-brand-300">
-              <svg className="w-4 h-4 text-brand-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-              </svg>
-              <span>Ready for Submission</span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* ─── Registrant & Ownership Banner (Auto-populated from User) ─── */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 p-5 shadow-xs">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5">
-            <div className="w-10 h-10 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/60 dark:border-slate-800 flex items-center justify-center text-slate-600 dark:text-slate-400 shrink-0">
-              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-              </svg>
-            </div>
-            <div>
-              <span className="text-xs font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider block">
-                App Registrant &amp; Technical Ownership
-              </span>
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="font-bold text-sm text-slate-900 dark:text-slate-100">
-                  {formData.ownerName || 'Active User'}
-                </span>
-                {formData.ownerEmail && (
-                  <span className="text-xs text-slate-500 dark:text-slate-400 font-mono">
-                    ({formData.ownerEmail})
-                  </span>
-                )}
-                {formData.teamName && formData.teamName !== formData.ownerName && (
-                  <span className="text-xs text-slate-400 dark:text-slate-500">
-                    • {formData.teamName}
-                  </span>
-                )}
-              </div>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400 flex-wrap">
-            {formData.supportEmail && (
-              <div className="px-3 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-700/60 flex items-center gap-1.5">
-                <span className="text-slate-400">Support:</span>
-                <span className="font-medium text-slate-700 dark:text-slate-300">{formData.supportEmail}</span>
-              </div>
-            )}
-            {(formData.alertTelegramChatId || formData.teamTelegramChatId) && (
-              <div className="px-3 py-1.5 rounded-lg bg-slate-50/70 dark:bg-slate-950/40 border border-slate-200/60 dark:border-slate-800/60 text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-                <svg className="w-3.5 h-3.5 text-slate-500" fill="currentColor" viewBox="0 0 24 24">
-                  <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.64 6.8c-.15 1.58-.8 5.42-1.13 7.19-.14.75-.42 1-.68 1.03-.58.05-1.02-.38-1.58-.75-.88-.58-1.38-.94-2.23-1.5-.99-.65-.35-1.01.22-1.59.15-.15 2.71-2.48 2.76-2.69a.2.2 0 00-.05-.18c-.06-.05-.14-.03-.21-.02-.09.02-1.49.95-4.22 2.79-.4.27-.76.41-1.08.4-.36-.01-1.04-.2-1.55-.37-.63-.2-1.12-.31-1.08-.66.02-.18.27-.36.75-.55 2.92-1.27 4.86-2.11 5.83-2.51 2.78-1.16 3.35-1.36 3.73-1.36.08 0 .27.02.39.12.1.08.13.19.14.27-.01.06.01.24 0 .38z"/>
-                </svg>
-                <span>Alerts Linked</span>
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* ─── Grid: Section 1 (Basic Info) & Section 2 (Legal Policies) ─── */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+    <div className="space-y-4">
+      {/* ─── Row 1: Basic Information (1) & Integration (3) ─── */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {/* 1. Basic Information Card */}
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 p-6 shadow-sm hover:shadow transition-shadow">
+        <div className={`${cardClass} p-6`}>
           <div className="flex items-center justify-between pb-4 mb-4 border-b border-slate-100 dark:border-slate-800/80">
             <div className="flex items-center gap-2.5">
               <div className="w-8 h-8 rounded-xl bg-brand-50 dark:bg-brand-950/50 border border-brand-200/60 dark:border-brand-800 flex items-center justify-center text-brand-600 dark:text-brand-400">
@@ -267,64 +141,87 @@ export default function ReviewSummaryStep({ formData, onEditStep }: ReviewSummar
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                 </svg>
               </div>
-              <h4 className="font-bold text-base text-slate-900 dark:text-white">Basics</h4>
+              <h4 className="font-bold text-base text-slate-900 dark:text-white">Basic Information</h4>
             </div>
-            {onEditStep && (
-              <button
-                type="button"
-                onClick={() => onEditStep(1)}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-brand-600 hover:text-brand-700 dark:text-brand-400 bg-brand-50/80 hover:bg-brand-100/80 dark:bg-brand-950/40 dark:hover:bg-brand-900/60 px-2.5 py-1 rounded-lg transition-colors border border-brand-200/50 dark:border-brand-800/50"
-              >
-                <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
-                </svg>
-                <span>Edit</span>
-              </button>
-            )}
+            {onEditStep && <SectionEditButton onClick={() => onEditStep(1)} />}
           </div>
 
           <div className="space-y-4 text-sm">
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <span className="text-xs font-medium text-slate-400 dark:text-slate-500 uppercase tracking-wider block mb-1">
-                  App Name
-                </span>
-                <span className="font-semibold text-slate-900 dark:text-slate-100">{formData.name || '-'}</span>
-              </div>
-              <div>
-                <span className="text-xs font-medium text-slate-400 dark:text-slate-500 uppercase tracking-wider block mb-1">
-                  Organization
-                </span>
-                <span className="font-medium text-slate-800 dark:text-slate-200">
-                  {getOrganizationCode(formData.organization)}
-                  <span className="text-xs font-normal text-slate-500 ml-1.5 block sm:inline">
-                    ({getOrganizationFullName(formData.organization)})
+            {/* App identity: icon, name, App ID, organization */}
+            <div className="flex items-start gap-3.5">
+              <AppLogoAvatar logo={formData.logo} name={formData.name} size="lg" />
+              <div className="min-w-0 space-y-1.5">
+                <h5 className="text-base font-bold text-slate-900 dark:text-white truncate">
+                  {formData.name || 'Untitled MiniApp'}
+                </h5>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="text-slate-400 dark:text-slate-500">App ID:</span>
+                    <code className="font-mono font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700">
+                      {formData.appId || 'Not assigned'}
+                    </code>
+                    {formData.appId && (
+                      <button
+                        type="button"
+                        onClick={handleCopyAppId}
+                        className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors p-1 cursor-pointer"
+                        title="Copy App ID"
+                      >
+                        {copiedAppId ? (
+                          <span className="text-xs text-brand-600 font-semibold flex items-center gap-1">
+                            <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7" />
+                            </svg>
+                            <span>Copied!</span>
+                          </span>
+                        ) : (
+                          <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" />
+                          </svg>
+                        )}
+                      </button>
+                    )}
                   </span>
-                </span>
-              </div>
-              <div>
-                <span className="text-xs font-medium text-slate-400 dark:text-slate-500 uppercase tracking-wider block mb-1">
-                  Target Audience Scope
-                </span>
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-200 border-slate-200 dark:border-slate-700">
-                  {formData.targetAudience === 'ORGANIZATION_ONLY' ? (
-                    <>
-                      <span className="w-2 h-2 rounded-full bg-amber-500" />
-                      <span>Organization Only (Private Authority)</span>
-                    </>
-                  ) : formData.targetAudience === 'ALL_FSA_STAFF' ? (
-                    <>
-                      <span className="w-2 h-2 rounded-full bg-indigo-500" />
-                      <span>All FSA Staff (Regulatory & Internal)</span>
-                    </>
-                  ) : (
-                    <>
-                      <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                      <span>Public (Citizens & Consumers)</span>
-                    </>
+                  {formData.organization && (
+                    <span className="inline-flex items-center gap-1.5 min-w-0 max-w-full">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-semibold bg-slate-50 text-slate-700 dark:bg-slate-950/60 dark:text-slate-300 border border-slate-200/60 dark:border-slate-800 shrink-0">
+                        <BuildingIcon className="w-3 h-3 text-slate-500" />
+                        <span>{getOrganizationCode(formData.organization)}</span>
+                      </span>
+                      <span
+                        className="text-slate-500 dark:text-slate-400 truncate"
+                        title={getOrganizationFullName(formData.organization)}
+                      >
+                        {getOrganizationFullName(formData.organization)}
+                      </span>
+                    </span>
                   )}
-                </span>
+                </div>
               </div>
+            </div>
+
+            <div>
+              <span className="text-xs font-medium text-slate-400 dark:text-slate-500 uppercase tracking-wider block mb-1">
+                Target Audience Scope
+              </span>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-200 border-slate-200 dark:border-slate-700">
+                {formData.targetAudience === 'ORGANIZATION_ONLY' ? (
+                  <>
+                    <span className="w-2 h-2 rounded-full bg-amber-500" />
+                    <span>Organization Only (Private Authority)</span>
+                  </>
+                ) : formData.targetAudience === 'ALL_FSA_STAFF' ? (
+                  <>
+                    <span className="w-2 h-2 rounded-full bg-indigo-500" />
+                    <span>All FSA Staff (Regulatory & Internal)</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                    <span>Public (Citizens & Consumers)</span>
+                  </>
+                )}
+              </span>
             </div>
 
             {(formData.tagline || formData.shortDescription) && (
@@ -351,101 +248,8 @@ export default function ReviewSummaryStep({ formData, onEditStep }: ReviewSummar
           </div>
         </div>
 
-        {/* 2. Legal & Compliance Policies Card */}
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 p-6 shadow-sm hover:shadow transition-shadow">
-          <div className="flex items-center justify-between pb-4 mb-4 border-b border-slate-100 dark:border-slate-800/80">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-xl bg-slate-50 dark:bg-slate-950/50 border border-slate-200/60 dark:border-slate-800 flex items-center justify-center text-slate-600 dark:text-slate-400">
-                <ShieldCheckIcon className="w-4 h-4" />
-              </div>
-              <h4 className="font-bold text-base text-slate-900 dark:text-white">Terms &amp; privacy</h4>
-            </div>
-            {onEditStep && (
-              <button
-                type="button"
-                onClick={() => onEditStep(2)}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-brand-600 hover:text-brand-700 dark:text-brand-400 bg-brand-50/80 hover:bg-brand-100/80 dark:bg-brand-950/40 dark:hover:bg-brand-900/60 px-2.5 py-1 rounded-lg transition-colors border border-brand-200/50 dark:border-brand-800/50"
-              >
-                <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
-                </svg>
-                <span>Edit</span>
-              </button>
-            )}
-          </div>
-
-          <div className="space-y-4 text-sm">
-            {/* Terms of Service */}
-            <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/30 border border-slate-100 dark:border-slate-800 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
-                  <ShieldCheckIcon className="w-3.5 h-3.5 text-brand-600" />
-                  <span>Terms of Service</span>
-                </span>
-                {formData.termsUrl ? (
-                  <a
-                    href={formData.termsUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-xs font-mono text-brand-600 dark:text-brand-400 hover:underline inline-flex items-center gap-1 truncate max-w-[200px]"
-                  >
-                    <span>{formData.termsUrl}</span>
-                    <svg className="w-3 h-3 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
-                    </svg>
-                  </a>
-                ) : formData.termsDescription ? (
-                  <span className="text-xs text-brand-600 dark:text-brand-400 font-semibold">Bundled Document</span>
-                ) : (
-                  <span className="text-xs text-slate-400">Default Container Terms</span>
-                )}
-              </div>
-              {formData.termsDescription && (
-                <div className="max-h-28 overflow-y-auto pr-1 pt-1 border-t border-slate-200/60 dark:border-slate-700/60 text-xs">
-                  <MarkdownRenderer content={formData.termsDescription} />
-                </div>
-              )}
-            </div>
-
-            {/* Privacy Policy */}
-            <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/30 border border-slate-100 dark:border-slate-800 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
-                  <ShieldCheckIcon className="w-3.5 h-3.5 text-brand-600" />
-                  <span>Privacy Policy</span>
-                </span>
-                {formData.privacyPolicyUrl ? (
-                  <a
-                    href={formData.privacyPolicyUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-xs font-mono text-brand-600 dark:text-brand-400 hover:underline inline-flex items-center gap-1 truncate max-w-[200px]"
-                  >
-                    <span>{formData.privacyPolicyUrl}</span>
-                    <svg className="w-3 h-3 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
-                    </svg>
-                  </a>
-                ) : formData.privacyPolicyDescription ? (
-                  <span className="text-xs text-brand-600 dark:text-brand-400 font-semibold">Bundled Document</span>
-                ) : (
-                  <span className="text-xs text-slate-400">Default Container Privacy</span>
-                )}
-              </div>
-              {formData.privacyPolicyDescription && (
-                <div className="max-h-28 overflow-y-auto pr-1 pt-1 border-t border-slate-200/60 dark:border-slate-700/60 text-xs">
-                  <MarkdownRenderer content={formData.privacyPolicyDescription} />
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* ─── Grid: Section 3 (Integration) & Section 4 (Permissions & Security) ─── */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* 3. Integration Details Card */}
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 p-6 shadow-sm hover:shadow transition-shadow">
+        {/* 2. Integration Details Card */}
+        <div className={`${cardClass} p-6`}>
           <div className="flex items-center justify-between pb-4 mb-4 border-b border-slate-100 dark:border-slate-800/80">
             <div className="flex items-center gap-2.5">
               <div className="w-8 h-8 rounded-xl bg-brand-50 dark:bg-brand-950/50 border border-brand-200/60 dark:border-brand-800 flex items-center justify-center text-brand-600 dark:text-brand-400">
@@ -455,18 +259,7 @@ export default function ReviewSummaryStep({ formData, onEditStep }: ReviewSummar
               </div>
               <h4 className="font-bold text-base text-slate-900 dark:text-white">Integration</h4>
             </div>
-            {onEditStep && (
-              <button
-                type="button"
-                onClick={() => onEditStep(3)}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-brand-600 hover:text-brand-700 dark:text-brand-400 bg-brand-50/80 hover:bg-brand-100/80 dark:bg-brand-950/40 dark:hover:bg-brand-900/60 px-2.5 py-1 rounded-lg transition-colors border border-brand-200/50 dark:border-brand-800/50"
-              >
-                <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
-                </svg>
-                <span>Edit</span>
-              </button>
-            )}
+            {onEditStep && <SectionEditButton onClick={() => onEditStep(3)} />}
           </div>
 
           <div className="space-y-4 text-sm">
@@ -799,9 +592,12 @@ export default function ReviewSummaryStep({ formData, onEditStep }: ReviewSummar
             })()}
           </div>
         </div>
+      </div>
 
-        {/* 4. Host Permissions Card */}
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 p-6 shadow-sm hover:shadow transition-shadow flex flex-col justify-between">
+      {/* ─── Row 2: Capabilities (4) & Security & Compliance (5) ─── */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* 3. Capabilities Card */}
+        <div className={`${cardClass} p-6 flex flex-col justify-between`}>
           <div>
             <div className="flex items-center justify-between pb-4 mb-4 border-b border-slate-100 dark:border-slate-800/80">
               <div className="flex items-center gap-2.5">
@@ -810,20 +606,9 @@ export default function ReviewSummaryStep({ formData, onEditStep }: ReviewSummar
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 11c0 3.517-1.009 6.799-2.753 9.571m-3.44-2.04l.054-.09A13.916 13.916 0 008 11a4 4 0 118 0c0 1.017-.07 2.019-.203 3m-2.118 6.844A21.88 21.88 0 0015.171 17m3.839 1.132c.645-2.266.99-4.659.99-7.132A8 8 0 008 4.07M3 15.364c.64-1.319 1-2.8 1-4.364 0-1.457.39-2.823 1.07-4" />
                   </svg>
                 </div>
-                <h4 className="font-bold text-base text-slate-900 dark:text-white">Permissions</h4>
+                <h4 className="font-bold text-base text-slate-900 dark:text-white">Capabilities</h4>
               </div>
-              {onEditStep && (
-                <button
-                  type="button"
-                  onClick={() => onEditStep(4)}
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-brand-600 hover:text-brand-700 dark:text-brand-400 bg-brand-50/80 hover:bg-brand-100/80 dark:bg-brand-950/40 dark:hover:bg-brand-900/60 px-2.5 py-1 rounded-lg transition-colors border border-brand-200/50 dark:border-brand-800/50"
-                >
-                  <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
-                  </svg>
-                  <span>Edit</span>
-                </button>
-              )}
+              {onEditStep && <SectionEditButton onClick={() => onEditStep(4)} />}
             </div>
 
             {/* Requested Capabilities List */}
@@ -847,9 +632,6 @@ export default function ReviewSummaryStep({ formData, onEditStep }: ReviewSummar
                           <span className="font-bold text-sm text-slate-900 dark:text-slate-100 capitalize">
                             {p.type}
                           </span>
-                          <span className="text-xs font-semibold tracking-wide uppercase px-2 py-0.5 rounded-full bg-slate-200/70 dark:bg-slate-700 text-slate-700 dark:text-slate-300">
-                            Required
-                          </span>
                         </div>
                         <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
                           <strong className="text-slate-700 dark:text-slate-300 font-medium">Purpose: </strong>
@@ -868,8 +650,8 @@ export default function ReviewSummaryStep({ formData, onEditStep }: ReviewSummar
           </div>
         </div>
 
-        {/* 5. Security Validation Profile Card */}
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 p-6 shadow-sm hover:shadow transition-shadow lg:col-span-2">
+        {/* 4. Security & Compliance Card */}
+        <div className={`${cardClass} p-6`}>
           <div className="flex items-center justify-between pb-4 mb-4 border-b border-slate-100 dark:border-slate-800/80">
             <div className="flex items-center gap-2.5">
               <div className="w-8 h-8 rounded-xl bg-brand-50 dark:bg-brand-950/50 border border-brand-200/60 dark:border-brand-800 flex items-center justify-center text-brand-600 dark:text-brand-400">
@@ -877,20 +659,9 @@ export default function ReviewSummaryStep({ formData, onEditStep }: ReviewSummar
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
                 </svg>
               </div>
-              <h4 className="font-bold text-base text-slate-900 dark:text-white">Security profile</h4>
+              <h4 className="font-bold text-base text-slate-900 dark:text-white">Security &amp; Compliance</h4>
             </div>
-            {onEditStep && (
-              <button
-                type="button"
-                onClick={() => onEditStep(5)}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-brand-600 hover:text-brand-700 dark:text-brand-400 bg-brand-50/80 hover:bg-brand-100/80 dark:bg-brand-950/40 dark:hover:bg-brand-900/60 px-2.5 py-1 rounded-lg transition-colors border border-brand-200/50 dark:border-brand-800/50"
-              >
-                <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
-                </svg>
-                <span>Edit</span>
-              </button>
-            )}
+            {onEditStep && <SectionEditButton onClick={() => onEditStep(5)} />}
           </div>
 
           <div>
@@ -898,7 +669,7 @@ export default function ReviewSummaryStep({ formData, onEditStep }: ReviewSummar
               Configured CI/CD Security Gates ({formData.securityChecks?.length || 0} checks active)
             </span>
             {formData.securityChecks && formData.securityChecks.length > 0 ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 {formData.securityChecks.map((chk, idx) => (
                   <div
                     key={idx}
@@ -916,6 +687,91 @@ export default function ReviewSummaryStep({ formData, onEditStep }: ReviewSummar
             )}
           </div>
         </div>
+      </div>
+
+      {/* ─── Row 3: Terms & Privacy (2) ─── */}
+      <div className={`${cardClass} p-6`}>
+        <div className="flex items-center justify-between pb-4 mb-4 border-b border-slate-100 dark:border-slate-800/80">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-xl bg-slate-50 dark:bg-slate-950/50 border border-slate-200/60 dark:border-slate-800 flex items-center justify-center text-slate-600 dark:text-slate-400">
+              <ShieldCheckIcon className="w-4 h-4" />
+            </div>
+            <h4 className="font-bold text-base text-slate-900 dark:text-white">Terms &amp; Privacy</h4>
+          </div>
+          {onEditStep && <SectionEditButton onClick={() => onEditStep(2)} />}
+        </div>
+
+        {!formData.termsUrl && !formData.termsDescription && !formData.privacyPolicyUrl && !formData.privacyPolicyDescription ? (
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Not provided (optional) — default container Terms of Service and Privacy Policy apply.
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 text-sm">
+            {/* Terms of Service */}
+            <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/30 border border-slate-100 dark:border-slate-800 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                  <ShieldCheckIcon className="w-3.5 h-3.5 text-brand-600" />
+                  <span>Terms of Service</span>
+                </span>
+                {formData.termsUrl ? (
+                  <a
+                    href={formData.termsUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-xs font-mono text-brand-600 dark:text-brand-400 hover:underline inline-flex items-center gap-1 truncate max-w-[200px]"
+                  >
+                    <span>{formData.termsUrl}</span>
+                    <svg className="w-3 h-3 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
+                    </svg>
+                  </a>
+                ) : formData.termsDescription ? (
+                  <span className="text-xs text-brand-600 dark:text-brand-400 font-semibold">Bundled Document</span>
+                ) : (
+                  <span className="text-xs text-slate-400">Default Container Terms</span>
+                )}
+              </div>
+              {formData.termsDescription && (
+                <div className="max-h-60 overflow-y-auto pr-1 pt-2 border-t border-slate-200/60 dark:border-slate-700/60 text-xs">
+                  <MarkdownRenderer content={formData.termsDescription} />
+                </div>
+              )}
+            </div>
+
+            {/* Privacy Policy */}
+            <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/30 border border-slate-100 dark:border-slate-800 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                  <ShieldCheckIcon className="w-3.5 h-3.5 text-brand-600" />
+                  <span>Privacy Policy</span>
+                </span>
+                {formData.privacyPolicyUrl ? (
+                  <a
+                    href={formData.privacyPolicyUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-xs font-mono text-brand-600 dark:text-brand-400 hover:underline inline-flex items-center gap-1 truncate max-w-[200px]"
+                  >
+                    <span>{formData.privacyPolicyUrl}</span>
+                    <svg className="w-3 h-3 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
+                    </svg>
+                  </a>
+                ) : formData.privacyPolicyDescription ? (
+                  <span className="text-xs text-brand-600 dark:text-brand-400 font-semibold">Bundled Document</span>
+                ) : (
+                  <span className="text-xs text-slate-400">Default Container Privacy</span>
+                )}
+              </div>
+              {formData.privacyPolicyDescription && (
+                <div className="max-h-60 overflow-y-auto pr-1 pt-2 border-t border-slate-200/60 dark:border-slate-700/60 text-xs">
+                  <MarkdownRenderer content={formData.privacyPolicyDescription} />
+                </div>
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
       <p className="text-sm text-slate-600 dark:text-slate-400">

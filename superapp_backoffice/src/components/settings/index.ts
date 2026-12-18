@@ -9,4 +9,5 @@ export * from './AssignMiniAppModal';
 export * from './AccessTokensCard';
 export * from './DomainTokenGeneratorCard';
 export * from './SettingsPageHeader';
+export * from './SettingsSectionNav';
 

@@ -430,8 +430,12 @@ pipeline {
                                     node -e '
                                         const fs = require("fs"), path = require("path");
                                         const p = process.argv[1], pkgName = process.argv[2], pkgPath = process.argv[3], hostDir = process.argv[4];
+                                        const gateway = String(process.argv[5] || "").trim().replace(/\/+$/, "");
                                         const nl = String.fromCharCode(10);
                                         let y = fs.readFileSync(p, "utf8");
+                                        if (gateway) {
+                                            y = y.replace(new RegExp(`(hosted:${nl}\\s+name:[^${nl}]+${nl}\\s+url:\\s*)[^${nl}]+`, "g"), `$1${gateway}`);
+                                        }
                                         const entry = `  ${pkgName}:${nl}    path: ${pkgPath}${nl}`;
                                         const idx = y.indexOf("dependencies:");
                                         if (idx !== -1) {
@@ -451,7 +455,7 @@ pipeline {
                                         }
                                         fs.mkdirSync(path.join(hostDir, "lib"), { recursive: true });
                                         fs.writeFileSync(path.join(hostDir, "lib", "__scan_entry.dart"), `// ignore_for_file: unused_import${nl}import "${imp}";${nl}void main() {}${nl}`, "utf8");
-                                    ' "$HOST_DIR/pubspec.yaml" "$PKG_NAME" "$PKG" "$HOST_DIR"
+                                    ' "$HOST_DIR/pubspec.yaml" "$PKG_NAME" "$PKG" "$HOST_DIR" "${PUB_GATEWAY_URL:-}"
                                     export FSA_PUB_TOKEN="${CALLBACK_TOKEN:-}"
                                     if ! docker run --rm $MOUNT -w "$HOST_DIR" -e PUB_CACHE="$S/pub-cache" -e FSA_PUB_TOKEN -e PUB_GATEWAY_URL \
                                         -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" "${FLUTTER_IMAGE:-ghcr.io/cirruslabs/flutter:stable}" bash -c '

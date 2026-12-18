@@ -85,7 +85,7 @@ export default function DistributionDonutChart({
           </div>
 
           {tabs.length > 1 && (
-            <div className="inline-flex rounded-xl bg-slate-100 dark:bg-slate-900/60 p-1 border border-slate-200/60 dark:border-slate-700/60 shrink-0 self-start sm:self-auto">
+            <div className="inline-flex flex-wrap rounded-xl bg-slate-100 dark:bg-slate-900/60 p-1 border border-slate-200/60 dark:border-slate-700/60 shrink-0 self-start sm:self-auto">
               {tabs.map((tab) => {
                 const isActive = tab.id === currentTabId;
                 return (
@@ -241,10 +241,10 @@ export default function DistributionDonutChart({
 
       {/* Consistent Bottom Footer */}
       <div className="pt-4 mt-auto border-t border-slate-100 dark:border-slate-700/60 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-        <span>{currentTab?.footerLabel || (currentTab?.label ? `Active ${currentTab.label}` : 'Active Statuses')}</span>
+        <span>{currentTab?.footerLabel || (currentTab?.label ? `${currentTab.label} breakdown` : 'Statuses')}</span>
         <span className="font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
           <span className="w-1.5 h-1.5 rounded-full bg-brand-500" />
-          {activeSegmentsCount} of {segments.length} reported
+          {activeSegmentsCount} of {segments.length} active
         </span>
       </div>
     </div>

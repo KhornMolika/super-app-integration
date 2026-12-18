@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/inputs';
 import { PackageIcon, ExternalLinkIcon } from '@/components/ui/Icons';
 import { Pagination, usePagination } from '@/components/ui/Pagination';
 import { AppLogoAvatar } from '@/components/ui/AppLogoAvatar';
+import { miniAppPath } from '@/lib/miniapp-routes';
 
 export interface OrganizationMiniAppsTabProps {
   miniApps?: OrganizationMiniApp[];
@@ -113,7 +114,7 @@ export function OrganizationMiniAppsTab({
                     </span>
                   </td>
                   <td className="px-6 py-4 text-right">
-                    <Link href={`/miniapps/${app.id}`}>
+                    <Link href={miniAppPath(app)}>
                       <Button
                         variant="outline"
                         className="text-xs h-8 px-3 font-semibold gap-1 rounded-lg"

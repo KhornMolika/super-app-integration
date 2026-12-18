@@ -24,11 +24,14 @@ describe('one status per question (Phase 6)', () => {
   });
 
   it('version stage from an old lifecycle value; building is the build run', () => {
-    expect(stageOfLifecycle('SUBMITTED')).toBe('SUBMITTED');
-    expect(stageOfLifecycle('APPROVED_FOR_TESTING')).toBe('APPROVED');
-    expect(stageOfLifecycle('BUILDING')).toBe('APPROVED');
-    expect(stageOfLifecycle('BUILD_FAILED')).toBe('APPROVED');
-    expect(stageOfLifecycle('BUILDING_STAGE_2')).toBe('TEST_PASSED');
+    expect(stageOfLifecycle('SUBMITTED')).toBe('PENDING_REVIEW');
+    expect(stageOfLifecycle('IN_REVIEW')).toBe('PENDING_REVIEW');
+    expect(stageOfLifecycle('REJECTED')).toBe('CHANGES_REQUESTED');
+    expect(stageOfLifecycle('APPROVED_FOR_TESTING')).toBe('TESTING');
+    expect(stageOfLifecycle('BUILDING')).toBe('TESTING');
+    expect(stageOfLifecycle('BUILD_FAILED')).toBe('TESTING');
+    expect(stageOfLifecycle('BUILDING_STAGE_2')).toBe('READY_TO_PUBLISH');
+    expect(stageOfLifecycle('TEST_PASSED')).toBe('READY_TO_PUBLISH');
     expect(stageOfLifecycle('ACTIVE')).toBe('ACTIVE');
     expect(stageOfLifecycle('SUSPENDED')).toBeNull();
     expect(stageOfLifecycle('ARCHIVED')).toBeNull();
@@ -40,17 +43,17 @@ describe('one status per question (Phase 6)', () => {
     // A suspended live app keeps showing ACTIVE; a suspended test app its stage
     expect(lifecycleOf({ appStatus: 'SUSPENDED', everLive: true })).toBe('ACTIVE');
     expect(lifecycleOf({ appStatus: 'SUSPENDED', stage: 'TESTING' })).toBe('TESTING');
-    expect(lifecycleOf({ appStatus: 'DRAFT', stage: 'IN_REVIEW' })).toBe('IN_REVIEW');
-    expect(lifecycleOf({ appStatus: 'DRAFT', stage: 'APPROVED', buildStatus: 'BUILDING' })).toBe('BUILDING');
-    expect(lifecycleOf({ appStatus: 'DRAFT', stage: 'APPROVED', buildStatus: 'FAILED' })).toBe('BUILD_FAILED');
-    expect(lifecycleOf({ appStatus: 'DRAFT', stage: 'APPROVED', buildStatus: 'COMPLETED' })).toBe('APPROVED');
+    expect(lifecycleOf({ appStatus: 'DRAFT', stage: 'PENDING_REVIEW' })).toBe('PENDING_REVIEW');
+    expect(lifecycleOf({ appStatus: 'DRAFT', stage: 'TESTING', buildStatus: 'BUILDING' })).toBe('BUILDING');
+    expect(lifecycleOf({ appStatus: 'DRAFT', stage: 'TESTING', buildStatus: 'FAILED' })).toBe('BUILD_FAILED');
+    expect(lifecycleOf({ appStatus: 'DRAFT', stage: 'TESTING', buildStatus: 'COMPLETED' })).toBe('TESTING');
     expect(lifecycleOf({ appStatus: 'DRAFT', stage: 'ACTIVE' })).toBe('ACTIVE');
     expect(isInProgressStage('ACTIVE')).toBe(false);
     expect(lifecycleOf({ appStatus: 'DRAFT' })).toBe('DRAFT');
   });
 
-  it('round trip: every old lifecycle value of an unreleased app comes back (building from the run)', () => {
-    for (const l of ['DRAFT', 'SUBMITTED', 'IN_REVIEW', 'CHANGES_REQUESTED', 'REJECTED', 'APPROVED', 'TESTING', 'TEST_PASSED']) {
+  it('round trip: every canonical working stage of an unreleased app comes back', () => {
+    for (const l of ['DRAFT', 'PENDING_REVIEW', 'CHANGES_REQUESTED', 'TESTING', 'READY_TO_PUBLISH']) {
       expect(lifecycleOf({ appStatus: appStatusOf(l, 'TESTING'), stage: stageOfLifecycle(l) })).toBe(l);
     }
   });
@@ -63,10 +66,10 @@ describe('one status per question (Phase 6)', () => {
   });
 
   it('the row being worked on and the row served', () => {
-    const rows = [{ status: 'IN_REVIEW' }, { status: 'ACTIVE' }, { status: 'PREVIOUS' }];
-    expect(revisionRowOf(rows)?.status).toBe('IN_REVIEW');
+    const rows = [{ status: 'PENDING_REVIEW' }, { status: 'ACTIVE' }, { status: 'PREVIOUS' }];
+    expect(revisionRowOf(rows)?.status).toBe('PENDING_REVIEW');
     expect(servingRowOf(rows)?.status).toBe('ACTIVE');
-    expect(servingRowOf([{ status: 'TEST_PASSED' }])?.status).toBe('TEST_PASSED');
+    expect(servingRowOf([{ status: 'READY_TO_PUBLISH' }])?.status).toBe('READY_TO_PUBLISH');
     expect(revisionRowOf([{ status: 'ACTIVE' }, { status: 'DEPRECATED' }])).toBeUndefined();
   });
 
@@ -88,9 +91,9 @@ describe('one status per question (Phase 6)', () => {
     expect(phoneSees('LIVE', null, 'release')).toBe(true);
     expect(phoneSees('DRAFT', 'TESTING', 'release')).toBe(false);
     expect(phoneSees('DRAFT', 'TESTING', 'debug')).toBe(true);
-    expect(phoneSees('DRAFT', 'TEST_PASSED', 'debug')).toBe(true);
-    expect(phoneSees('DRAFT', 'IN_REVIEW', 'debug')).toBe(false);
+    expect(phoneSees('DRAFT', 'READY_TO_PUBLISH', 'debug')).toBe(true);
+    expect(phoneSees('DRAFT', 'PENDING_REVIEW', 'debug')).toBe(false);
     expect(phoneSees('SUSPENDED', 'TESTING', 'debug')).toBe(false);
-    expect(phoneSees('LIVE', 'IN_REVIEW', 'debug')).toBe(true);
+    expect(phoneSees('LIVE', 'PENDING_REVIEW', 'debug')).toBe(true);
   });
 });

@@ -6,17 +6,21 @@ export interface NotificationTarget {
   href: string;
   isExternal: boolean;
   actionText?: string;
+  /** True when the notification has no entity-specific destination and falls back to /notifications. */
+  isFallback?: boolean;
 }
 
 export function getNotificationTarget(item: NotificationItem): NotificationTarget {
   const metadata = item.metadata || item.data || {};
+  const rawType = (item.type || '').toUpperCase();
+  const typeAndTitle = `${item.type || ''} ${item.title || ''}`.toLowerCase();
 
   // 1. Explicit link or URL in metadata
   const link = metadata.link || metadata.url || metadata.targetUrl || metadata.actionUrl;
   if (link && typeof link === 'string') {
     const isExt = link.startsWith('http://') || link.startsWith('https://');
     return {
-      label: 'Open External Link',
+      label: isExt ? 'Open Link' : 'View Resource',
       href: link,
       isExternal: isExt,
       actionText: 'Open Resource',
@@ -27,61 +31,171 @@ export function getNotificationTarget(item: NotificationItem): NotificationTarge
   const downloadUrl = metadata.apkUrl || metadata.downloadUrl || metadata.nexusUrl;
   if (downloadUrl && typeof downloadUrl === 'string') {
     return {
-      label: 'Download APK Package',
+      label: 'Download APK',
       href: downloadUrl,
       isExternal: true,
       actionText: 'Download Artifact',
     };
   }
 
-  // 3. SuperApp Build or SuperApp status
   const rawAppId = item.miniApp?.id || item.miniAppId;
-  const isSuperApp =
-    rawAppId === 'superapp' ||
-    item.type?.includes('BUILD') ||
-    item.type === 'TEST_BUILD_READY' ||
-    item.type === 'BUILD_COMPLETED' ||
-    item.type === 'BUILD_FAILED' ||
-    item.title?.toLowerCase().includes('superapp') ||
-    metadata.appName === 'superapp' ||
-    metadata.target === 'superapp';
+  const entityType = (item.entityType || '').toUpperCase();
+  const entityId = item.entityId || metadata.entityId;
 
-  if (isSuperApp) {
-    if (downloadUrl && typeof downloadUrl === 'string') {
-      return {
-        label: 'Download APK Package',
-        href: downloadUrl,
-        isExternal: true,
-        actionText: 'Download Artifact',
-      };
-    }
+  // 3. Explicit entity routing (non-MiniApp entities and platform news)
+  if (entityType === 'STORE_RELEASE') {
     return {
-      label: 'Notifications Center',
+      label: 'Store Releases',
+      href: '/releases',
+      isExternal: false,
+      actionText: 'View Store Releases',
+    };
+  }
+  if (entityType === 'SUPER_APP_RELEASE') {
+    return {
+      label: 'Internal Builds',
+      href: '/releases/internal-builds',
+      isExternal: false,
+      actionText: 'View Internal Builds',
+    };
+  }
+  if (entityType === 'CAPABILITY_PROPOSAL') {
+    const proposalId = entityId || metadata.proposalId || metadata.requestId;
+    return proposalId
+      ? {
+          label: 'Capability Request',
+          href: `/capabilities/requests/${proposalId}`,
+          isExternal: false,
+          actionText: 'Review Request',
+        }
+      : {
+          label: 'Capability Proposals',
+          href: '/capabilities',
+          isExternal: false,
+          actionText: 'Review Proposals',
+        };
+  }
+  if (entityType === 'USER') {
+    return entityId
+      ? {
+          label: 'User Details',
+          href: `/users/${entityId}`,
+          isExternal: false,
+          actionText: 'View User',
+        }
+      : {
+          label: 'Users',
+          href: '/users',
+          isExternal: false,
+          actionText: 'View Users',
+        };
+  }
+  if (entityType === 'ORGANIZATION') {
+    return entityId
+      ? {
+          label: 'Organization Details',
+          href: `/organizations/${entityId}`,
+          isExternal: false,
+          actionText: 'View Organization',
+        }
+      : {
+          label: 'Organizations',
+          href: '/organizations',
+          isExternal: false,
+          actionText: 'View Organizations',
+        };
+  }
+  if (entityType === 'ISSUE') {
+    return rawAppId
+      ? {
+          label: 'Security Issue',
+          href: `/miniapps/${rawAppId}/security`,
+          isExternal: false,
+          actionText: 'View Issue',
+        }
+      : {
+          label: 'Security Issues',
+          href: '/issues',
+          isExternal: false,
+          actionText: 'Inspect Issue',
+        };
+  }
+  if (entityType === 'PLATFORM_NEWS') {
+    return {
+      label: 'Platform News',
       href: '/notifications',
       isExternal: false,
-      actionText: 'View Notification',
+      actionText: 'Read Announcement',
+      isFallback: true,
     };
   }
 
-  // 4. MiniApp Details (valid ID only - prevent /miniapps/superapp)
-  if (rawAppId && rawAppId !== 'superapp') {
-    const appName = item.miniApp?.name || metadata.miniAppName;
+  // 4. SuperApp store publishing
+  const isStorePublish =
+    rawType.startsWith('STORE_PUBLISH_') ||
+    rawType.includes('STORE_RELEASE') ||
+    metadata.buildMode === 'store' ||
+    typeAndTitle.includes('store publish');
+  if (isStorePublish) {
     return {
-      label: appName ? `${appName} Dashboard` : 'MiniApp Details',
-      href: `/miniapps/${rawAppId}`,
+      label: 'Store Releases',
+      href: '/releases',
       isExternal: false,
-      actionText: 'View MiniApp',
+      actionText: 'View Store Releases',
     };
   }
 
-  // 5. Capability Proposals
-  if (
-    item.type === 'PROPOSAL_CREATED' ||
-    item.type?.includes('PERMISSION') ||
-    item.type?.includes('CAPABILITY') ||
-    item.title?.toLowerCase().includes('capability') ||
-    item.title?.toLowerCase().includes('proposal')
-  ) {
+  // 5. SuperApp platform build/release alerts. Only explicit platform build
+  // types count here; MiniApp workflow types such as BUILD_PASSED stay on the
+  // MiniApp entity.
+  const isPlatformBuild =
+    rawAppId === 'superapp' ||
+    [
+      'TEST_BUILD_READY',
+      'BUILD_STARTED',
+      'BUILD_FAILED',
+      'BUILD_COMPLETED',
+    ].includes(rawType) ||
+    metadata.appName === 'superapp' ||
+    metadata.target === 'superapp' ||
+    metadata.miniAppSet === 'release' ||
+    metadata.miniAppSet === 'test';
+  if (isPlatformBuild) {
+    return {
+      label: 'Internal Builds',
+      href: '/releases/internal-builds',
+      isExternal: false,
+      actionText: 'View Internal Builds',
+    };
+  }
+
+  // 6. Capability proposals: route by proposal id before MiniApp fallback,
+  // because request alerts carry an optional MiniApp link as well.
+  const requestId = metadata.requestId || metadata.proposalId;
+  const isProposal =
+    rawType === 'PROPOSAL_CREATED' ||
+    rawType.startsWith('PROPOSAL_') ||
+    rawType.includes('PERMISSION') ||
+    rawType.includes('CAPABILITY') ||
+    typeAndTitle.includes('capability') ||
+    typeAndTitle.includes('proposal');
+  if (isProposal && (requestId || !rawAppId || metadata.capabilityId)) {
+    if (requestId) {
+      return {
+        label: 'Capability Request',
+        href: `/capabilities/requests/${requestId}`,
+        isExternal: false,
+        actionText: 'Review Request',
+      };
+    }
+    if (metadata.capabilityId) {
+      return {
+        label: 'Capability Details',
+        href: `/capabilities/${metadata.capabilityId}`,
+        isExternal: false,
+        actionText: 'View Capability',
+      };
+    }
     return {
       label: 'Capability Proposals',
       href: '/capabilities',
@@ -90,8 +204,64 @@ export function getNotificationTarget(item: NotificationItem): NotificationTarge
     };
   }
 
-  // 6. Security issues & Audits
-  if (item.type?.includes('ISSUE') || item.title?.toLowerCase().includes('issue')) {
+  // 7. MiniApp Details & sub-pages (valid ID only - prevent /miniapps/superapp)
+  if (rawAppId && rawAppId !== 'superapp') {
+    const appName = item.miniApp?.name || metadata.miniAppName;
+    if (typeAndTitle.includes('remediation')) {
+      return {
+        label: appName ? `${appName} · Remediation` : 'Remediation',
+        href: `/miniapps/${rawAppId}/remediation`,
+        isExternal: false,
+        actionText: 'View Remediation',
+      };
+    }
+    if (
+      typeAndTitle.includes('security') ||
+      typeAndTitle.includes('scan') ||
+      typeAndTitle.includes('vulnerab') ||
+      typeAndTitle.includes('issue')
+    ) {
+      return {
+        label: appName ? `${appName} · Security` : 'Security Scan',
+        href: `/miniapps/${rawAppId}/security`,
+        isExternal: false,
+        actionText: 'View Security',
+      };
+    }
+    if (typeAndTitle.includes('pipeline') || typeAndTitle.includes('deploy')) {
+      return {
+        label: appName ? `${appName} · Pipeline` : 'Build Pipeline',
+        href: `/miniapps/${rawAppId}/pipeline`,
+        isExternal: false,
+        actionText: 'View Pipeline',
+      };
+    }
+    if (typeAndTitle.includes('legal') || typeAndTitle.includes('privacy') || typeAndTitle.includes('terms')) {
+      return {
+        label: appName ? `${appName} · Legal` : 'Legal & Compliance',
+        href: `/miniapps/${rawAppId}/legal`,
+        isExternal: false,
+        actionText: 'View Legal',
+      };
+    }
+    if (typeAndTitle.includes('report')) {
+      return {
+        label: appName ? `${appName} · Reports` : 'Reports',
+        href: `/miniapps/${rawAppId}/reports`,
+        isExternal: false,
+        actionText: 'View Reports',
+      };
+    }
+    return {
+      label: appName ? `${appName}` : 'MiniApp Details',
+      href: `/miniapps/${rawAppId}`,
+      isExternal: false,
+      actionText: 'View MiniApp',
+    };
+  }
+
+  // 8. Security issues & Audits
+  if (rawType.includes('ISSUE') || typeAndTitle.includes('issue')) {
     return {
       label: 'Security Issues',
       href: '/issues',
@@ -100,22 +270,23 @@ export function getNotificationTarget(item: NotificationItem): NotificationTarge
     };
   }
 
-  // 7. Audit logs
-  if (item.type?.includes('AUDIT') || item.title?.toLowerCase().includes('audit')) {
+  // 9. Audit logs
+  if (rawType.includes('AUDIT') || typeAndTitle.includes('audit')) {
     return {
-      label: 'Audit Trail Logs',
+      label: 'Audit Logs',
       href: '/audit-logs',
       isExternal: false,
       actionText: 'View Audit Logs',
     };
   }
 
-  // 8. Default back to notifications
+  // 10. Default fallback
   return {
-    label: 'Notifications Center',
+    label: 'Notifications',
     href: '/notifications',
     isExternal: false,
     actionText: 'All Notifications',
+    isFallback: true,
   };
 }
 

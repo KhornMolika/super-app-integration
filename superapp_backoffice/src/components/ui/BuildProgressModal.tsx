@@ -294,10 +294,10 @@ export default function BuildProgressModal({
                 <span>Build Pipeline Failed</span>
               </div>
               <h3 className="text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight">
-                SuperApp Compilation Failed
+                SuperApp Build Failed
               </h3>
               <p className="text-slate-600 dark:text-slate-400 text-sm mt-1 max-w-md mx-auto">
-                The Fastlane build pipeline encountered an error during APK packaging.
+                The Jenkins build pipeline failed during pre-flight or APK packaging. Fix the reason below and retry.
               </p>
             </div>
 

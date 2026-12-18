@@ -3,11 +3,14 @@
 import { useState, useEffect, useCallback, useMemo, Suspense } from 'react';
 import Link from 'next/link';
 import { useRouter, usePathname, useSearchParams } from 'next/navigation';
+import { Megaphone } from 'lucide-react';
 import { NotificationItem } from '@/api';
+import { useAuth } from '@/lib/auth';
 import { useNotifications } from '@/context/NotificationContext';
 import { toast } from '@/components/ui/Toast';
 import { useConfirm } from '@/components/ui/ConfirmationProvider';
 import { Pagination } from '@/components/ui/Pagination';
+import PlatformAnnouncementModal from '@/components/notifications/PlatformAnnouncementModal';
 import {
   getNotificationTarget,
   getNotificationTypeStyle,
@@ -50,7 +53,7 @@ function readNotificationState(params: URLSearchParams): {
   const timeframe = (['ALL', 'TODAY', 'WEEK', 'MONTH'].includes(rawTime) ? rawTime : 'ALL') as NotificationTimeframe;
 
   const page = Math.max(1, parseInt(params.get('page') || '1', 10) || 1);
-  const pageSize = Math.max(5, parseInt(params.get('limit') || '5', 10) || 5);
+  const pageSize = Math.max(5, parseInt(params.get('limit') || '10', 10) || 10);
 
   return {
     searchQuery: q,
@@ -81,7 +84,7 @@ function writeNotificationState(
   if (filters.severity !== 'ALL') p.set('severity', filters.severity);
   if (filters.timeframe !== 'ALL') p.set('timeframe', filters.timeframe);
   if (page > 1) p.set('page', String(page));
-  if (limit !== 5) p.set('limit', String(limit));
+  if (limit !== 10) p.set('limit', String(limit));
   return p.toString();
 }
 
@@ -90,6 +93,8 @@ function NotificationsPageContent() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const confirm = useConfirm();
+  const { can } = useAuth();
+  const canPublishAnnouncements = can('settings:manage');
 
   const {
     notifications,
@@ -108,12 +113,16 @@ function NotificationsPageContent() {
   const initialState = useMemo(() => readNotificationState(searchParams), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [searchInput, setSearchInput] = useState(initialState.searchQuery);
+  const [isAnnouncementModalOpen, setIsAnnouncementModalOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState(initialState.searchQuery);
   const [filters, setFilters] = useState<NotificationFiltersState>(initialState.filters);
   const [isFilterModalOpen, setIsFilterModalOpen] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [isSelectionMode, setIsSelectionMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [selectCountInput, setSelectCountInput] = useState('10');
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
 
   // Pagination states
   const [currentPage, setCurrentPage] = useState(initialState.page);
@@ -187,6 +196,33 @@ function NotificationsPageContent() {
     }
   };
 
+  const handleRefresh = async () => {
+    if (isRefreshing) return;
+    setIsRefreshing(true);
+    try {
+      await refreshNotifications();
+      toast.success('Notifications are up to date.', 'Refreshed');
+    } catch {
+      toast.error('Failed to refresh notifications.');
+    } finally {
+      setIsRefreshing(false);
+    }
+  };
+
+  const handleSelectByCount = () => {
+    const parsed = parseInt(selectCountInput, 10);
+    if (!Number.isFinite(parsed) || parsed <= 0) {
+      toast.error('Enter a number greater than 0.');
+      return;
+    }
+    const count = Math.min(parsed, filteredNotifications.length);
+    const ids = filteredNotifications
+      .slice(0, count)
+      .map((n) => n.id)
+      .filter((id): id is string => Boolean(id && id !== 'undefined'));
+    setSelectedIds(new Set(ids));
+  };
+
   const handleCardClick = (e: React.MouseEvent, item: NotificationItem) => {
     if ((e.target as HTMLElement).closest('button, a, input, label')) {
       return;
@@ -199,7 +235,23 @@ function NotificationsPageContent() {
     if (!item.isRead) {
       handleMarkAsRead(item.id);
     }
-    router.push(`/notifications/${item.id}`);
+
+    const target = getNotificationTarget(item);
+    if (target.isFallback) {
+      setExpandedIds((prev) => {
+        const next = new Set(prev);
+        if (next.has(item.id)) next.delete(item.id);
+        else next.add(item.id);
+        return next;
+      });
+      return;
+    }
+
+    if (target.isExternal) {
+      window.open(target.href, '_blank', 'noopener,noreferrer');
+    } else {
+      router.push(target.href);
+    }
   };
 
   // Live filter evaluation
@@ -386,17 +438,40 @@ function NotificationsPageContent() {
               <span>Mark all as read</span>
             </button>
           )}
+          {canPublishAnnouncements && (
+            <button
+              type="button"
+              onClick={() => setIsAnnouncementModalOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-brand-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-brand-700 cursor-pointer"
+            >
+              <Megaphone className="h-4 w-4" aria-hidden="true" />
+              <span>New announcement</span>
+            </button>
+          )}
           <button
-            onClick={refreshNotifications}
-            className="p-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700/60 text-slate-600 dark:text-slate-300 transition-all shadow-xs cursor-pointer"
+            type="button"
+            onClick={handleRefresh}
+            disabled={isRefreshing}
+            className="p-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700/60 text-slate-600 dark:text-slate-300 transition-all shadow-xs cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
             title="Refresh notifications"
+            aria-label="Refresh notifications"
           >
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg className={`w-4 h-4 ${isRefreshing ? 'animate-spin text-brand-600 dark:text-brand-400' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
             </svg>
           </button>
         </div>
       </div>
+
+      {canPublishAnnouncements && (
+        <PlatformAnnouncementModal
+          isOpen={isAnnouncementModalOpen}
+          onClose={() => setIsAnnouncementModalOpen(false)}
+          onPublished={async () => {
+            await refreshNotifications();
+          }}
+        />
+      )}
 
       {/* Filter Toolbar & Search Bar */}
       <div className="space-y-3">
@@ -622,18 +697,47 @@ function NotificationsPageContent() {
           {/* Bulk Selection Toolbar (shown only when selection mode is active) */}
           {isSelectionMode && (
             <div className="px-4 py-2.5 sm:px-5 bg-slate-50/70 dark:bg-slate-800/80 flex flex-wrap items-center justify-between gap-3">
-              <label className="inline-flex items-center gap-2.5 text-xs font-medium text-slate-600 dark:text-slate-300 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={allPageSelected}
-                  onChange={toggleSelectAllOnPage}
-                  aria-label="Select all notifications on this page"
-                  className="w-4 h-4 rounded border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 accent-brand-600 dark:accent-brand-500 text-brand-600 dark:text-brand-500 focus:ring-brand-500 cursor-pointer"
-                />
-                <span>
-                  {selectedCount > 0 ? `${selectedCount} selected` : 'Select all on page'}
-                </span>
-              </label>
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="inline-flex items-center gap-2.5 text-xs font-medium text-slate-600 dark:text-slate-300 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={allPageSelected}
+                    onChange={toggleSelectAllOnPage}
+                    aria-label="Select all notifications on this page"
+                    className="w-4 h-4 rounded border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 accent-brand-600 dark:accent-brand-500 text-brand-600 dark:text-brand-500 focus:ring-brand-500 cursor-pointer"
+                  />
+                  <span>
+                    {selectedCount > 0 ? `${selectedCount} selected` : 'Select all on page'}
+                  </span>
+                </label>
+
+                <div className="inline-flex items-center gap-1.5 border-l border-slate-200 dark:border-slate-700 pl-3">
+                  <span className="text-xs text-slate-500 dark:text-slate-400">Select first</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={Math.max(1, filteredNotifications.length)}
+                    value={selectCountInput}
+                    onChange={(e) => setSelectCountInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleSelectByCount();
+                      }
+                    }}
+                    aria-label="Number of notifications to select"
+                    className="w-16 h-7 px-2 text-xs font-mono tabular-nums text-center rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-brand-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSelectByCount}
+                    disabled={isProcessing || filteredNotifications.length === 0}
+                    className="h-7 px-2.5 text-xs font-semibold rounded-lg bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 hover:bg-slate-100 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-100 transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    Select
+                  </button>
+                </div>
+              </div>
 
               <div className="flex items-center gap-2">
                 {selectedCount > 0 && (
@@ -670,23 +774,25 @@ function NotificationsPageContent() {
 
           {paginatedNotifications.map((item, idx) => {
             const style = getNotificationTypeStyle(item.type, item.title);
+            const target = getNotificationTarget(item);
             const itemKey = item.id || `notif-page-${idx}-${item.createdAt || ''}`;
             const isSelected = isSelectionMode && Boolean(item.id && selectedIds.has(item.id));
+            const isExpanded = Boolean(item.id && expandedIds.has(item.id));
 
             return (
               <div
                 key={itemKey}
                 onClick={(e) => handleCardClick(e, item)}
-                className={`group relative px-4 py-3 sm:px-5 sm:py-3.5 transition-all duration-150 flex items-center justify-between gap-3.5 cursor-pointer ${
+                className={`group relative px-4 py-3 sm:px-5 sm:py-3.5 transition-colors duration-150 flex items-start justify-between gap-3 cursor-pointer ${
                   isSelected
                     ? 'bg-brand-50/50 hover:bg-brand-50/80 dark:bg-brand-900/20 dark:hover:bg-brand-900/30'
                     : !item.isRead
-                      ? 'bg-blue-50/40 dark:bg-slate-800/90 hover:bg-blue-50/70 dark:hover:bg-slate-800'
-                      : 'bg-white dark:bg-slate-800/40 hover:bg-slate-50/90 dark:hover:bg-slate-800/70'
+                      ? 'bg-brand-50/25 dark:bg-slate-800/80 hover:bg-brand-50/45 dark:hover:bg-slate-800'
+                      : 'bg-white dark:bg-slate-800/40 hover:bg-slate-50/80 dark:hover:bg-slate-800/70'
                 }`}
               >
-                {/* Left: Checkbox (when selecting), Indicator Icon & Clean Content */}
-                <div className="flex items-center gap-3 min-w-0 flex-1">
+                {/* Left: Checkbox (when selecting), Category Avatar & Content */}
+                <div className="flex items-start gap-3 min-w-0 flex-1">
                   {isSelectionMode && (
                     <input
                       type="checkbox"
@@ -694,79 +800,79 @@ function NotificationsPageContent() {
                       onClick={(e) => e.stopPropagation()}
                       onChange={() => item.id && toggleSelect(item.id)}
                       aria-label={`Select notification ${item.title}`}
-                      className="w-4 h-4 rounded border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 accent-brand-600 dark:accent-brand-500 text-brand-600 dark:text-brand-500 focus:ring-brand-500 cursor-pointer flex-shrink-0"
+                      className="mt-2 w-4 h-4 rounded border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 accent-brand-600 dark:accent-brand-500 text-brand-600 dark:text-brand-500 focus:ring-brand-500 cursor-pointer flex-shrink-0"
                     />
                   )}
-                  {/* Compact Category Icon */}
                   <div
-                    className={`w-8 h-8 rounded-xl flex items-center justify-center flex-shrink-0 border ${style.bg} shadow-2xs group-hover:scale-105 transition-transform [&_svg]:w-4 [&_svg]:h-4`}
+                    className={`mt-0.5 w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 border ${style.bg} [&_svg]:w-4 [&_svg]:h-4`}
                   >
                     {style.icon}
                   </div>
 
                   <div className="min-w-0 flex-1">
-                    {/* Title Row with Relative Time & Unread Dot */}
-                    <div className="flex items-center gap-2 flex-wrap">
+                    <div className="flex items-center gap-2">
                       {!item.isRead && (
-                        <span className="w-2 h-2 rounded-full bg-brand-500 ring-2 ring-brand-500/20 flex-shrink-0" />
+                        <span className="w-2 h-2 rounded-full bg-brand-600 dark:bg-brand-400 flex-shrink-0" aria-label="Unread" />
                       )}
                       <h4
-                        className={`text-xs sm:text-sm font-semibold truncate group-hover:text-brand-600 dark:group-hover:text-brand-400 transition-colors ${
+                        className={`text-xs sm:text-sm truncate group-hover:text-brand-600 dark:group-hover:text-brand-400 transition-colors ${
                           !item.isRead
-                            ? 'text-slate-900 dark:text-white font-bold'
-                            : 'text-slate-700 dark:text-slate-200'
+                            ? 'text-slate-900 dark:text-white font-semibold'
+                            : 'text-slate-700 dark:text-slate-200 font-medium'
                         }`}
                       >
                         {item.title}
                       </h4>
-
-                      <span className="text-xs text-slate-400 dark:text-slate-500 font-mono flex-shrink-0">
-                        • {formatNotificationRelativeTime(item.createdAt)}
-                      </span>
-
-                      {item.miniApp?.name && (
-                        <span className="hidden sm:inline-flex text-xs px-2 py-0.5 rounded-full font-medium bg-slate-100 dark:bg-slate-700/60 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700">
-                          {item.miniApp.name}
-                        </span>
-                      )}
                     </div>
 
-                    {/* Clean Message Subtitle */}
-                    <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                    <p
+                      className={`text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed ${
+                        isExpanded ? 'whitespace-pre-wrap' : 'line-clamp-2'
+                      }`}
+                    >
                       {item.message}
                     </p>
+
+                    <div className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-400 dark:text-slate-500">
+                      <span className="tabular-nums shrink-0">
+                        {formatNotificationRelativeTime(item.createdAt)}
+                      </span>
+                      {!target.isFallback && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="truncate font-medium text-slate-500 dark:text-slate-400 group-hover:text-brand-600 dark:group-hover:text-brand-400 transition-colors">
+                            {target.label} {target.isExternal ? '↗' : '→'}
+                          </span>
+                        </>
+                      )}
+                    </div>
                   </div>
                 </div>
 
-                {/* Right: Quick Actions & Chevron hint */}
-                <div className="flex items-center gap-2 flex-shrink-0" onClick={(e) => e.stopPropagation()}>
-                  {!item.isRead ? (
+                {/* Right: Quiet Row Actions */}
+                <div className="flex items-center gap-1 flex-shrink-0 pt-0.5" onClick={(e) => e.stopPropagation()}>
+                  {!item.isRead && (
                     <button
+                      type="button"
                       onClick={() => handleMarkAsRead(item.id)}
-                      className="px-2.5 py-1 text-xs font-semibold rounded-lg text-brand-600 dark:text-brand-400 hover:bg-brand-50 dark:hover:bg-slate-700/60 transition-colors cursor-pointer"
+                      className="px-2 py-1 text-xs font-medium rounded-lg text-brand-600 dark:text-brand-400 hover:bg-brand-50 dark:hover:bg-slate-700/60 transition-colors cursor-pointer"
                       title="Mark as read"
                     >
                       Mark read
                     </button>
-                  ) : (
-                    <span className="text-xs text-slate-400 dark:text-slate-500 px-1.5 py-0.5">Read</span>
                   )}
 
                   <button
+                    type="button"
                     onClick={() => handleDelete(item.id)}
-                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
+                    className="p-1.5 rounded-lg text-slate-400 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-all cursor-pointer"
                     title="Delete notification"
+                    aria-label="Delete notification"
                   >
                     <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
                     </svg>
                   </button>
-
-                  <div className="text-slate-400 group-hover:text-brand-500 group-hover:translate-x-0.5 transition-all pl-1">
-                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7" />
-                    </svg>
-                  </div>
                 </div>
               </div>
             );

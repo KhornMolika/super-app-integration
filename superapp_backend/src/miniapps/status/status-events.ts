@@ -12,6 +12,7 @@ export interface StatusEventLike {
   actorId?: string | null;
   actorName?: string | null;
   previousAvailability?: string | null;
+  targetVersionId?: string | null;
   createdAt?: Date | string | null;
 }
 
@@ -26,6 +27,15 @@ export interface SuspensionState {
 
 export interface ArchiveRequestState {
   reason: string;
+  requestedById?: string;
+  requestedByName?: string;
+  requestedAt: string;
+}
+
+/** An open request to serve a PREVIOUS version again (decided by a Super Admin). */
+export interface RollbackRequestState {
+  reason: string;
+  targetVersionId: string;
   requestedById?: string;
   requestedByName?: string;
   requestedAt: string;
@@ -46,9 +56,11 @@ export function sortEvents<T extends StatusEventLike>(events: T[]): T[] {
 export function retirementStateOf(events: StatusEventLike[] | null | undefined): {
   suspension: SuspensionState | null;
   archiveRequest: ArchiveRequestState | null;
+  rollbackRequest: RollbackRequestState | null;
 } {
   let suspension: SuspensionState | null = null;
   let archiveRequest: ArchiveRequestState | null = null;
+  let rollbackRequest: RollbackRequestState | null = null;
   for (const e of sortEvents(events ?? [])) {
     const at = iso(e.createdAt);
     switch (String(e.type || '').toUpperCase()) {
@@ -74,11 +86,13 @@ export function retirementStateOf(events: StatusEventLike[] | null | undefined):
           archivedAt: at,
         };
         archiveRequest = null;
+        rollbackRequest = null;
         break;
       case 'RESUMED':
       case 'RESTORED':
         suspension = null;
         archiveRequest = null;
+        rollbackRequest = null;
         break;
       case 'ARCHIVE_REQUESTED':
         archiveRequest = {
@@ -91,7 +105,44 @@ export function retirementStateOf(events: StatusEventLike[] | null | undefined):
       case 'ARCHIVE_DECLINED':
         archiveRequest = null;
         break;
+      case 'ROLLBACK_REQUESTED':
+        rollbackRequest = {
+          reason: e.reason ?? '',
+          targetVersionId: e.targetVersionId ?? '',
+          requestedById: opt(e.actorId),
+          requestedByName: opt(e.actorName),
+          requestedAt: at,
+        };
+        break;
+      case 'ROLLBACK_DECLINED':
+      case 'ROLLBACK_CANCELLED':
+      case 'ROLLBACK_APPLIED':
+        rollbackRequest = null;
+        break;
     }
   }
-  return { suspension, archiveRequest };
+  return { suspension, archiveRequest, rollbackRequest };
+}
+
+/**
+ * True when a rollback was applied to a suspended app and the automatic resume
+ * that waits for the target version's rescan to PASS has not happened yet.
+ * Any later resume, new suspension, archive or restore clears the marker.
+ */
+export function rollbackResumePending(events: StatusEventLike[] | null | undefined): boolean {
+  let pending = false;
+  for (const e of sortEvents(events ?? [])) {
+    switch (String(e.type || '').toUpperCase()) {
+      case 'ROLLBACK_RESUME_PENDING':
+        pending = true;
+        break;
+      case 'SUSPENDED':
+      case 'RESUMED':
+      case 'ARCHIVED':
+      case 'RESTORED':
+        pending = false;
+        break;
+    }
+  }
+  return pending;
 }

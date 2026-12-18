@@ -1,6 +1,152 @@
 import { TelegramInlineButton, TelegramCardMetadata } from './telegram.types';
+import type { FailureDiagnosis } from '../../helpers/failure-diagnosis.helper';
+import type { IssueNotificationModel } from '../../helpers/issue-notification.helper';
 
 export class TelegramCardHelper {
+  private static buildIssueNotificationCard(
+    model: IssueNotificationModel,
+    miniAppName: string | undefined,
+    metadata: TelegramCardMetadata | undefined,
+    detailsUrl: string,
+  ): { text: string; buttons?: TelegramInlineButton[][] } {
+    const app =
+      model.appName ||
+      miniAppName ||
+      String(metadata?.appName || metadata?.miniAppName || 'MiniApp');
+    const version = String(
+      model.appVersion || metadata?.version || metadata?.releaseVersion || '',
+    );
+
+    const blocks = (model.blocks || []).slice(0, 3).map((block) => {
+      const findings = (block.findings || []).slice(0, 3).map((finding) => {
+        const why = (finding.whyItFailed?.length
+          ? finding.whyItFailed
+          : [
+              ...(finding.diagnostics || []),
+              ...(finding.conflicts || []),
+            ]
+        ).slice(0, 5);
+        const how = (finding.howToFix?.length
+          ? finding.howToFix
+          : finding.fix
+            ? [finding.fix]
+            : []
+        ).slice(0, 5);
+        const whatHappened =
+          finding.whatHappened || finding.description || '';
+        const lines = [
+          `• <b>${this.escapeHtml(finding.title)}</b>${finding.severity ? ` (${this.escapeHtml(finding.severity)})` : ''}`,
+          finding.responsible
+            ? `  <b>Responsible:</b> ${this.escapeHtml(finding.responsible)}`
+            : '',
+          finding.missingEnvVar
+            ? `  <b>Missing credential env var:</b> <code>${this.escapeHtml(finding.missingEnvVar)}</code>`
+            : '',
+          finding.registryUrl
+            ? `  <b>Registry:</b> <code>${this.escapeHtml(finding.registryUrl)}</code>`
+            : '',
+          finding.packages?.length
+            ? `  <b>Conflicting packages:</b> ${this.escapeHtml(finding.packages.join(', '))}`
+            : '',
+          whatHappened ? `  <b>What happened</b>\n  ${this.escapeHtml(whatHappened)}` : '',
+          ...(why.length
+            ? [
+                '  <b>Why it failed</b>',
+                ...why.map((line) => `  • ${this.escapeHtml(line)}`),
+              ]
+            : []),
+          ...(how.length
+            ? [
+                '  <b>How to fix</b>',
+                ...how.map((step, idx) => `  ${idx + 1}. ${this.escapeHtml(step)}`),
+              ]
+            : []),
+          '  <b>Who is responsible</b>',
+          finding.requesterAction
+            ? `  • <b>Requester / MiniApp developer:</b> ${this.escapeHtml(finding.requesterAction)}`
+            : '',
+          finding.platformAction
+            ? `  • <b>Reviewer / Platform team:</b> ${this.escapeHtml(finding.platformAction)}`
+            : '',
+        ].filter(Boolean);
+        return lines.join('\n');
+      });
+      return `<b>${this.escapeHtml(block.checkName)} — ${this.escapeHtml(block.status)} · ${block.issueCount} issue${block.issueCount === 1 ? '' : 's'}</b>\n${findings.join('\n\n')}`;
+    });
+
+    const text = `
+🔴 <b>SECURITY ISSUES FOUND</b>
+
+📱 <b>App:</b> ${this.escapeHtml(app)}${version ? `\n🏷️ <b>Version:</b> <code>${this.escapeHtml(version)}</code>` : ''}
+
+${blocks.join('\n\n')}
+    `.trim();
+
+    const actionUrl = model.action?.url || detailsUrl;
+    return {
+      text,
+      buttons: actionUrl
+        ? [[{ text: model.action?.label || 'View findings', url: actionUrl }]]
+        : undefined,
+    };
+  }
+
+  private static escapeHtml(value?: string): string {
+    return String(value || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+  }
+
+  private static buildFailureDiagnosisCard(
+    diagnosis: FailureDiagnosis,
+    miniAppName: string | undefined,
+    metadata: TelegramCardMetadata | undefined,
+    detailsUrl: string,
+  ): { text: string; buttons?: TelegramInlineButton[][] } {
+    const app =
+      miniAppName ||
+      String(metadata?.appName || metadata?.miniAppName || 'MiniApp');
+    const version = String(
+      metadata?.version || metadata?.releaseVersion || '',
+    );
+    const causes = (diagnosis.causes || [])
+      .slice(0, 3)
+      .map((cause) => `• ${this.escapeHtml(cause)}`)
+      .join('\n');
+    const fixes = (diagnosis.fixes || [])
+      .slice(0, 4)
+      .map((fix) => {
+        const who = fix.audience === 'PLATFORM' ? 'Platform' : 'Developer';
+        return `• <b>${who}:</b> ${this.escapeHtml(fix.text)}`;
+      })
+      .join('\n');
+    const title = this.escapeHtml(diagnosis.title);
+    const summary = this.escapeHtml(diagnosis.summary);
+
+    const text = `
+🔴 <b>${title.toUpperCase()}</b>
+
+📱 <b>App:</b> ${this.escapeHtml(app)}${version ? `\n🏷️ <b>Version:</b> <code>${this.escapeHtml(version)}</code>` : ''}
+
+<b>What happened</b>
+${summary}
+
+<b>Why</b>
+${causes || '• The platform stopped before completing this step.'}
+
+<b>Recommended fix</b>
+${fixes || '• Open the details in Backoffice and retry after checking the logs.'}
+    `.trim();
+
+    const actionUrl = diagnosis.action?.url || detailsUrl;
+    return {
+      text,
+      buttons: actionUrl
+        ? [[{ text: diagnosis.action?.label || 'View details', url: actionUrl }]]
+        : undefined,
+    };
+  }
   /**
    * Builds distinct, clean, modern, and minimalist Telegram status cards with action buttons
    */
@@ -20,6 +166,28 @@ export class TelegramCardHelper {
       : `${baseUrl}/miniapps`;
 
     const buttons: TelegramInlineButton[][] = [];
+    const issueNotification = metadata?.issueNotification as
+      | IssueNotificationModel
+      | undefined;
+    if (issueNotification?.blocks?.length) {
+      return this.buildIssueNotificationCard(
+        issueNotification,
+        miniAppName,
+        metadata,
+        detailsUrl,
+      );
+    }
+    const diagnosis = metadata?.failureDiagnosis as
+      | FailureDiagnosis
+      | undefined;
+    if (diagnosis?.title && diagnosis?.summary) {
+      return this.buildFailureDiagnosisCard(
+        diagnosis,
+        miniAppName,
+        metadata,
+        detailsUrl,
+      );
+    }
 
     switch (type) {
       case 'MINIAPP_REGISTERED':
@@ -200,9 +368,48 @@ ${cleanIssue}
         buttons.push([
           {
             text: '📊 View Build Progress',
-            url: isRelease ? `${baseUrl}/releases` : detailsUrl,
+            url: isRelease ? `${baseUrl}/releases/internal-builds` : detailsUrl,
           },
         ]);
+        return { text, buttons };
+      }
+
+      case 'STORE_PUBLISH_STARTED':
+      case 'STORE_PUBLISH_SUCCEEDED':
+      case 'STORE_PUBLISH_FAILED': {
+        const storeVersion = `${(metadata?.storeVersionName as string) || '1.0.0'} ${(metadata?.storeBuildNumber as string | number) || 1}`;
+        const storePlatform = String(metadata?.platform || 'ANDROID');
+        const storeTrack = String(metadata?.track || 'store');
+        const sourceRelease = String(
+          metadata?.releaseVersion || metadata?.version || '',
+        );
+        const failed = type === 'STORE_PUBLISH_FAILED';
+        const started = type === 'STORE_PUBLISH_STARTED';
+        const heading = failed
+          ? '🔴 <b>SUPER APP STORE PUBLISH FAILED</b>'
+          : started
+            ? '🔵 <b>SUPER APP STORE PUBLISH STARTED</b>'
+            : '🟢 <b>SUPER APP STORE PUBLISH SUBMITTED</b>';
+        const statusLine = failed
+          ? '- Status       : Failed'
+          : started
+            ? '! Status       : Building & uploading'
+            : '+ Status       : Submitted to store';
+        const text = `
+${heading}
+
+🏪 <b>Platform:</b> <code>${storePlatform}</code>
+🏷️ <b>Store version:</b> <code>${storeVersion}</code>
+🎯 <b>Track:</b> <code>${storeTrack}</code>
+📦 <b>Internal source:</b> <code>${sourceRelease}</code>
+
+<pre><code class="language-diff">
+${statusLine}
+</code></pre>
+
+<blockquote>${message}</blockquote>
+        `.trim();
+        buttons.push([{ text: '🚀 View Releases', url: `${baseUrl}/releases` }]);
         return { text, buttons };
       }
 
@@ -255,7 +462,7 @@ ${cleanIssue}
 
         buttons.push(
           isRelease
-            ? [{ text: '🚀 View Releases', url: `${baseUrl}/releases` }]
+            ? [{ text: '🚀 View Internal Builds', url: `${baseUrl}/releases/internal-builds` }]
             : [
                 { text: '🌐 Launch Sandbox', url: sandboxUrl },
                 { text: '📋 View in Backoffice', url: detailsUrl },

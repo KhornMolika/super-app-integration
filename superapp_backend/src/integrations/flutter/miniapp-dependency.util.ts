@@ -77,14 +77,18 @@ const SAFE_REF = /^[A-Za-z0-9._\/-]{1,200}$/;
 const SAFE_VERSION = /^(any|[\^~]?\d[0-9A-Za-z.+-]*|([<>]=?\s*\d[0-9A-Za-z.+-]*\s*){1,2})$/;
 const SAFE_PATH = /^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*$/;
 const SAFE_HOSTED_URL = /^https:\/\/[A-Za-z0-9.-]+(:\d+)?(\/[A-Za-z0-9._~-]+)*$/;
+const LOCAL_HOSTED_URL = /^https?:\/\/[A-Za-z0-9.-]+(:\d+)?(\/[A-Za-z0-9._~-]+)*$/;
 
 /**
  * The pubspec entry a production build uses for this mini app, or why it has
- * none. Local paths (developer PCs) are never used.
+ * none. Local paths (developer PCs) are never used. `allowInsecureGateway` is
+ * an explicit local/Jenkins-only opt-in for a LAN HTTP Nexus gateway; production
+ * keeps HTTPS-only validation.
  */
 export function miniAppDependencyOf(
   miniApp: PackageSource,
   pubGateway: string | undefined,
+  options: { allowInsecureGateway?: boolean } = {},
 ): { packageName: string; dependency: MiniAppDependency } | { packageName: string; skip: string } {
   const cfg = miniApp.integrationConfig || {};
   const packageName = canonicalPackageNameOf(miniApp);
@@ -112,7 +116,18 @@ export function miniAppDependencyOf(
 
   // Published package (ARTIFACT), from the /pub gateway
   const url = pubspecHostedUrlFor(pubGateway, cfg.nexusUrl || cfg.hostedUrl);
-  if (!SAFE_HOSTED_URL.test(url)) return { packageName, skip: 'package registry URL is not valid' };
+  const urlPattern = options.allowInsecureGateway ? LOCAL_HOSTED_URL : SAFE_HOSTED_URL;
+  if (!urlPattern.test(url)) {
+    return {
+      packageName,
+      skip:
+        `package registry URL is not valid: "${url || '(empty)'}". ` +
+        `Set SUPER_APP_PUB_URL to an HTTPS pub gateway reachable by Jenkins` +
+        (options.allowInsecureGateway
+          ? '.'
+          : ' (for local Jenkins only, set ALLOW_INSECURE_PUB_GATEWAY=true with a LAN gateway URL).'),
+    };
+  }
   // The version the backend published to Nexus (from the archive's pubspec.yaml),
   // pinned exactly: the build gets the scanned package, whatever the form says.
   // Before a publish, the form's constraint.

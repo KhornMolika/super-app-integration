@@ -7,6 +7,7 @@ import type { GitCommit } from "@/api/integrations.api";
 import { useAuth } from "@/lib/auth";
 import { inferPackageNameFromGitUrl } from "@/lib/miniapp-form.validator";
 import { toast } from "@/components/ui/Toast";
+import { Input } from "@/components/ui/inputs";
 import { GIT_ONLY_FLUTTER_KEYS } from "@/components/miniapp-register/utils/flutterConfig.utils";
 import {
   FlutterModeSelector,
@@ -80,7 +81,7 @@ export default function FlutterPackageIntegrationForm({
 
   // Repository Visibility & Deploy Key States
   const isPrivateRepo = Boolean(flutterConfig.isPrivateRepo);
-  const authMethod: "deploy_key" = "deploy_key";
+  const authMethod = "deploy_key" as const;
 
   const [isPrechecking, setIsPrechecking] = useState(false);
   const [precheckResult, setPrecheckResult] = useState<any>(null);
@@ -150,12 +151,16 @@ export default function FlutterPackageIntegrationForm({
       flutterConfig.repoUrl,
   );
 
-  const handleRunPrecheck = async () => {
+  const lastAutoPrecheckKeyRef = useRef<string>("");
+
+  const handleRunPrecheck = async (silent = false) => {
     if (!hasPackageSource) {
-      toast.warning(
-        "Please upload a Flutter package (.zip) or enter a Git repository URL before checking compatibility.",
-        "Package Required",
-      );
+      if (!silent) {
+        toast.warning(
+          "Please upload a Flutter package (.zip) or enter a Git repository URL before checking compatibility.",
+          "Package Required",
+        );
+      }
       return;
     }
 
@@ -169,7 +174,9 @@ export default function FlutterPackageIntegrationForm({
       .replace(/[^a-z0-9_]/g, "_");
 
     if (!rawPkg) {
-      toast.warning("Please enter a package name before running pre-check simulation.", "Input Required");
+      if (!silent) {
+        toast.warning("Please enter a package name before running pre-check simulation.", "Input Required");
+      }
       return;
     }
 
@@ -210,6 +217,47 @@ export default function FlutterPackageIntegrationForm({
       setIsPrechecking(false);
     }
   };
+
+  // Auto-run compatibility check when a Git repo validates or an existing saved archive loads without a result
+  useEffect(() => {
+    if (!hasPackageSource) {
+      lastAutoPrecheckKeyRef.current = "";
+      return;
+    }
+    const rawPkg = (flutterConfig.packageName || "").trim();
+    if (!rawPkg) return;
+
+    if (currentMode === "git") {
+      if (!gitValidationResult?.isValid || gitValidationResult?.isDeployKeyNotice) return;
+      const gitKey = `git:${flutterConfig.gitUrl || ""}:${flutterConfig.gitBranch || flutterConfig.gitTag || ""}:${flutterConfig.commitSha || ""}:${rawPkg}`;
+      if (lastAutoPrecheckKeyRef.current === gitKey) return;
+      lastAutoPrecheckKeyRef.current = gitKey;
+      void handleRunPrecheck(true);
+      return;
+    }
+
+    // In archive mode, fresh uploads already populate precheckResult from the upload inspection response.
+    if (!archiveUploadSuccess && !precheckResult && (flutterConfig.packageStoragePath || flutterConfig.archiveChecksum)) {
+      const archiveKey = `archive:${flutterConfig.archiveChecksum || flutterConfig.packageStoragePath}:${rawPkg}`;
+      if (lastAutoPrecheckKeyRef.current === archiveKey) return;
+      lastAutoPrecheckKeyRef.current = archiveKey;
+      void handleRunPrecheck(true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    currentMode,
+    hasPackageSource,
+    gitValidationResult?.isValid,
+    gitValidationResult?.isDeployKeyNotice,
+    flutterConfig.gitUrl,
+    flutterConfig.gitBranch,
+    flutterConfig.gitTag,
+    flutterConfig.commitSha,
+    flutterConfig.packageName,
+    flutterConfig.packageStoragePath,
+    flutterConfig.archiveChecksum,
+    archiveUploadSuccess,
+  ]);
 
   const handleRepoVisibilityChange = (isPrivate: boolean) => {
     if (!isEditable) return;
@@ -1169,33 +1217,34 @@ export default function FlutterPackageIntegrationForm({
 
       {/* Mode 2: Package Artifact (.zip / .tar.gz) Upload */}
       {currentMode === "artifact" && (
-        <div className="space-y-6">
-          <FlutterArchiveUploader
-            isUploading={isUploadingArchive}
-            archiveUploadSuccess={archiveUploadSuccess}
-            archiveUploadError={archiveUploadError}
-            onFileSelected={handleArchiveFileChange}
-            isEditable={isEditable}
-            existingFilename={flutterConfig?.archiveFilename}
-            existingChecksum={flutterConfig?.archiveChecksum}
-            existingSize={flutterConfig?.archiveSize}
-            sdkWarning={archiveUploadSuccess?.sdkWarning || flutterConfig?.sdkWarning}
-          />
-
-          <FlutterNexusConfigSection
-            flutterConfig={flutterConfig}
-            allErrors={allErrors}
-            isEditable={isEditable}
-            isNexusValidating={isNexusValidating}
-            nexusValidationResult={nexusValidationResult}
-            archiveUploadSuccess={archiveUploadSuccess}
-            handleFlutterChange={handleFlutterChange}
-          />
-        </div>
+        <FlutterArchiveUploader
+          isUploading={isUploadingArchive}
+          archiveUploadSuccess={archiveUploadSuccess}
+          archiveUploadError={archiveUploadError}
+          error={allErrors["integrationConfigFlutter.archiveFile"]}
+          onFileSelected={handleArchiveFileChange}
+          isEditable={isEditable}
+          existingFilename={flutterConfig?.archiveFilename}
+          existingChecksum={flutterConfig?.archiveChecksum}
+          existingSize={flutterConfig?.archiveSize}
+          sdkWarning={archiveUploadSuccess?.sdkWarning || flutterConfig?.sdkWarning}
+        />
       )}
 
-      {/* Entry Widget (Root EntryPoint) Configuration & Auto-Check */}
+      {/* Package Identity & Entry Widget Class */}
       {(() => {
+        const hasArtifact = Boolean(
+          archiveUploadSuccess ||
+            flutterConfig?.archiveFilename ||
+            flutterConfig?.archiveChecksum ||
+            flutterConfig?.packageStoragePath ||
+            flutterConfig?.minioKey ||
+            flutterConfig?.packageUrl ||
+            flutterConfig?.isArchiveSubmission,
+        );
+        if (currentMode === "artifact" && !hasArtifact) {
+          return null;
+        }
         const entryCandidates =
           currentMode === "git"
             ? flutterConfig?.gitEntryPointCandidates
@@ -1209,99 +1258,121 @@ export default function FlutterPackageIntegrationForm({
         const entryError = allErrors["integrationConfigFlutter.entryPoint"];
 
         return (
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 p-4 shadow-xs space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <label className="block text-sm font-semibold text-slate-800 dark:text-slate-100">
-                  Entry Widget Class
-                </label>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Root widget exported by <code className="rounded bg-slate-100 dark:bg-slate-800 px-1 py-0.5 font-mono text-[11px] text-slate-700 dark:text-slate-300">lib/{pkgLabel}.dart</code>. Defaults to <code className="rounded bg-slate-100 dark:bg-slate-800 px-1 py-0.5 font-mono text-[11px] text-slate-700 dark:text-slate-300">MiniAppEntry</code>.
-                </p>
-              </div>
-              {hasScan && (
-                <span
-                  className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${
-                    isEntryFound
-                      ? "bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30"
-                      : "bg-amber-50 text-amber-800 border border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30"
-                  }`}
-                >
-                  {isEntryFound
-                    ? `✓ ${effectiveEntry} verified`
-                    : isMissingMainLib
-                      ? `Missing lib/${pkgLabel}.dart`
-                      : `${effectiveEntry} not found`}
-                </span>
-              )}
+          <section className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900/40 p-5 space-y-5">
+            <div className="border-b border-slate-100 dark:border-slate-800/80 pb-3">
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                {currentMode === "artifact" ? "Package Identity & Entrypoint" : "Package Entrypoint"}
+              </h3>
             </div>
 
-            <input
-              type="text"
-              name="entryPoint"
-              value={flutterConfig?.entryPoint || ""}
-              onChange={handleFlutterChange}
-              disabled={!isEditable}
-              placeholder="MiniAppEntry"
-              className={`w-full rounded-lg border px-3 py-2 font-mono text-sm bg-white dark:bg-slate-950/70 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 ${
-                entryError
-                  ? "border-red-300 dark:border-red-700 focus:ring-red-200 dark:focus:ring-red-500/20"
-                  : "border-slate-200 dark:border-slate-700 focus:border-emerald-500 focus:ring-emerald-100 dark:focus:ring-emerald-500/20"
-              } disabled:bg-slate-50 dark:disabled:bg-slate-900/90 disabled:text-slate-500 dark:disabled:text-slate-400`}
-            />
-
-            {hasScan && entryCandidates.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-xs text-slate-500 dark:text-slate-400 mr-1">Detected:</span>
-                {entryCandidates.map((cand) => {
-                  const selected = effectiveEntry === cand;
-                  return (
-                    <button
-                      key={cand}
-                      type="button"
-                      disabled={!isEditable}
-                      onClick={() =>
-                        handleFlutterChange({
-                          target: { name: "entryPoint", value: cand },
-                        } as any)
-                      }
-                      className={`rounded-md px-2 py-0.5 font-mono text-xs border transition ${
-                        selected
-                          ? "bg-emerald-600 text-white border-emerald-600 dark:bg-emerald-600 dark:border-emerald-500"
-                          : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700 dark:hover:bg-slate-700"
-                      }`}
-                    >
-                      {cand}
-                    </button>
-                  );
-                })}
-              </div>
+            {currentMode === "artifact" && (
+              <FlutterNexusConfigSection
+                flutterConfig={flutterConfig}
+                allErrors={allErrors}
+                isEditable={isEditable}
+                isNexusValidating={isNexusValidating}
+                nexusValidationResult={nexusValidationResult}
+                archiveUploadSuccess={archiveUploadSuccess}
+                handleFlutterChange={handleFlutterChange}
+              />
             )}
 
-            {hasScan && !isEntryFound && (
-              <div className="rounded-lg border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
-                {isMissingMainLib ? (
-                  <>
-                    Main library <code>lib/{pkgLabel}.dart</code> was not found. Ask the MiniApp developer to export <code>MiniAppEntry</code> from <code>lib/{pkgLabel}.dart</code>.
-                  </>
-                ) : entryCandidates.length > 0 ? (
-                  <>
-                    <code>{effectiveEntry}</code> was not found in <code>lib/{pkgLabel}.dart</code>. Select a detected widget above or ask the MiniApp developer to add{" "}
-                    <code>typedef MiniAppEntry = {entryCandidates[0]};</code>.
-                  </>
-                ) : (
-                  <>
-                    No exported Flutter Widget was detected in <code>lib/{pkgLabel}.dart</code>. The MiniApp package must export <code>MiniAppEntry</code> (e.g.{" "}
-                    <code>typedef MiniAppEntry = YourEntryWidget;</code>).
-                  </>
+            <div
+              className={`space-y-2 ${
+                currentMode === "artifact"
+                  ? "border-t border-slate-100 dark:border-slate-800/80 pt-5"
+                  : ""
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <label className="block text-sm font-semibold text-slate-800 dark:text-slate-100">
+                    Entry Widget Class <span className="text-rose-500">*</span>
+                  </label>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Root widget exported by <code className="rounded bg-slate-100 dark:bg-slate-800 px-1 py-0.5 font-mono text-[11px] text-slate-700 dark:text-slate-300">lib/{pkgLabel}.dart</code> (e.g. <code className="rounded bg-slate-100 dark:bg-slate-800 px-1 py-0.5 font-mono text-[11px] text-slate-700 dark:text-slate-300">MiniAppEntry</code> or your exported Widget class).
+                  </p>
+                </div>
+                {hasScan && (
+                  <span
+                    className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                      isEntryFound
+                        ? "bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30"
+                        : "bg-amber-50 text-amber-800 border border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30"
+                    }`}
+                  >
+                    {isEntryFound
+                      ? `✓ ${effectiveEntry} verified`
+                      : isMissingMainLib
+                        ? `Missing lib/${pkgLabel}.dart`
+                        : `${effectiveEntry} not found`}
+                  </span>
                 )}
               </div>
-            )}
 
-            {entryError && (
-              <p className="text-xs font-medium text-red-600 dark:text-red-400">{entryError}</p>
-            )}
-          </div>
+              <Input
+                type="text"
+                name="entryPoint"
+                value={flutterConfig?.entryPoint || ""}
+                onChange={handleFlutterChange}
+                disabled={!isEditable}
+                placeholder="MiniAppEntry"
+                className={`font-mono ${entryError ? "border-rose-500" : ""}`}
+              />
+
+              {hasScan && entryCandidates.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-xs text-slate-500 dark:text-slate-400 mr-1">Detected:</span>
+                  {entryCandidates.map((cand) => {
+                    const selected = effectiveEntry === cand;
+                    return (
+                      <button
+                        key={cand}
+                        type="button"
+                        disabled={!isEditable}
+                        onClick={() =>
+                          handleFlutterChange({
+                            target: { name: "entryPoint", value: cand },
+                          } as any)
+                        }
+                        className={`rounded-md px-2 py-0.5 font-mono text-xs border transition ${
+                          selected
+                            ? "bg-emerald-600 text-white border-emerald-600 dark:bg-emerald-600 dark:border-emerald-500"
+                            : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700 dark:hover:bg-slate-700"
+                        }`}
+                      >
+                        {cand}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {hasScan && !isEntryFound && (
+                <div className="rounded-lg border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+                  {isMissingMainLib ? (
+                    <>
+                      Main library <code>lib/{pkgLabel}.dart</code> was not found. Ask the MiniApp developer to export <code>MiniAppEntry</code> from <code>lib/{pkgLabel}.dart</code>.
+                    </>
+                  ) : entryCandidates.length > 0 ? (
+                    <>
+                      <code>{effectiveEntry}</code> was not found in <code>lib/{pkgLabel}.dart</code>. Select a detected widget above or ask the MiniApp developer to add{" "}
+                      <code>typedef MiniAppEntry = {entryCandidates[0]};</code>.
+                    </>
+                  ) : (
+                    <>
+                      No exported Flutter Widget was detected in <code>lib/{pkgLabel}.dart</code>. The MiniApp package must export <code>MiniAppEntry</code> (e.g.{" "}
+                      <code>typedef MiniAppEntry = YourEntryWidget;</code>).
+                    </>
+                  )}
+                </div>
+              )}
+
+              {entryError && (
+                <p className="mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400">{entryError}</p>
+              )}
+            </div>
+          </section>
         );
       })()}
 

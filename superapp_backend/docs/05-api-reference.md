@@ -47,7 +47,7 @@
 
 | Prefix | Controller | Guard / Auth | Key Endpoints |
 |---|---|---|---|
-| `/api/miniapps` *(also `/api/mini-apps`)* | `MiniappsController` | `JwtAuthGuard` + `RbacGuard` + `MiniAppAccess` | CRUD (`GET/POST /`, `GET/PATCH/DELETE :id`), governance (`POST :id/submit`, `rescan`, `cancel-validation`, `approve`, `reject`, `request-changes`, `start-testing`, `pass-testing`, `activate`), revisions & history (`POST :id/publish-revision`, `discard-revision`, `rollback`, `GET :id/diff`, `activities`), availability (`POST :id/suspend`, `resume`, `request-archive`, `archive`, `decline-archive`, `restore`), artifacts & collaborators (`POST :id/publish-package`, `codegen`, `notify-developer`, `GET/POST/DELETE :id/collaborators`) |
+| `/api/miniapps` *(also `/api/mini-apps`)* | `MiniappsController` | `JwtAuthGuard` + `RbacGuard` + `MiniAppAccess` | CRUD (`GET/POST /`, `GET/PATCH/DELETE :id`), actions (`GET :id/allowed-actions`), draft lifecycle (`POST :id/submit`, `revert-to-draft`, `rescan`, `cancel-validation`, `revision/delete`), review (`POST :id/approve`, `request-changes`, `start-testing`, `rebuild`), production switch (`POST :id/publish-revision`, `activate`, `rollback`, `decide-rollback`; Super Admin only), rollback requests (`POST :id/rollback-request`, `rollback-request/cancel`), availability (`POST :id/suspend`, `resume`, `request-archive`, `archive`, `decline-archive`, `restore`), artifacts & collaborators (`POST :id/publish-package`, `codegen`, `notify-developer`, `GET/POST/DELETE :id/collaborators`) |
 | `/api/capabilities` *(also `/api/permissions`)* | `CapabilitiesController` | `JwtAuthGuard` + `RbacGuard` | Capability catalog CRUD (`capability_definitions`) |
 | `/api/capability-proposals` *(also `/api/permission-proposals`)* | `CapabilityProposalsController` | `JwtAuthGuard` + `RbacGuard` | `GET /`, `POST /` (submit proposal), review/approve/reject & codegen status |
 | `/api/sdk-artifacts` | `SdkArtifactsController` | `JwtAuthGuard` + `RbacGuard` | `POST inspect/ios`, `POST inspect/android`, `POST :miniAppId/upload/ios`, `POST :miniAppId/upload/android`, `GET :miniAppId/status` |
@@ -346,25 +346,30 @@
 | `POST` | `/mini-apps/upload-artifact` | `uploadArtifact()` |
 | `POST` | `/mini-apps/detect-permissions` | `detectPermissions()` |
 | `POST` | `/mini-apps/:id/verify-domain` | `verifyDomain()` |
-| `POST` | `/mini-apps/:id/submit` | `submitForReview()` |
+| `GET` | `/mini-apps/:id/allowed-actions` | `getAllowedActions()` — the only source of UI actions; returns `{ phase, actions, reasons, edit, targets: { rollback } }` |
+| `POST` | `/mini-apps/:id/submit` | `submitForReview()` — `miniapp:update` + `EDIT`; DRAFT only (409 `MINIAPP_VERSION_NOT_EDITABLE`); creates the version-linked scan and starts Jenkins/local scanner |
+| `POST` | `/mini-apps/:id/revert-to-draft` | `revertToDraft()` — `miniapp:update` + `EDIT` (requester only, PENDING_REVIEW / CHANGES_REQUESTED); keeps content/feedback, clears `submittedAt`, cancels scan, audits `REVERTED_TO_DRAFT` |
 | `POST` | `/mini-apps/:id/rescan` | `rescan()` |
 | `POST` | `/mini-apps/:id/publish-package` | `publishPackage()` |
 | `POST` | `/mini-apps/:id/cancel-validation` | `cancelValidation()` |
-| `POST` | `/mini-apps/:id/approve` | `approve()` |
+| `POST` | `/mini-apps/:id/approve` | `approve()` — `miniapp:approve` + `ADMIN`; `PENDING_REVIEW` + scan `PASSED`; never publishes; audits `selfApproved: true` |
 | `POST` | `/mini-apps/:id/codegen` | `rerunCodegen()` |
-| `POST` | `/mini-apps/:id/reject` | `reject()` |
-| `POST` | `/mini-apps/:id/request-changes` | `requestChanges()` |
-| `POST` | `/mini-apps/:id/start-testing` | `startTesting()` |
-| `POST` | `/mini-apps/:id/pass-testing` | `passTesting()` |
-| `POST` | `/mini-apps/:id/activate` | `activate()` |
-| `POST` | `/mini-apps/:id/publish-revision` | `publishRevision()` |
-| `POST` | `/mini-apps/:id/discard-revision` | `discardRevision()` |
-| `POST` | `/mini-apps/:id/suspend` | `suspend()` |
-| `POST` | `/mini-apps/:id/resume` | `resume()` |
-| `POST` | `/mini-apps/:id/request-archive` | `requestArchive()` |
-| `POST` | `/mini-apps/:id/archive` | `archive()` |
-| `POST` | `/mini-apps/:id/decline-archive` | `declineArchive()` |
-| `POST` | `/mini-apps/:id/restore` | `restore()` |
+| `POST` | `/mini-apps/:id/request-changes` | `requestChanges()` — `miniapp:approve` + `ADMIN`; sets `CHANGES_REQUESTED` (view feedback + revert only) |
+| `POST` | `/mini-apps/:id/start-testing` | `startTesting()` — `miniapp:approve` + `ADMIN` (rebuild test build); compiled apps only in TESTING; rejects WebView / Deep Link |
+| `POST` | `/mini-apps/:id/pass-testing` | `passTesting()` — `miniapp:update` + `EDIT`; stage `TESTING`, build not `FAILED`; compiled only build-failure gate; WebView/Deep Link allowed without build |
+| `POST` | `/mini-apps/:id/activate` | `activate()` — **`miniapp:publish` (Super Admin)** + `ADMIN`; unreleased `READY_TO_PUBLISH` → `LIVE` |
+| `POST` | `/mini-apps/:id/publish-revision` | `publishRevision()` — **`miniapp:publish` (Super Admin)** + `ADMIN`; revision `READY_TO_PUBLISH` + scan `PASSED`; suspended app stays `SUSPENDED` |
+| `POST` | `/mini-apps/:id/revision/delete` | `deleteRevision()` — `miniapp:update` + `MAINTAIN`; app `LIVE`/`SUSPENDED`, revision row `DRAFT`, no build in flight (`DELETE_REVISION_BLOCKED_RELEASE_IN_FLIGHT`); body `{ reason? }`; audits `DELETE_REVISION` |
+| `POST` | `/mini-apps/:id/discard-revision` | Legacy alias of `revision/delete` (remove after Backoffice rollout) |
+| `POST` | `/mini-apps/:id/rollback-request` | `requestRollback()` — `miniapp:update` + `MAINTAIN`; body `{ targetVersionId, reason }`; target `PREVIOUS` + `PASSED` scan |
+| `POST` | `/mini-apps/:id/rollback-request/cancel` | `cancelRollbackRequest()` — requester (or Super Admin) cancels an open request |
+| `POST` | `/mini-apps/:id/decide-rollback` | `decideRollback()` — `miniapp:rollback` + `ADMIN`; body `{ decision: 'approve' | 'decline', note? }` |
+| `POST` | `/mini-apps/:id/suspend` | `suspend()` — `miniapp:suspend` + `ADMIN`; `appStatus = LIVE` only |
+| `POST` | `/mini-apps/:id/resume` | `resume()` — `miniapp:suspend` + `ADMIN`; serving scan `passedAt > suspendedAt`; compiled also `shippedReleaseVersion` |
+| `POST` | `/mini-apps/:id/request-archive` | `requestArchive()` - legacy; the UI uses `archive` for Platform Admin / Super Admin |
+| `POST` | `/mini-apps/:id/archive` | `archive()` — Platform Admin or Super Admin; LIVE or SUSPENDED |
+| `POST` | `/mini-apps/:id/decline-archive` | `declineArchive()` — Super Admin only (legacy open request) |
+| `POST` | `/mini-apps/:id/restore` | `restore()` — Super Admin only |
 | `GET` | `/mini-apps/:id/activities` | `getActivities()` |
 | `GET` | `/mini-apps/:id/collaborators` | `getCollaborators()` |
 | `POST` | `/mini-apps/:id/collaborators` | `addCollaborator()` |
@@ -373,21 +378,25 @@
 | `POST` | `/mini-apps/:id/preview-token` | `getPreviewTokenPost()` |
 | `GET` | `/mini-apps/:id/preview-token` | `getPreviewTokenGet()` |
 | `GET` | `/mini-apps/:id` | `findOne()` |
-| `PATCH` | `/mini-apps/:id/info` | `updateInfo()` |
-| `PATCH` | `/mini-apps/:id` | `update()` |
-| `DELETE` | `/mini-apps/:id` | `remove()` |
+| `PATCH` | `/mini-apps/:id/info` | `updateInfo()` — 409 `MINIAPP_VERSION_NOT_EDITABLE` outside `DRAFT` |
+| `PATCH` | `/mini-apps/:id` | `update()` — 409 `MINIAPP_VERSION_NOT_EDITABLE` outside `DRAFT`; edits never submit/scan |
+| `DELETE` | `/mini-apps/:id` | `remove()` — `DELETE_MINI_APP` only when `DRAFT`, never past `DRAFT`, no running scan/build; archived apps purge with `confirm=<appId>` (Super Admin, `PURGE_MINI_APP`) |
 | `GET` | `/mini-apps/:id/versions` | `getVersions()` |
 | `GET` | `/mini-apps/:id/version-capabilities` | `getVersionCapabilities()` |
 | `GET` | `/mini-apps/:id/scans` | `getScans()` |
 | `GET` | `/mini-apps/:id/builds` | `getBuilds()` |
 | `GET` | `/mini-apps/:id/versions/:version/report` | `getVersionReport()` |
 | `GET` | `/mini-apps/:id/diff` | `getDiff()` |
-| `POST` | `/mini-apps/:id/rollback` | `rollback()` |
+| `POST` | `/mini-apps/:id/rollback` | `rollback()` — `miniapp:rollback` + `ADMIN`; body `{ targetVersion | targetVersionId, reason?, rollbackOnly? }`; returns `{ ...app, rollbackApplied, rescanStarted, resumePending }` |
 | `POST` | `/mini-apps/:id/notify-developer` | `notifyDeveloper()` |
 | `POST` | `/mini-apps/:id/invite-token` | `createInviteToken()` |
 | `GET` | `/mini-apps/:id/artifacts/test-apk` | `downloadTestApk()` |
 | `GET` | `/mini-apps/:id/artifacts/release-apk` | `downloadReleaseApk()` |
 | `GET` | `/mini-apps/:id/artifacts/download` | `downloadArtifact()` |
+
+**Removed routes:** `POST /mini-apps/:id/reject` (use `/request-changes` with `miniapp:approve`).
+
+**Error codes:** `MINIAPP_VERSION_NOT_EDITABLE` (409) · `MINIAPP_UNAVAILABLE_SUSPENDED` (403 mobile) · `DELETE_REVISION_BLOCKED_RELEASE_IN_FLIGHT` (409; legacy alias `DISCARD_BLOCKED_RELEASE_IN_FLIGHT`) · `ROLLBACK_TARGET_UNSCANNABLE` (400) · `RESUME_BLOCKED_SCAN_STALE` (400) · `RESUME_BLOCKED_NOT_SHIPPED` (400).
 
 ### MobileController (21 routes)
 - **Source:** `superapp_backend/src/mobile/mobile.controller.ts`
@@ -444,7 +453,7 @@
 | :--- | :--- | :--- |
 | `POST` | `/mail/test` | `sendTestEmail()` |
 
-### TelegramController (17 routes)
+### TelegramController (18 routes)
 - **Source:** `superapp_backend/src/notifications/channels/telegram.controller.ts`
 - **Mount Prefixes:** `/telegram`, `/api/telegram`
 
@@ -460,6 +469,7 @@
 | `GET` | `/telegram/validate-chat` | `validateChat()` |
 | `POST` | `/telegram/check-sync` | `checkSync()` |
 | `POST` | `/telegram/manual-connect` | `manualConnect()` |
+| `POST` | `/telegram/update-connection` | `updateConnection()` |
 | `POST` | `/telegram/save-team-chat` | `saveTeamChat()` |
 | `POST` | `/telegram/disconnect` | `disconnect()` |
 | `POST` | `/telegram/test-user` | `testUserAlert()` |

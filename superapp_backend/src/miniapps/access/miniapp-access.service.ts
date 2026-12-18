@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { MiniApp } from '../entities/miniapp.entity';
 import { MiniAppCollaborator } from '../entities/miniapp-collaborator.entity';
 import {
@@ -12,6 +12,7 @@ import {
   MiniAppAccess,
   isSuperAdmin,
   resolveMiniAppAccess,
+  roleNames,
   subjectId,
 } from './miniapp-access.policy';
 
@@ -55,6 +56,45 @@ export class MiniAppAccessService {
   }
 
   /**
+   * The caller's level on each app, loading collaborator rows for the whole
+   * page in one query. Used by list responses that include allowedActions.
+   */
+  async levelsFor(
+    user: AccessSubject | undefined,
+    apps: Array<{ id: string; ownerId?: string | null; organizationId?: string | null }>,
+  ): Promise<Map<string, MiniAppAccess>> {
+    const levels = new Map<string, MiniAppAccess>();
+    const me = subjectId(user);
+    const needsCollaborator = Boolean(
+      me &&
+        user &&
+        !isSuperAdmin(user) &&
+        !roleNames(user).includes('PLATFORM_ADMIN'),
+    );
+    const ids = needsCollaborator
+      ? apps
+          .filter((app) => app.id && app.ownerId !== me)
+          .map((app) => app.id)
+      : [];
+    const collaboratorRoles = new Map<string, string>();
+    if (me && ids.length > 0) {
+      const rows = await this.collaboratorRepository.find({
+        where: { miniAppId: In(ids), userId: me },
+      });
+      for (const row of rows) {
+        collaboratorRoles.set(row.miniAppId, row.role);
+      }
+    }
+    for (const app of apps) {
+      levels.set(
+        app.id,
+        resolveMiniAppAccess(user, app, collaboratorRoles.get(app.id) ?? null),
+      );
+    }
+    return levels;
+  }
+
+  /**
    * Loads the app by id and throws unless the caller holds at least `required`.
    * Apps the caller cannot VIEW answer 404, so ids of other organizations' apps
    * are not confirmed to exist.
@@ -64,8 +104,10 @@ export class MiniAppAccessService {
     user: AccessSubject | undefined,
     required: MiniAppAccess,
   ): Promise<{ app: MiniApp; level: MiniAppAccess }> {
-    // Accepts the row UUID or the public appId (some routes take either)
-    const where = UUID_PATTERN.test(id) ? { id } : { appId: id };
+    // Accepts the row UUID, public App ID, or public slug
+    const where = UUID_PATTERN.test(id)
+      ? { id }
+      : [{ appId: id }, { slug: id.toLowerCase() }];
     const app = await this.miniappRepository.findOne({ where });
     if (!app) throw new NotFoundException('MiniApp not found');
     const level = await this.levelFor(user, app);
@@ -73,9 +115,11 @@ export class MiniAppAccessService {
     return { app, level };
   }
 
-  /** True when an app with this row UUID or public appId exists. */
+  /** True when an app with this row UUID, App ID, or slug exists. */
   async exists(id: string): Promise<boolean> {
-    const where = UUID_PATTERN.test(id) ? { id } : { appId: id };
+    const where = UUID_PATTERN.test(id)
+      ? { id }
+      : [{ appId: id }, { slug: id.toLowerCase() }];
     return (await this.miniappRepository.count({ where })) > 0;
   }
 

@@ -6,7 +6,6 @@ import { NativeSdkConfigDto } from '@/types/miniapp.types';
 import { sdkArtifactsApi, SdkArtifactUploadResponse } from '@/api';
 import { deriveNativeSdkDefaults } from '@/lib/integration-utils';
 import { CheckIcon } from '@/components/ui/Icons';
-import { Lock, Unlock } from 'lucide-react';
 
 export interface NativeSdkIntegrationFormProps {
   formData: any;
@@ -118,8 +117,30 @@ export default function NativeSdkIntegrationForm({
   const [androidEntry, setAndroidEntry] = useState<EntryScan | null>(null);
   const [iosEntry, setIosEntry] = useState<EntryScan | null>(null);
   const [showMaven, setShowMaven] = useState(false);
-  const [androidManualOverride, setAndroidManualOverride] = useState(false);
-  const [iosManualOverride, setIosManualOverride] = useState(false);
+  const inferredPlatformMode: 'both' | 'android' | 'ios' = (() => {
+    if (nativeConfig.targetPlatform) return nativeConfig.targetPlatform;
+    const hasA = Boolean(
+      nativeConfig.androidArtifactFilename ||
+        nativeConfig.androidStoragePath ||
+        nativeConfig.androidMinioKey,
+    );
+    const hasI = Boolean(
+      nativeConfig.iosArtifactFilename ||
+        nativeConfig.iosStoragePath ||
+        nativeConfig.iosMinioKey,
+    );
+    if (hasI && !hasA) return 'ios';
+    if (hasA && !hasI) return 'android';
+    return 'both';
+  })();
+  const platformMode = inferredPlatformMode;
+  const handlePlatformModeChange = (mode: 'both' | 'android' | 'ios') => {
+    if (onUpdateNativeSdkConfig) {
+      onUpdateNativeSdkConfig({ targetPlatform: mode });
+    } else if (handleNativeSdkChange) {
+      handleNativeSdkChange({ target: { name: 'targetPlatform', value: mode } } as any);
+    }
+  };
   const mavenHasError = ['androidMavenGroupId', 'androidMavenArtifactId', 'androidMavenVersion'].some(
     (k) => allErrors[`integrationConfigNativeSdk.${k}`],
   );
@@ -446,42 +467,26 @@ export default function NativeSdkIntegrationForm({
     label: string,
     placeholder: string,
     hint?: React.ReactNode,
-    isLocked?: boolean,
   ) => (
     <div>
-      <div className="flex items-center justify-between mb-1.5">
-        <Label htmlFor={`sdk-${key}`} className="!mb-0">
-          {label}
-        </Label>
-        {isLocked && (
-          <span className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded">
-            <Lock className="w-3 h-3 text-slate-400" />
-            Auto-detected
-          </span>
-        )}
-      </div>
-      <div className="relative">
-        <Input
-          id={`sdk-${key}`}
-          name={key}
-          value={(nativeConfig[key] as string) || ''}
-          onChange={(e) => handleFieldChange(key, e.target.value)}
-          placeholder={placeholder}
-          disabled={!isEditable || isLocked}
-          className={`font-mono text-sm ${err(key) ? 'border-rose-500 ring-1 ring-rose-500' : ''} ${
-            isLocked
-              ? 'bg-slate-50 dark:bg-slate-900/50 text-slate-600 dark:text-slate-400 cursor-not-allowed pr-8'
-              : ''
-          }`}
-        />
-        {isLocked && (
-          <div className="absolute inset-y-0 right-0 pr-2.5 flex items-center pointer-events-none text-slate-400">
-            <Lock className="w-3.5 h-3.5" />
-          </div>
-        )}
-      </div>
+      <Label htmlFor={`sdk-${key}`} className="mb-1.5">
+        {label} <span className="text-rose-500">*</span>
+      </Label>
+      <Input
+        id={`sdk-${key}`}
+        name={key}
+        value={(nativeConfig[key] as string) || ''}
+        onChange={(e) => handleFieldChange(key, e.target.value)}
+        placeholder={placeholder}
+        disabled={!isEditable}
+        className={`font-mono text-sm ${
+          err(key)
+            ? 'border-rose-500 dark:border-rose-600 focus:border-rose-500 focus:ring-rose-500/20'
+            : ''
+        }`}
+      />
       {err(key) ? (
-        <p className="mt-1.5 text-xs text-rose-600 dark:text-rose-400">{err(key)}</p>
+        <p className="mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400">{err(key)}</p>
       ) : (
         hint
       )}
@@ -495,14 +500,20 @@ export default function NativeSdkIntegrationForm({
     onChange: (e: React.ChangeEvent<HTMLInputElement>) => void,
   ) => (
     <label
-      className={`h-9 px-4 rounded-xl text-sm font-semibold inline-flex items-center shrink-0 ${
+      className={`h-9 px-4 rounded-xl text-sm font-semibold inline-flex items-center gap-2 shrink-0 ${
         busy || !isEditable
-          ? 'bg-slate-200 dark:bg-slate-800 text-slate-500 cursor-not-allowed'
+          ? 'bg-slate-100 dark:bg-slate-800/80 text-slate-400 dark:text-slate-500 border border-slate-200 dark:border-slate-700/80 cursor-not-allowed'
           : hasFile
             ? 'border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer'
             : 'bg-brand-600 hover:bg-brand-700 text-white cursor-pointer'
       }`}
     >
+      {busy && (
+        <svg className="w-4 h-4 animate-spin text-brand-500 shrink-0" fill="none" viewBox="0 0 24 24" aria-hidden="true">
+          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
+        </svg>
+      )}
       {busy ? 'Checking file...' : hasFile ? 'Replace file' : 'Choose file'}
       <input type="file" accept={accept} onChange={onChange} disabled={busy || !isEditable} className="sr-only" />
     </label>
@@ -544,41 +555,65 @@ export default function NativeSdkIntegrationForm({
   );
   const minSdk = androidUploadSuccess?.minSdkVersion || nativeConfig.androidMinSdkVersion;
 
-  const isAndroidLocked =
-    !androidManualOverride &&
-    Boolean(
-      hasAndroid &&
-        (androidEntry?.detection === 'contract' ||
-          (nativeConfig.androidObjectName && !androidEntry)),
-    );
-  const isIosLocked =
-    !iosManualOverride &&
-    Boolean(
-      hasIos &&
-        (iosEntry?.detection === 'contract' ||
-          (nativeConfig.iosTypeName && !iosEntry)),
-    );
+  const displayAndroidError = androidUploadError || err('androidArtifactFilename');
+  const displayIosError = iosUploadError || err('iosArtifactFilename');
+  const androidHasFieldError = Boolean(
+    err('androidPackageName') || err('androidObjectName') || mavenHasError,
+  );
+  const iosHasFieldError = Boolean(err('iosModuleName') || err('iosTypeName'));
+  const showAndroidCard = platformMode === 'both' || platformMode === 'android';
+  const showIosCard = platformMode === 'both' || platformMode === 'ios';
 
   return (
-    <div className="space-y-4">
-      <p className="text-sm text-slate-600 dark:text-slate-400">
-        Add the Android library, the iOS framework, or both. Names fill in from the file.
-      </p>
+    <div className="space-y-5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <Label htmlFor="native-sdk-platform" className="!mb-0.5">
+            Target Platform <span className="text-rose-500">*</span>
+          </Label>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Choose whether your SDK ships for Android, iOS, or both.
+          </p>
+        </div>
+        <div className="w-full sm:w-64 shrink-0">
+          <Select
+            id="native-sdk-platform"
+            value={platformMode}
+            onChange={(e) => handlePlatformModeChange(e.target.value as 'both' | 'android' | 'ios')}
+            disabled={!isEditable}
+          >
+            <option value="both">Both Platforms (Android &amp; iOS)</option>
+            <option value="android">Android Only (.aar)</option>
+            <option value="ios">iOS Only (.xcframework)</option>
+          </Select>
+        </div>
+      </div>
 
       {detectedNotice && <p className="text-xs text-slate-600 dark:text-slate-300">{detectedNotice}</p>}
 
-      {/* Side-by-side Android & iOS panels */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+      {/* Android & iOS panels */}
+      <div className={`grid grid-cols-1 ${platformMode === 'both' ? 'lg:grid-cols-2' : ''} gap-4 items-start`}>
       {/* Android */}
-      <section className="rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 space-y-4">
+      {showAndroidCard && (
+      <section
+        className={`rounded-2xl border bg-white dark:bg-slate-900/40 p-5 space-y-4 transition-colors ${
+          displayAndroidError
+            ? 'border-rose-400 dark:border-rose-700 ring-1 ring-rose-500/20'
+            : 'border-slate-200/80 dark:border-slate-800'
+        }`}
+      >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Android</h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400">An .aar file, up to 50 MB.</p>
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              Android SDK <span className="text-rose-500">*</span>
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Upload an <code className="font-mono">.aar</code> library (up to 50 MB). Package and entry class fill in automatically.
+            </p>
           </div>
           {fileButton(Boolean(nativeConfig.androidArtifactFilename), isUploadingAndroid, '.aar', handleAndroidFileUpload)}
         </div>
-        {androidUploadError && <p className="text-sm text-rose-600 dark:text-rose-400">{androidUploadError}</p>}
+        {displayAndroidError && <p className="mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400">{displayAndroidError}</p>}
         {hasAndroid &&
           fileSummary({
             filename: nativeConfig.androidArtifactFilename,
@@ -587,99 +622,86 @@ export default function NativeSdkIntegrationForm({
             perms: nativeConfig.androidDetectedPermissions,
           })}
 
-        <div className="flex items-center justify-between pt-1">
-          <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-            Package & Entry Class
-          </p>
-          {hasAndroid && (
-            <button
-              type="button"
-              onClick={() => setAndroidManualOverride((v) => !v)}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 transition-colors"
-            >
-              {androidManualOverride ? (
-                <>
-                  <Lock className="w-3.5 h-3.5" />
-                  Lock values
-                </>
-              ) : (
-                <>
-                  <Unlock className="w-3.5 h-3.5" />
-                  Unlock to edit
-                </>
+        {(hasAndroid || androidHasFieldError) && (
+          <div className="border-t border-slate-100 dark:border-slate-800/80 pt-4 space-y-4">
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              Package &amp; Entry Class
+            </p>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-4">
+              {field('androidPackageName', 'Package', 'com.example.myapp')}
+              {field(
+                'androidObjectName',
+                'Entry class',
+                'MyAppSdk',
+                <EntryClassHint
+                  scan={androidEntry}
+                  contract="FSAMiniAppNativeEntry"
+                  current={[nativeConfig.androidPackageName, nativeConfig.androidObjectName].filter(Boolean).join('.')}
+                  onPick={(fq) => {
+                    if (!isEditable) return;
+                    const dot = fq.lastIndexOf('.');
+                    const pick = { androidPackageName: fq.slice(0, dot), androidObjectName: fq.slice(dot + 1) };
+                    if (onUpdateNativeSdkConfig) onUpdateNativeSdkConfig(pick);
+                    else {
+                      handleFieldChange('androidPackageName', pick.androidPackageName);
+                      handleFieldChange('androidObjectName', pick.androidObjectName);
+                    }
+                  }}
+                  disabled={!isEditable}
+                />,
               )}
-            </button>
-          )}
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-4">
-          {field('androidPackageName', 'Package', 'com.example.myapp', undefined, isAndroidLocked)}
-          {field(
-            'androidObjectName',
-            'Entry class',
-            'MyAppSdk',
-            <EntryClassHint
-              scan={androidEntry}
-              contract="FSAMiniAppNativeEntry"
-              current={[nativeConfig.androidPackageName, nativeConfig.androidObjectName].filter(Boolean).join('.')}
-              onPick={(fq) => {
-                if (!isEditable || isAndroidLocked) return;
-                const dot = fq.lastIndexOf('.');
-                const pick = { androidPackageName: fq.slice(0, dot), androidObjectName: fq.slice(dot + 1) };
-                if (onUpdateNativeSdkConfig) onUpdateNativeSdkConfig(pick);
-                else {
-                  handleFieldChange('androidPackageName', pick.androidPackageName);
-                  handleFieldChange('androidObjectName', pick.androidObjectName);
-                }
-              }}
-              disabled={!isEditable || isAndroidLocked}
-            />,
-            isAndroidLocked,
-          )}
-        </div>
-
-        <div>
-          <button
-            type="button"
-            onClick={() => setShowMaven((v) => !v)}
-            aria-expanded={showMaven || mavenHasError}
-            className="text-xs font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
-          >
-            {showMaven || mavenHasError ? 'Hide Maven details' : 'Maven details'}
-            <span className="font-mono text-slate-400">
-              {' '}
-              {[nativeConfig.androidMavenGroupId, nativeConfig.androidMavenArtifactId, nativeConfig.androidMavenVersion]
-                .filter(Boolean)
-                .join(':')}
-            </span>
-          </button>
-          {(showMaven || mavenHasError) && (
-            <div className="mt-3 grid grid-cols-1 sm:grid-cols-3 gap-x-4 gap-y-4">
-              {field('androidMavenGroupId', 'Group ID', 'com.example', undefined, isAndroidLocked)}
-              {field('androidMavenArtifactId', 'Artifact ID', 'my-app-sdk', undefined, isAndroidLocked)}
-              {field('androidMavenVersion', 'Version', '1.0.0', undefined, isAndroidLocked)}
             </div>
-          )}
-        </div>
+
+            <div>
+              <button
+                type="button"
+                onClick={() => setShowMaven((v) => !v)}
+                aria-expanded={showMaven || mavenHasError}
+                className="text-xs font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+              >
+                {showMaven || mavenHasError ? 'Hide Maven details' : 'Maven details'}
+                <span className="font-mono text-slate-400">
+                  {' '}
+                  {[nativeConfig.androidMavenGroupId, nativeConfig.androidMavenArtifactId, nativeConfig.androidMavenVersion]
+                    .filter(Boolean)
+                    .join(':')}
+                </span>
+              </button>
+              {(showMaven || mavenHasError) && (
+                <div className="mt-3 grid grid-cols-1 sm:grid-cols-3 gap-x-4 gap-y-4">
+                  {field('androidMavenGroupId', 'Group ID', 'com.example')}
+                  {field('androidMavenArtifactId', 'Artifact ID', 'my-app-sdk')}
+                  {field('androidMavenVersion', 'Version', '1.0.0')}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
       </section>
+      )}
 
       {/* iOS */}
-      <section className="rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 space-y-4">
+      {showIosCard && (
+      <section
+        className={`rounded-2xl border bg-white dark:bg-slate-900/40 p-5 space-y-4 transition-colors ${
+          displayIosError
+            ? 'border-rose-400 dark:border-rose-700 ring-1 ring-rose-500/20'
+            : 'border-slate-200/80 dark:border-slate-800'
+        }`}
+      >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <div className="flex items-center gap-2">
-              <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">iOS</h3>
-              <span className="text-xs font-medium text-slate-500 bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded-full">
-                Optional
-              </span>
-            </div>
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              iOS SDK <span className="text-rose-500">*</span>
+            </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              An .xcframework in a .zip, up to 50 MB. Leave blank if Android-only.
+              Upload an <code className="font-mono">.xcframework</code> in a <code className="font-mono">.zip</code> (up to 50 MB). Module and entry class fill in automatically.
             </p>
           </div>
           {fileButton(Boolean(nativeConfig.iosArtifactFilename), isUploadingIos, '.zip,application/zip', handleIosFileUpload)}
         </div>
-        {iosUploadError && <p className="text-sm text-rose-600 dark:text-rose-400">{iosUploadError}</p>}
+        {displayIosError && <p className="mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400">{displayIosError}</p>}
         {hasIos &&
           fileSummary({
             filename: nativeConfig.iosArtifactFilename,
@@ -687,35 +709,14 @@ export default function NativeSdkIntegrationForm({
             perms: nativeConfig.iosDetectedPermissions,
           })}
 
-        {hasIos || iosManualOverride || nativeConfig.iosModuleName ? (
-          <>
-            <div className="flex items-center justify-between pt-1">
-              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                Module & Entry Class
-              </p>
-              {hasIos && (
-                <button
-                  type="button"
-                  onClick={() => setIosManualOverride((v) => !v)}
-                  className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 transition-colors"
-                >
-                  {iosManualOverride ? (
-                    <>
-                      <Lock className="w-3.5 h-3.5" />
-                      Lock values
-                    </>
-                  ) : (
-                    <>
-                      <Unlock className="w-3.5 h-3.5" />
-                      Unlock to edit
-                    </>
-                  )}
-                </button>
-              )}
-            </div>
+        {(hasIos || iosHasFieldError) ? (
+          <div className="border-t border-slate-100 dark:border-slate-800/80 pt-4 space-y-4">
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              Module &amp; Entry Class
+            </p>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-4">
-              {field('iosModuleName', 'Module', 'MyAppSDK', undefined, isIosLocked)}
+              {field('iosModuleName', 'Module', 'MyAppSDK')}
               {field(
                 'iosTypeName',
                 'Entry class',
@@ -725,28 +726,17 @@ export default function NativeSdkIntegrationForm({
                   contract="FSAMiniAppNativeProtocol"
                   current={nativeConfig.iosTypeName || ''}
                   onPick={(v) => {
-                    if (!isEditable || isIosLocked) return;
+                    if (!isEditable) return;
                     handleFieldChange('iosTypeName', v);
                   }}
-                  disabled={!isEditable || isIosLocked}
+                  disabled={!isEditable}
                 />,
-                isIosLocked,
               )}
             </div>
-          </>
-        ) : (
-          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 pt-1">
-            <span>No iOS framework uploaded. This MiniApp will run on Android.</span>
-            <button
-              type="button"
-              onClick={() => setIosManualOverride(true)}
-              className="text-xs text-brand-600 dark:text-brand-400 hover:underline"
-            >
-              Configure iOS manually
-            </button>
           </div>
-        )}
+        ) : null}
       </section>
+      )}
       </div>
     </div>
   );

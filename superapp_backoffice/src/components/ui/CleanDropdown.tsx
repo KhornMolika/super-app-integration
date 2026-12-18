@@ -21,7 +21,15 @@ export interface CleanDropdownProps {
   className?: string;
   buttonClassName?: string;
   valueClassName?: string;
+  /** Optional heading shown at the top of the menu; defaults to "Filter by {label}". */
+  menuTitle?: string;
   dropdownWidth?: string;
+  /** Make the floating menu the same width as its trigger field. */
+  matchTriggerWidth?: boolean;
+  /** Smaller toolbar-sized trigger for dense filter bars. */
+  compact?: boolean;
+  /** Highlight the trigger in brand colors when value !== 'ALL'. */
+  highlightActive?: boolean;
 }
 
 export function CleanDropdown({
@@ -34,7 +42,11 @@ export function CleanDropdown({
   className = '',
   buttonClassName = '',
   valueClassName = 'text-slate-800 dark:text-slate-100',
+  menuTitle,
   dropdownWidth = 'w-64',
+  matchTriggerWidth = false,
+  compact = false,
+  highlightActive = true,
 }: CleanDropdownProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
@@ -63,8 +75,9 @@ export function CleanDropdown({
       ...(openUpward
         ? { bottom: window.innerHeight - rect.top + 8 }
         : { top: rect.bottom + 8 }),
+      ...(matchTriggerWidth ? { width: rect.width } : {}),
     });
-  }, [align]);
+  }, [align, matchTriggerWidth]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -112,11 +125,17 @@ export function CleanDropdown({
       <button
         type="button"
         onClick={() => setIsOpen((prev) => !prev)}
-        className={`group flex items-center gap-2 h-10 px-3.5 py-1.5 rounded-xl border transition-all cursor-pointer text-xs font-semibold shadow-2xs focus:outline-none ${
+        className={`group flex items-center border transition-all cursor-pointer text-xs shadow-2xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/30 ${
+          compact
+            ? 'gap-1.5 h-9 px-2.5 py-1 rounded-lg font-semibold'
+            : 'gap-2 h-10 px-3.5 py-1.5 rounded-xl font-semibold'
+        } ${
           isOpen
             ? 'border-brand-500 ring-2 ring-brand-500/20 bg-white dark:bg-slate-900 text-slate-900 dark:text-white'
-            : value !== 'ALL'
+            : highlightActive && value !== 'ALL'
             ? 'border-brand-500/40 bg-brand-50/40 dark:bg-brand-500/10 text-brand-700 dark:text-brand-300 hover:bg-brand-50/70 dark:hover:bg-brand-500/20'
+            : compact
+            ? 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/80'
             : 'border-slate-200 dark:border-slate-700 bg-slate-50/90 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800'
         } ${buttonClassName}`}
         aria-haspopup="listbox"
@@ -127,8 +146,18 @@ export function CleanDropdown({
             {icon}
           </span>
         )}
-        <span className="text-slate-500 dark:text-slate-400 font-medium shrink-0">{label}</span>
-        <span className={`font-bold truncate max-w-[130px] ${valueClassName}`}>
+        <span
+          className={`shrink-0 font-medium text-slate-500 dark:text-slate-400 ${
+            compact ? 'text-[11px]' : ''
+          }`}
+        >
+          {label}
+        </span>
+        <span
+          className={`truncate font-bold ${
+            compact ? 'max-w-[96px]' : 'max-w-[130px]'
+          } ${valueClassName}`}
+        >
           {selectedOption ? selectedOption.label : 'Select'}
         </span>
 
@@ -139,9 +168,9 @@ export function CleanDropdown({
         )}
 
         <svg
-          className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-200 ml-0.5 shrink-0 ${
-            isOpen ? 'rotate-180 text-brand-600 dark:text-brand-400' : ''
-          }`}
+          className={`h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform duration-200 ${
+            compact ? 'ml-0.5' : 'ml-auto'
+          } ${isOpen ? 'rotate-180 text-brand-600 dark:text-brand-400' : ''}`}
           fill="none"
           stroke="currentColor"
           viewBox="0 0 24 24"
@@ -157,12 +186,14 @@ export function CleanDropdown({
           <div
             ref={menuRef}
             style={menuStyle}
-            className={`${dropdownWidth} max-w-[90vw] bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-2xl p-2 animate-in fade-in-0 zoom-in-95 duration-150`}
+            className={`${matchTriggerWidth ? '' : dropdownWidth} max-w-[90vw] bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-2xl p-2 animate-in fade-in-0 zoom-in-95 duration-150`}
             role="listbox"
           >
             {/* Header */}
             <div className="px-2.5 py-1 mb-1 text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider flex items-center justify-between">
-              <span>{label ? `Filter by ${label.replace(':', '')}` : 'Select Option'}</span>
+              <span>
+                {menuTitle || (label ? `Filter by ${label.replace(':', '')}` : 'Select Option')}
+              </span>
               {value !== 'ALL' && options.some((o) => o.value === 'ALL') && (
                 <button
                   type="button"

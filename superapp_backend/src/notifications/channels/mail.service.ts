@@ -320,6 +320,80 @@ export class MailService {
     });
   }
 
+  async sendStorePublishEmail(
+    toEmail: string,
+    params: {
+      sourceReleaseVersion: string;
+      storeVersionName: string;
+      storeBuildNumber: number;
+      platform: string;
+      track: string;
+      status: 'COMPLETED' | 'FAILED';
+      errorMessage?: string;
+      consoleUrl: string;
+    },
+  ): Promise<MailDispatchResult> {
+    const template = {
+      ...MailTemplateHelper.renderStorePublishResultEmail(params),
+      from: `SuperApp Platform <${this.fromEmail}>`,
+    };
+    const version = `${params.storeVersionName} (${params.storeBuildNumber})`;
+    return this.dispatchLifecycleNotification(toEmail, template, {
+      dummyLog: `[DUMMY] Would have sent Store Publish Email to ${toEmail} for ${params.platform} ${version} (${params.status})`,
+      skippedLog: `[SKIPPED] Skipped Store Publish Email to mock/test address: ${toEmail}`,
+      successLog: `Store publish email sent to ${toEmail} for ${params.platform} ${version}`,
+      errorLog: `Failed to send store publish email to ${toEmail}`,
+    });
+  }
+
+  async sendIssueNotificationEmail(
+    toEmail: string,
+    appName: string,
+    version: string,
+    model: import('../helpers/issue-notification.helper').IssueNotificationModel,
+    detailsUrl: string,
+  ): Promise<MailDispatchResult> {
+    const template = {
+      ...MailTemplateHelper.renderIssueNotificationEmail(
+        appName,
+        version,
+        model,
+        detailsUrl,
+      ),
+      from: `SuperApp Security Governance <${this.fromEmail}>`,
+    };
+    return this.dispatchLifecycleNotification(toEmail, template, {
+      dummyLog: `[DUMMY] Would have sent issue notification email to ${toEmail} for ${appName}`,
+      skippedLog: `[SKIPPED] Skipped issue notification email to mock/test address: ${toEmail}`,
+      successLog: `Issue notification email sent to ${toEmail} for app ${appName}`,
+      errorLog: `Failed to send issue notification email to ${toEmail}`,
+    });
+  }
+
+  async sendFailureDiagnosisEmail(
+    toEmail: string,
+    appName: string,
+    version: string,
+    diagnosis: import('../helpers/failure-diagnosis.helper').FailureDiagnosis,
+    detailsUrl: string,
+  ): Promise<MailDispatchResult> {
+    const template = {
+      ...MailTemplateHelper.renderFailureDiagnosisEmail(
+        appName,
+        version,
+        diagnosis,
+        detailsUrl,
+      ),
+      from: `SuperApp Platform Operations <${this.fromEmail}>`,
+    };
+    return this.dispatchLifecycleNotification(toEmail, template, {
+      dummyLog: `[DUMMY] Would have sent failure diagnosis email to ${toEmail} for ${appName}: ${diagnosis.title}`,
+      skippedLog: `[SKIPPED] Skipped failure diagnosis email to mock/test address: ${toEmail}`,
+      successLog: `Failure diagnosis email sent to ${toEmail} for app ${appName}`,
+      errorLog: `Failed to send failure diagnosis email to ${toEmail}`,
+    });
+  }
+
   async sendTestBuildFailedEmail(
     toEmail: string,
     appName: string,

@@ -8,14 +8,13 @@ import { resetSessionExpiredState } from '@/api/client';
 export type Role =
   | 'SUPER_ADMIN'
   | 'PLATFORM_ADMIN'
-  | 'APP_REVIEWER'
   | 'ORG_ADMIN'
   | 'MA_DEVELOPER'
   | 'STAFF';
 
 const ROLE_PERMISSIONS: Record<Role, string[]> = {
   SUPER_ADMIN: [
-    'miniapp:create', 'miniapp:read', 'miniapp:update', 'miniapp:submit', 'miniapp:delete', 'miniapp:approve', 'miniapp:reject', 'miniapp:suspend',
+    'miniapp:create', 'miniapp:read', 'miniapp:update', 'miniapp:submit', 'miniapp:delete', 'miniapp:approve', 'miniapp:publish', 'miniapp:rollback', 'miniapp:suspend',
     'miniapp_permission:approve', 'issue:resolve',
     'permission_proposal:read', 'permission_proposal:create', 'permission_proposal:review', 'permission_proposal:approve',
     'super_app:read', 'super_app:manage',
@@ -26,7 +25,7 @@ const ROLE_PERMISSIONS: Record<Role, string[]> = {
     'audit_log:read', 'settings:manage'
   ],
   PLATFORM_ADMIN: [
-    'miniapp:read', 'miniapp:approve', 'miniapp:reject', 'miniapp:suspend',
+    'miniapp:read', 'miniapp:approve', 'miniapp:suspend',
     'miniapp_permission:approve', 'issue:resolve',
     'permission_proposal:read', 'permission_proposal:review', 'permission_proposal:approve',
     'super_app:read', 'super_app:manage',
@@ -36,14 +35,8 @@ const ROLE_PERMISSIONS: Record<Role, string[]> = {
     'organization:read', 'organization:manage',
     'audit_log:read', 'settings:manage'
   ],
-  APP_REVIEWER: [
-    'miniapp:read', 'miniapp:approve', 'miniapp:reject', 'miniapp:suspend',
-    'miniapp_permission:approve', 'issue:resolve',
-    'permission_proposal:read', 'permission_proposal:review',
-    'super_app:read', 'permission:read', 'organization:read', 'audit_log:read'
-  ],
   ORG_ADMIN: [
-    'miniapp:create', 'miniapp:read', 'miniapp:update', 'miniapp:submit', 'miniapp:delete', 'miniapp:suspend',
+    'miniapp:create', 'miniapp:read', 'miniapp:update', 'miniapp:submit', 'miniapp:delete',
     'miniapp_permission:approve', 'issue:resolve',
     'permission_proposal:read',
     'super_app:read',
@@ -70,8 +63,8 @@ const ROLE_ALIASES: Record<string, Role> = {
   SUPERADMIN: 'SUPER_ADMIN',
   PLATFORM_ADMIN: 'PLATFORM_ADMIN',
   PLATFORM_ADMINISTRATOR: 'PLATFORM_ADMIN',
-  APP_REVIEWER: 'APP_REVIEWER',
-  REVIEWER: 'APP_REVIEWER',
+  APP_REVIEWER: 'PLATFORM_ADMIN',
+  REVIEWER: 'PLATFORM_ADMIN',
   ORG_ADMIN: 'ORG_ADMIN',
   MA_DEVELOPER: 'MA_DEVELOPER',
   MINI_APP_DEVELOPER: 'MA_DEVELOPER',
@@ -81,7 +74,6 @@ const ROLE_ALIASES: Record<string, Role> = {
 const ROLE_PRIORITY: Role[] = [
   'SUPER_ADMIN',
   'PLATFORM_ADMIN',
-  'APP_REVIEWER',
   'ORG_ADMIN',
   'MA_DEVELOPER',
   'STAFF',
@@ -123,7 +115,6 @@ export interface AuthUser {
 
 interface AuthContextType {
   role: Role;
-  setRole: (role: Role) => void;
   user: AuthUser | null;
   isAuthenticated: boolean;
   isLoading: boolean;
@@ -244,7 +235,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             setIsAuthenticated(false);
             setCurrentUser(null);
             if (typeof window !== 'undefined') {
-              const currentPath = window.location.pathname;
+              const currentPath = `${window.location.pathname}${window.location.search}`;
               const redirectParam = currentPath && currentPath !== '/' ? `?redirect=${encodeURIComponent(currentPath)}&expired=true` : '?expired=true';
               // eslint-disable-next-line @next/next/no-location-assign-relative-destination
               window.location.href = `/login${redirectParam}`;
@@ -368,7 +359,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const authValue = useMemo(
     () => ({
       role,
-      setRole: setRoleState,
       user: currentUser,
       isAuthenticated,
       isLoading,
@@ -408,14 +398,4 @@ export function useAuth() {
     throw new Error('useAuth must be used within an AuthProvider');
   }
   return context;
-}
-
-export function useHeaderAvatar() {
-  const { avatarUrl, setAvatarPreview, clearAvatarPreview, updateUserAvatar } = useAuth();
-  return {
-    avatarUrl,
-    setAvatarPreview,
-    clearAvatarPreview,
-    updateUserAvatar,
-  };
 }

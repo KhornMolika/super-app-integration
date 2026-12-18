@@ -26,6 +26,7 @@ export type MiniAppScanStatus =
  */
 @Entity('mini_app_scans')
 @Index(['miniAppId', 'createdAt'])
+@Index(['miniAppId', 'versionId', 'createdAt'])
 export class MiniAppScan {
   @PrimaryGeneratedColumn('uuid')
   id!: string;
@@ -79,6 +80,13 @@ export class MiniAppScan {
 
   @Column({ type: 'timestamptz', nullable: true })
   completedAt?: Date | null;
+
+  /**
+   * When this run reached PASSED. The resume gate compares it with the
+   * suspension timestamp; null on every non-PASSED run.
+   */
+  @Column({ type: 'timestamptz', nullable: true })
+  passedAt?: Date | null;
 
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt!: Date;

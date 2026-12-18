@@ -54,8 +54,13 @@ Short, scenario-based checklist for [https://app.fintechcenterfsa.com/](https://
 - **Negative conditions:**
   - Upload [`qa-nopubspec.zip`](./test-files/qa-nopubspec.zip) → **Continue** stays blocked.
   - Submit [`qa_prod_flutter_20261130_sec2-1.0.0.zip`](./test-files/qa_prod_flutter_20261130_sec2-1.0.0.zip) → scan fails (secret detected) & blocks approval.
-  - **Reject** a submission → cannot build until reopened.
-  - **Discard Revision** on `1.1.3` while in review → `1.1.2` stays `LIVE`.
+  - **Request Changes** on a submission → version becomes `CHANGES_REQUESTED` (view feedback + **Revert to Draft** only; no edit/resubmit) → **Revert to Draft** → edit → **Submit**. Cannot build until reverted, edited and re-approved.
+  - **Delete revision** on a live/suspended app's revision only when the revision row is `DRAFT` (not in review); the live version stays `LIVE`.
+- **Suspended / published / rollback:**
+  - Suspend only a `LIVE` app. A revision can be published while suspended: the app stays hidden (`SUSPENDED`) until **Resume**.
+  - Resume requires a `PASSED` scan of the serving version that passed after the suspension (rescan if needed); compiled apps also need that version in a shipped Super App release.
+  - **Rollback** targets only a `PREVIOUS` version with a `PASSED` scan; the displaced version becomes `DEPRECATED`. On a suspended app rollback-and-resume rescans when the target scan predates the suspension and resumes only after `PASS`.
+  - Org Admin / maintainer can **Request rollback**; Super Admin approves or declines; requester can cancel.
 
 ---
 

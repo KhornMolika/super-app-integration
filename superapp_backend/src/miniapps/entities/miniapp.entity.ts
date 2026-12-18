@@ -132,6 +132,15 @@ export interface MiniAppArchiveRequest {
   requestedAt: string;
 }
 
+/** An open request to serve a PREVIOUS version again; a Super Admin decides. */
+export interface MiniAppRollbackRequest {
+  reason: string;
+  targetVersionId: string;
+  requestedById?: string;
+  requestedByName?: string;
+  requestedAt: string;
+}
+
 /**
  * Live on phones (mini_apps.status LIVE). An object without appStatus (a
  * plain object in older code or tests) is read from the old pair: ACTIVE, or
@@ -196,8 +205,8 @@ export class MiniApp {
   @Column({ nullable: true })
   supportEmail!: string;
 
-  @Column({ nullable: true })
-  alertTelegramChatId?: string;
+  @Column({ type: 'varchar', nullable: true })
+  alertTelegramChatId?: string | null;
 
   @Column({
     type: 'varchar',
@@ -357,6 +366,9 @@ export class MiniApp {
   /** An ADMIN requested archive; cleared on archive/decline. */
   archiveRequest?: MiniAppArchiveRequest | null;
 
+  /** A requester asked for a rollback; cleared on decide/cancel. */
+  rollbackRequest?: MiniAppRollbackRequest | null;
+
   /*
    * Latest scan and build runs filled by MiniAppRunsService.attach().
    */
@@ -378,6 +390,7 @@ export class MiniApp {
       const state = retirementStateOf(this.statusEvents);
       if (this.suspension === undefined) this.suspension = state.suspension;
       if (this.archiveRequest === undefined) this.archiveRequest = state.archiveRequest;
+      if (this.rollbackRequest === undefined) this.rollbackRequest = state.rollbackRequest;
     }
     if (!Array.isArray(this.versions)) return;
     const rows = [...this.versions].sort(

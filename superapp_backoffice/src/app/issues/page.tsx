@@ -8,6 +8,7 @@ import { DataTable, DataTableColumn } from '@/components/ui/DataTable';
 import { PaginationProps } from '@/components/ui/Pagination';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { useLiveRefresh } from '@/lib/realtime';
+import { miniAppPath } from '@/lib/miniapp-routes';
 
 interface MiniAppIssueItem {
   id: string;
@@ -15,6 +16,24 @@ interface MiniAppIssueItem {
   description?: string;
   severity?: string;
   status?: string;
+  metadata?: {
+    failureDiagnosis?: {
+      title?: string;
+      summary?: string;
+      causes?: string[];
+      fixes?: Array<{ audience?: string; text?: string }>;
+      technicalDetails?: string;
+    };
+    diagnosis?: {
+      title?: string;
+      summary?: string;
+      causes?: string[];
+      fixes?: Array<{ audience?: string; text?: string }>;
+      technicalDetails?: string;
+    };
+    detailsUrl?: string;
+    version?: string;
+  };
   miniApp?: {
     id: string;
     name?: string;
@@ -29,7 +48,7 @@ function IssuesContent() {
 
   // Read initial query params from URL
   const initialPage = Math.max(1, parseInt(searchParams.get('page') || '1', 10));
-  const initialLimit = Math.max(1, parseInt(searchParams.get('limit') || '5', 10));
+  const initialLimit = Math.max(1, parseInt(searchParams.get('limit') || '10', 10));
   const initialSearch = searchParams.get('search') || '';
   const initialSeverity = searchParams.get('severity') || 'ALL';
   const initialStatus = searchParams.get('status') || 'ALL';
@@ -75,7 +94,7 @@ function IssuesContent() {
   useEffect(() => {
     const params = new URLSearchParams();
     if (currentPage > 1) params.set('page', String(currentPage));
-    if (pageSize !== 5) params.set('limit', String(pageSize));
+    if (pageSize !== 10) params.set('limit', String(pageSize));
     if (debouncedSearch.trim()) params.set('search', debouncedSearch.trim());
     if (severityFilter !== 'ALL') params.set('severity', severityFilter);
     if (statusFilter !== 'ALL') params.set('status', statusFilter);
@@ -96,7 +115,7 @@ function IssuesContent() {
       if (typeof window === 'undefined') return;
       const params = new URLSearchParams(window.location.search);
       const pageFromUrl = Math.max(1, parseInt(params.get('page') || '1', 10));
-      const limitFromUrl = Math.max(1, parseInt(params.get('limit') || '5', 10));
+      const limitFromUrl = Math.max(1, parseInt(params.get('limit') || '10', 10));
       const searchFromUrl = params.get('search') || '';
       const severityFromUrl = params.get('severity') || 'ALL';
       const statusFromUrl = params.get('status') || 'ALL';
@@ -121,11 +140,22 @@ function IssuesContent() {
         const appId = issue.miniApp?.appId?.toLowerCase() || '';
         const desc = issue.description?.toLowerCase() || '';
         const classification = issue.classification?.toLowerCase() || '';
+        const diagnosis = issue.metadata?.failureDiagnosis || issue.metadata?.diagnosis;
+        const diagnosisText = [
+          diagnosis?.title,
+          diagnosis?.summary,
+          ...(diagnosis?.causes || []),
+          ...(diagnosis?.fixes || []).map((fix) => fix?.text),
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
         if (
           !appName.includes(q) &&
           !appId.includes(q) &&
           !desc.includes(q) &&
-          !classification.includes(q)
+          !classification.includes(q) &&
+          !diagnosisText.includes(q)
         ) {
           return false;
         }
@@ -161,7 +191,7 @@ function IssuesContent() {
         cell: (issue) => (
           <div>
             <Link
-              href={`/miniapps/${issue.miniApp?.id}`}
+              href={miniAppPath(issue.miniApp)}
               className="font-semibold text-brand-600 dark:text-brand-400 hover:underline text-sm block truncate"
             >
               {issue.miniApp?.name || 'Unknown App'}
@@ -188,18 +218,65 @@ function IssuesContent() {
       },
       {
         key: 'description',
-        header: 'Description',
-        width: 'w-[36%]',
+        header: 'Problem',
+        width: 'w-[27%]',
         sortable: true,
-        sortValue: (issue) => issue.description || '',
-        cell: (issue) => (
-          <div
-            className="text-sm text-slate-600 dark:text-slate-300 truncate max-w-md"
-            title={issue.description}
-          >
-            {issue.description || '—'}
-          </div>
-        ),
+        sortValue: (issue) =>
+          issue.metadata?.failureDiagnosis?.title ||
+          issue.metadata?.diagnosis?.title ||
+          issue.description ||
+          '',
+        cell: (issue) => {
+          const diagnosis =
+            issue.metadata?.failureDiagnosis || issue.metadata?.diagnosis;
+          return (
+            <div className="max-w-md">
+              <div className="text-sm font-semibold text-slate-800 dark:text-slate-200 truncate">
+                {diagnosis?.title || issue.description || '—'}
+              </div>
+              <div
+                className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2 mt-0.5"
+                title={diagnosis?.summary || issue.description}
+              >
+                {diagnosis?.summary || issue.description || ''}
+              </div>
+            </div>
+          );
+        },
+      },
+      {
+        key: 'recommendedFix',
+        header: 'Recommended fix',
+        width: 'w-[27%]',
+        sortable: false,
+        cell: (issue) => {
+          const diagnosis =
+            issue.metadata?.failureDiagnosis || issue.metadata?.diagnosis;
+          const fixes = (diagnosis?.fixes || []).filter((fix) => fix?.text);
+          if (!fixes.length) {
+            return <span className="text-xs text-slate-400">—</span>;
+          }
+          return (
+            <div className="space-y-1.5 max-w-md">
+              {fixes.slice(0, 2).map((fix, idx) => (
+                <div key={idx} className="flex items-start gap-1.5 text-xs text-slate-600 dark:text-slate-300">
+                  <span
+                    className={`mt-0.5 shrink-0 rounded px-1 py-0.5 text-[9px] font-bold uppercase ${
+                      fix.audience === 'PLATFORM'
+                        ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
+                        : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                    }`}
+                  >
+                    {fix.audience === 'PLATFORM' ? 'Platform' : 'Dev'}
+                  </span>
+                  <span className="line-clamp-2" title={fix.text}>
+                    {fix.text}
+                  </span>
+                </div>
+              ))}
+            </div>
+          );
+        },
       },
       {
         key: 'severity',
@@ -242,7 +319,7 @@ function IssuesContent() {
         sortable: false,
         cell: (issue) => (
           <Link
-            href={`/miniapps/${issue.miniApp?.id}`}
+            href={miniAppPath(issue.miniApp)}
             className="inline-flex items-center gap-1 text-xs font-semibold text-brand-600 dark:text-brand-400 hover:underline px-2.5 py-1 rounded-lg hover:bg-brand-50 dark:hover:bg-brand-950/30 transition-colors"
           >
             View App

@@ -360,29 +360,6 @@ export function DataTable<T>({
             <thead className="bg-slate-50/90 dark:bg-slate-900/90 backdrop-blur-sm border-b border-slate-200/80 dark:border-slate-800 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
               <tr>
                 {columns.map((col) => {
-                  const isSortable =
-                    enableSorting &&
-                    (col.sortable !== undefined
-                      ? col.sortable
-                      : col.key !== 'actions' && col.key !== 'action' && col.key !== 'selection');
-
-                  const isSorted = activeSortKey === col.key;
-                  const ariaSort = isSorted
-                    ? activeSortDirection === 'asc'
-                      ? 'ascending'
-                      : 'descending'
-                    : isSortable
-                    ? 'none'
-                    : undefined;
-
-                  const sortTooltip = isSortable
-                    ? !isSorted
-                      ? 'Click to sort in Ascending order'
-                      : activeSortDirection === 'asc'
-                      ? 'Sorted Ascending. Click to sort Descending'
-                      : 'Sorted Descending. Click to clear sort'
-                    : undefined;
-
                   const isRightAligned =
                     col.headerClassName?.includes('text-right') || col.className?.includes('text-right');
                   const isCenterAligned =
@@ -391,98 +368,19 @@ export function DataTable<T>({
                   return (
                     <th
                       key={col.key}
-                      aria-sort={ariaSort}
                       className={`${fit ? 'px-3 py-3.5 first:pl-5 last:pr-4' : 'px-6 py-4'} ${col.width ? col.width : ''} ${col.headerClassName || ''}`}
                     >
-                      {isSortable ? (
-                        <button
-                          type="button"
-                          onClick={() => handleSort(col.key)}
-                          title={sortTooltip}
-                          className={`group/sort inline-flex items-center gap-2 font-semibold transition-all cursor-pointer select-none -m-1.5 px-2 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800/80 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-500/50 ${
-                            isRightAligned
-                              ? 'w-full justify-end'
-                              : isCenterAligned
-                              ? 'w-full justify-center'
-                              : ''
-                          } ${
-                            isSorted
-                              ? 'text-brand-600 dark:text-brand-400 font-bold'
-                              : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                          }`}
-                        >
-                          <span>{col.header}</span>
-                          <span className="inline-flex items-center shrink-0">
-                            {isSorted ? (
-                              <span
-                                className="inline-flex items-center justify-center w-5 h-5 rounded-md bg-brand-50 dark:bg-brand-950/70 text-brand-600 dark:text-brand-400 border border-brand-200 dark:border-brand-500/40 shadow-xs transition-transform duration-150"
-                                aria-label={activeSortDirection === 'asc' ? 'Sorted Ascending' : 'Sorted Descending'}
-                              >
-                                {activeSortDirection === 'asc' ? (
-                                  <svg
-                                    className="w-3.5 h-3.5 text-brand-600 dark:text-brand-400"
-                                    fill="none"
-                                    viewBox="0 0 24 24"
-                                    stroke="currentColor"
-                                    strokeWidth={3}
-                                  >
-                                    <path
-                                      strokeLinecap="round"
-                                      strokeLinejoin="round"
-                                      d="M5 15l7-7 7 7"
-                                    />
-                                  </svg>
-                                ) : (
-                                  <svg
-                                    className="w-3.5 h-3.5 text-brand-600 dark:text-brand-400"
-                                    fill="none"
-                                    viewBox="0 0 24 24"
-                                    stroke="currentColor"
-                                    strokeWidth={3}
-                                  >
-                                    <path
-                                      strokeLinecap="round"
-                                      strokeLinejoin="round"
-                                      d="M19 9l-7 7-7-7"
-                                    />
-                                  </svg>
-                                )}
-                              </span>
-                            ) : (
-                              <span
-                                className="inline-flex items-center justify-center w-5 h-5 rounded-md text-slate-400 dark:text-slate-400 group-hover/sort:text-slate-700 dark:group-hover/sort:text-slate-200 group-hover/sort:bg-slate-200/60 dark:group-hover/sort:bg-slate-800 transition-all"
-                                aria-label="Sortable column"
-                              >
-                                <svg
-                                  className="w-3.5 h-3.5"
-                                  fill="none"
-                                  viewBox="0 0 24 24"
-                                  stroke="currentColor"
-                                  strokeWidth={2}
-                                >
-                                  <path
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    d="M8 9l4-4 4 4m0 6l-4 4-4-4"
-                                  />
-                                </svg>
-                              </span>
-                            )}
-                          </span>
-                        </button>
-                      ) : (
-                        <div
-                          className={`font-semibold text-slate-500 dark:text-slate-400 select-none ${
-                            isRightAligned
-                              ? 'text-right'
-                              : isCenterAligned
-                              ? 'text-center'
-                              : ''
-                          }`}
-                        >
-                          {col.header}
-                        </div>
-                      )}
+                      <div
+                        className={`font-semibold text-slate-500 dark:text-slate-400 select-none ${
+                          isRightAligned
+                            ? 'text-right'
+                            : isCenterAligned
+                            ? 'text-center'
+                            : ''
+                        }`}
+                      >
+                        {col.header}
+                      </div>
                     </th>
                   );
                 })}

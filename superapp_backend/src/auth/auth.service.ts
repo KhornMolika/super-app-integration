@@ -280,7 +280,8 @@ export class AuthService implements OnModuleInit {
           'miniapp:update',
           'miniapp:delete',
           'miniapp:approve',
-          'miniapp:reject',
+          'miniapp:publish',
+          'miniapp:rollback',
           'miniapp:suspend',
           'miniapp:submit',
           'miniapp_permission:approve',
@@ -306,6 +307,7 @@ export class AuthService implements OnModuleInit {
       if (roles.includes('PLATFORM_ADMIN')) {
         [
           'miniapp:read',
+          'miniapp:approve',
           'miniapp:suspend',
           'issue:resolve',
           'permission_proposal:read',
@@ -323,29 +325,12 @@ export class AuthService implements OnModuleInit {
           'settings:manage',
         ].forEach((p) => permissions.add(p));
       }
-      if (roles.includes('APP_REVIEWER')) {
-        [
-          'miniapp:read',
-          'miniapp:approve',
-          'miniapp:reject',
-          'miniapp:suspend',
-          'miniapp_permission:approve',
-          'issue:resolve',
-          'permission_proposal:read',
-          'permission_proposal:review',
-          'super_app:read',
-          'permission:read',
-          'organization:read',
-          'audit_log:read',
-        ].forEach((p) => permissions.add(p));
-      }
       if (roles.includes('ORG_ADMIN')) {
         [
           'miniapp:create',
           'miniapp:read',
           'miniapp:update',
           'miniapp:delete',
-          'miniapp:suspend',
           'miniapp:submit',
           'miniapp_permission:approve',
           'issue:resolve',
@@ -1423,8 +1408,8 @@ export function platformRoles(user: any): string[] {
           const upper = r.toUpperCase().trim();
           if (['MINI_APP_DEVELOPER', 'DEVELOPER'].includes(upper))
             return 'MA_DEVELOPER';
-          if (['REVIEWER', 'APP_REVIEW'].includes(upper))
-            return 'APP_REVIEWER';
+          if (['REVIEWER', 'APP_REVIEW', 'APP_REVIEWER'].includes(upper))
+            return 'PLATFORM_ADMIN';
           if (['PLATFORM_ADMINISTRATOR', 'OPS_ADMIN'].includes(upper))
             return 'PLATFORM_ADMIN';
           return upper;
@@ -1433,7 +1418,6 @@ export function platformRoles(user: any): string[] {
           [
             'SUPER_ADMIN',
             'PLATFORM_ADMIN',
-            'APP_REVIEWER',
             'ORG_ADMIN',
             'MA_DEVELOPER',
             'STAFF',
@@ -1450,7 +1434,6 @@ export function platformRoles(user: any): string[] {
 export const BACKOFFICE_ROLES = [
   'SUPER_ADMIN',
   'PLATFORM_ADMIN',
-  'APP_REVIEWER',
   'ORG_ADMIN',
   'MA_DEVELOPER',
 ] as const;

@@ -242,7 +242,7 @@ export default function BasicInfoForm({ formData, handleChange, allErrors = {}, 
           className={allErrors.name ? errorRing : ''}
         />
         {allErrors.name ? (
-          <p className="mt-1.5 text-sm text-rose-600 dark:text-rose-400">{allErrors.name}</p>
+          <p className="mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400">{allErrors.name}</p>
         ) : (formData.appId || formData.slug) ? (
           <div className="mt-1.5 flex items-center gap-2 flex-wrap text-xs text-slate-500 dark:text-slate-400">
             {formData.appId ? (
@@ -251,7 +251,7 @@ export default function BasicInfoForm({ formData, handleChange, allErrors = {}, 
               </span>
             ) : (
               <span className="text-slate-400 italic">
-                App ID: configured via integration method in Step 3
+                App ID: configured via integration method in Step 2
               </span>
             )}
             {formData.slug && (
@@ -261,8 +261,12 @@ export default function BasicInfoForm({ formData, handleChange, allErrors = {}, 
             )}
           </div>
         ) : null}
-        {allErrors.appId && <p className="mt-1.5 text-sm text-rose-600 dark:text-rose-400">{allErrors.appId}</p>}
-        {allErrors.slug && <p className="mt-1.5 text-sm text-rose-600 dark:text-rose-400">{allErrors.slug}</p>}
+        {!allErrors.name && allErrors.appId && (
+          <p className="mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400">{allErrors.appId}</p>
+        )}
+        {!allErrors.name && allErrors.slug && (
+          <p className="mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400">{allErrors.slug}</p>
+        )}
       </div>
 
       {/* Organization: plain text when it is fixed to the user's own (Super admins can select any org) */}
@@ -287,7 +291,10 @@ export default function BasicInfoForm({ formData, handleChange, allErrors = {}, 
                 userAffiliatedOrg.name
               )}
             </span>
-            <LockIcon className="w-3.5 h-3.5 text-slate-400 ml-auto shrink-0" />
+            <span className="ml-auto inline-flex items-center gap-1 text-[11px] font-medium text-slate-400 dark:text-slate-500 shrink-0">
+              <LockIcon className="w-3.5 h-3.5" />
+              <span>Assigned</span>
+            </span>
           </div>
         ) : (
           <Select
@@ -296,6 +303,7 @@ export default function BasicInfoForm({ formData, handleChange, allErrors = {}, 
             value={formData.organization || ''}
             onChange={handleOrgSelect}
             disabled={!isEditable || loadingOrgs}
+            className={allErrors.organization ? errorRing : ''}
           >
             {activeDbOrgs.length === 0 ? (
               <option value="">{loadingOrgs ? 'Loading...' : 'No active organizations'}</option>
@@ -315,6 +323,9 @@ export default function BasicInfoForm({ formData, handleChange, allErrors = {}, 
               </>
             )}
           </Select>
+        )}
+        {allErrors.organization && (
+          <p className="mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400">{allErrors.organization}</p>
         )}
       </div>
 
@@ -388,7 +399,7 @@ export default function BasicInfoForm({ formData, handleChange, allErrors = {}, 
           className={allErrors.description || allErrors.fullDescription ? errorRing : ''}
         />
         {(allErrors.description || allErrors.fullDescription) && (
-          <p className="mt-1.5 text-sm text-rose-600 dark:text-rose-400">{allErrors.description || allErrors.fullDescription}</p>
+          <p className="mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400">{allErrors.description || allErrors.fullDescription}</p>
         )}
       </div>
     </div>

@@ -26,6 +26,7 @@
 | `Jenkinsfile.superapp-sandbox-build` | Builds and publishes Flutter Web sandbox bundle + `latest.json` | Nexus `superapp-artifacts/superapp-web/` |
 | `Jenkinsfile.superapp-test-build` | Compiles `DRAFT`/`TESTING` + `pendingRevision` MiniApps (`buildType=debug`) | `apk-test-builds` (`app-test.apk` + `native_sdks.json`) |
 | `Jenkinsfile.superapp-release-build` | Compiles `ACTIVE` MiniApps (`buildType=release`) | `apk-releases` (`.apk`, `.aab`, `native_sdks.json`) & `superapp-artifacts` (`superapp-web`) |
+| `Jenkinsfile.superapp-store-publish` | Promotes the current Live official release to Google Play / App Store with separate store version name & build number | Google Play track (`.aab`) / TestFlight or App Store (`.ipa`) |
 
 > **Backend Environment Note:** Set `MOBILE_GIT_BRANCH` (`development` for local/staging, `main` for production) so `CapabilitiesService` syncs `packages/contract/capabilities.json` from the matching SuperApp GitLab branch on startup.
 

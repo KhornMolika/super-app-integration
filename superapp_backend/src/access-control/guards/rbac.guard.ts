@@ -73,12 +73,14 @@ export function effectivePermissions(user: any): Set<string> | null {
   ) {
     [
       'miniapp:read',
+      'miniapp:approve',
       'miniapp:suspend',
       'issue:resolve',
       'permission_proposal:read',
       'permission_proposal:review',
       'permission_proposal:approve',
       'super_app:read',
+      'super_app:manage',
       'user:read',
       'user:manage',
       'role:read',
@@ -93,27 +95,6 @@ export function effectivePermissions(user: any): Set<string> | null {
 
   if (
     normalizedRoles.some(
-      (r) => r === 'APP_REVIEWER' || r === 'REVIEWER',
-    )
-  ) {
-    [
-      'miniapp:read',
-      'miniapp:approve',
-      'miniapp:reject',
-      'miniapp:suspend',
-      'miniapp_permission:approve',
-      'issue:resolve',
-      'permission_proposal:read',
-      'permission_proposal:review',
-      'super_app:read',
-      'permission:read',
-      'organization:read',
-      'audit_log:read',
-    ].forEach((p) => userPerms.add(p));
-  }
-
-  if (
-    normalizedRoles.some(
       (r) =>
         r === 'ORG_ADMIN',
     )
@@ -123,7 +104,6 @@ export function effectivePermissions(user: any): Set<string> | null {
       'miniapp:read',
       'miniapp:update',
       'miniapp:delete',
-      'miniapp:suspend',
       'miniapp:submit',
       'miniapp_permission:approve',
       'issue:resolve',

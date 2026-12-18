@@ -54,7 +54,7 @@ export class TelegramController {
         telegramChatId: dbUser?.telegramChatId || null,
         telegramUsername: dbUser?.telegramUsername || null,
         telegramConnectedAt: dbUser?.telegramConnectedAt || null,
-        teamTelegramChatId: dbUser?.telegramChatId || null,
+        teamTelegramChatId: dbUser?.teamTelegramChatId || null,
         isConnected: !!dbUser?.telegramChatId,
       },
     };
@@ -160,12 +160,38 @@ export class TelegramController {
 
     const user = await this.telegramService.linkTelegramAccount(
       userId,
-      body.chatId.trim(),
-      body.username?.replace('@', '').trim(),
+      normalizePersonalChatId(body.chatId),
+      normalizeTelegramUsername(body.username),
       req.user?.name,
     );
 
     return { success: true, user };
+  }
+
+  @Post('update-connection')
+  @UseGuards(JwtAuthGuard)
+  async updateConnection(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: ManualConnectDto,
+  ) {
+    const userId = req.user?.sub || req.user?.id;
+    if (!userId) throw new BadRequestException('User ID not found');
+
+    const user = await this.telegramService.updateTelegramConnection(
+      userId,
+      normalizePersonalChatId(body.chatId),
+      normalizeTelegramUsername(body.username),
+    );
+    if (!user) throw new NotFoundException('User not found');
+
+    return {
+      success: true,
+      user: {
+        telegramChatId: user.telegramChatId || null,
+        telegramUsername: user.telegramUsername || null,
+        telegramConnectedAt: user.telegramConnectedAt || null,
+      },
+    };
   }
 
   @Post('save-team-chat')
@@ -177,18 +203,15 @@ export class TelegramController {
     const userId = req.user?.sub || req.user?.id;
     if (!userId) throw new BadRequestException('User ID not found');
 
+    const teamChatId = normalizeTeamChatId(body.teamTelegramChatId);
     const user = await this.telegramService.saveUserTeamChatId(
       userId,
-      body.teamTelegramChatId?.trim() || null,
+      teamChatId,
     );
 
-    if (body.teamTelegramChatId?.trim()) {
+    if (teamChatId) {
       void this.telegramService
-        .persistDiscoveredGroup(
-          body.teamTelegramChatId.trim(),
-          'Saved User Team Channel',
-          'group',
-        )
+        .persistDiscoveredGroup(teamChatId, 'Saved User Team Channel', 'group')
         .catch(() => {
           /* ignore */
         });
@@ -196,9 +219,17 @@ export class TelegramController {
 
     return {
       success: true,
-      teamTelegramChatId: user?.telegramChatId || null,
+      teamTelegramChatId: user?.teamTelegramChatId || null,
       telegramChatId: user?.telegramChatId || null,
     };
+  }
+
+  @Post('disconnect-team-channel')
+  @UseGuards(JwtAuthGuard)
+  async disconnectTeamChannel(@Req() req: AuthenticatedRequest) {
+    const userId = req.user?.sub || req.user?.id;
+    if (!userId) throw new BadRequestException('User ID not found');
+    return this.telegramService.disconnectTeamChannel(userId);
   }
 
   @Post('disconnect')
@@ -322,6 +353,32 @@ export class TelegramController {
     const userId = req.user?.sub || req.user?.id;
     return this.telegramService.cleanupInactiveGroups(userId);
   }
+}
+
+function normalizePersonalChatId(raw: string): string {
+  const chatId = raw?.trim() || '';
+  if (!/^\d+$/.test(chatId)) {
+    throw new BadRequestException(
+      'Personal Telegram Chat ID must be a positive numeric user ID (not a group ID).',
+    );
+  }
+  return chatId;
+}
+
+function normalizeTeamChatId(raw?: string | null): string | null {
+  const chatId = raw?.trim() || '';
+  if (!chatId) return null;
+  if (!/^-\d+$/.test(chatId)) {
+    throw new BadRequestException(
+      'Team Telegram Chat ID must be a group/channel ID starting with "-".',
+    );
+  }
+  return chatId;
+}
+
+function normalizeTelegramUsername(raw?: string): string | undefined {
+  const username = raw?.trim().replace(/^@+/, '');
+  return username || undefined;
 }
 
 function safeEqual(a: string, b: string): boolean {

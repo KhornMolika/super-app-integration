@@ -8,7 +8,23 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { MiniApp } from '../../miniapps/entities/miniapp.entity';
+import { AppStatus } from '../../miniapps/entities/miniapp.entity';
+import { MiniAppVersion } from '../../miniapps/entities/miniapp-version.entity';
+import {
+  MiniAppStatusEvent,
+  MiniAppStatusEventType,
+} from '../../miniapps/entities/miniapp-status-event.entity';
+import { rollbackResumePending } from '../../miniapps/status/status-events';
 import { MiniAppIssue } from '../../miniapps/entities/miniapp-issue.entity';
+import {
+  OPERATIONAL_ISSUE_TYPES,
+  resolveOperationalIssues,
+} from '../../miniapps/helpers/operational-issue.helper';
+import {
+  buildIssueNotificationModel,
+  formatIssueNotificationMessage,
+  issueNotificationMetadata,
+} from '../../notifications/helpers/issue-notification.helper';
 import {
   NotificationsService,
   MailService,
@@ -21,6 +37,10 @@ import { getDefaultChecksForMethod } from './validation-stage.catalog';
 import { ScannedArtifactPublisherService } from './scanned-artifact-publisher.service';
 import { PubspecInjectorService } from '../flutter/pubspec-injector.service';
 import { persistAppVersions } from '../../miniapps/versions/miniapp-versions.service';
+import {
+  normalizeStoredScanStages,
+  normalizeStoredValidationReport,
+} from './helpers/scan-report-display.helper';
 
 @Injectable()
 export class ScanFinalizerService {
@@ -50,6 +70,87 @@ export class ScanFinalizerService {
     @Optional()
     private readonly pubspecService?: PubspecInjectorService,
   ) {}
+
+  /**
+   * Resumes a suspended app automatically when a rollback-and-resume was
+   * armed, the ACTIVE (rolled-back) version's scan passed after the suspension
+   * and, for compiled apps, that version is already in a shipped release.
+   */
+  private async maybeAutoResumeAfterRollback(app: MiniApp): Promise<void> {
+    try {
+      if (String(app.appStatus || '').toUpperCase() !== AppStatus.SUSPENDED) return;
+      if (!rollbackResumePending(app.statusEvents)) return;
+      const suspendedAt = app.suspension?.suspendedAt;
+      if (!suspendedAt) return;
+      const activeId = app.liveVersionId ?? null;
+      const passedAt = activeId
+        ? await this.runs?.passedScanAtForVersion(app.id, activeId)
+        : null;
+      if (!passedAt || passedAt.getTime() <= new Date(suspendedAt).getTime()) return;
+
+      const method = String(app.integrationMethod || '').toUpperCase();
+      const compiled = method === 'FLUTTER_PACKAGE' || method === 'NATIVE_SDK';
+      if (compiled) {
+        const manager = (this.miniappRepository as any)?.manager;
+        const versionRepo = manager?.getRepository?.(MiniAppVersion);
+        const activeRow =
+          versionRepo && activeId
+            ? await versionRepo.findOne({ where: { id: activeId } })
+            : null;
+        if (!activeRow?.shippedReleaseVersion) return;
+      }
+
+      const before = { appStatus: app.appStatus };
+      app.appStatus = AppStatus.LIVE;
+      app.suspension = null;
+      app.archiveRequest = null;
+      await this.miniappRepository.save(app);
+      const eventRepo = (this.miniappRepository as any)?.manager?.getRepository?.(
+        MiniAppStatusEvent,
+      );
+      if (eventRepo) {
+        await eventRepo.save(
+          eventRepo.create({
+            miniAppId: app.id,
+            type: MiniAppStatusEventType.RESUMED,
+            actorId: 'system',
+            actorName: 'Rollback auto-resume',
+            reason: 'Rollback target passed its security scan',
+            targetVersionId: activeId,
+          }),
+        );
+      }
+      const resumedTitle = 'MiniApp Resumed';
+      const resumedMessage = `"${app.name}" resumed automatically after the rollback target passed its security scan.`;
+      await this.notificationsService.createNotification(
+        app.ownerId || '',
+        resumedTitle,
+        resumedMessage,
+        'MINIAPP_RESUMED',
+        app.id,
+      );
+      await this.notificationsService.notifyAdmins(
+        resumedTitle,
+        resumedMessage,
+        'MINIAPP_RESUMED',
+        app.id,
+        undefined,
+        { excludeUserIds: [app.ownerId] },
+      );
+      await this.auditService.log({
+        actorId: 'system:rollback-resume',
+        action: 'RESUME_MINI_APP',
+        resourceType: 'MiniApp',
+        resourceId: app.id,
+        oldValue: before,
+        newValue: { appStatus: app.appStatus, liveVersionId: activeId },
+      });
+    } catch (err: any) {
+      this.logger.warn(
+        `Auto-resume after rollback failed for ${app.id}: ${err?.message || err}`,
+      );
+    }
+  }
 
   async finalizeScan(
     app: MiniApp,
@@ -98,7 +199,7 @@ export class ScanFinalizerService {
       ? 'FAILED'
       : 'PASSED';
 
-    app.validationReport = {
+    app.validationReport = normalizeStoredValidationReport({
       score,
       status: overallStatus,
       method,
@@ -111,7 +212,11 @@ export class ScanFinalizerService {
       engine: 'DYNAMIC_LOCAL_SECURITY_ENGINE',
       fallbackFromJenkins: Boolean(fallbackReason),
       fallbackReason: fallbackReason || null,
-    };
+    });
+    app.validationStages = normalizeStoredScanStages(
+      app.validationStages,
+      app.validationReport,
+    );
 
     const hasPendingRevision = Boolean(app.pendingRevision);
 
@@ -121,24 +226,72 @@ export class ScanFinalizerService {
         validationReport: app.validationReport,
         validationStages: app.validationStages,
         validationStatus: overallStatus,
-        revisionStatus: overallStatus === 'PASSED' ? 'IN_REVIEW' : 'DRAFT',
+        revisionStatus: overallStatus === 'PASSED' ? 'PENDING_REVIEW' : 'DRAFT',
       };
     }
 
     if (overallStatus === 'PASSED') {
       await this.pipelinePacerService.paceValidationPass(app.name || app.appId);
       app.validationStatus = 'PASSED';
-      const initialStatuses = ['DRAFT', 'SUBMITTED'];
+      // DRAFT while the scan runs; passing the scan moves the version to Pending review.
+      const initialStatuses = ['DRAFT', 'SUBMITTED', 'PENDING_REVIEW'];
       if (
         (!hasPendingRevision || app.appStatus !== 'LIVE') &&
         initialStatuses.includes(app.lifecycleStatus)
       ) {
-        app.lifecycleStatus = 'IN_REVIEW';
+        app.lifecycleStatus = 'PENDING_REVIEW';
       }
       app.validationErrors = null;
+      // Scan state first: PENDING_REVIEW must never be visible with a RUNNING scan.
+      await this.runs?.syncScan(app);
       await this.miniappRepository.save(app);
       await persistAppVersions(this.miniappRepository, app);
-      await this.runs?.syncScan(app);
+      let resolvedIssueCount = 0;
+      try {
+        resolvedIssueCount = await resolveOperationalIssues(
+          this.issueRepository,
+          app.id,
+          [OPERATIONAL_ISSUE_TYPES.scan],
+          'scan-passed',
+        );
+      } catch (issueErr: any) {
+        this.logger.warn(
+          `Could not resolve scan failure issues for ${app.id}: ${issueErr?.message || issueErr}`,
+        );
+      }
+
+      if (resolvedIssueCount > 0) {
+        const resolvedMessage = `${resolvedIssueCount} scan pipeline issue${resolvedIssueCount === 1 ? '' : 's'} for "${app.name || app.appId}" resolved after the scan passed.`;
+        await this.notificationsService.createNotification(
+          app.ownerId || '',
+          'Security scan issues resolved',
+          resolvedMessage,
+          'ISSUE_RESOLVED',
+          app.id,
+          { resolvedCount: resolvedIssueCount, resolvedBy: 'scan-passed' },
+          false,
+          'USER',
+          {
+            organizationId: app.organizationId ?? null,
+            entityType: 'ISSUE',
+          },
+        );
+        await this.notificationsService.notifyAdmins(
+          'Security scan issues resolved',
+          resolvedMessage,
+          'ISSUE_RESOLVED',
+          app.id,
+          { resolvedCount: resolvedIssueCount, resolvedBy: 'scan-passed' },
+          {
+            excludeUserIds: [app.ownerId],
+            entityType: 'ISSUE',
+          },
+        );
+      }
+
+      // Rollback-and-resume: a suspended app whose rollback target just passed
+      // its rescan becomes live again on the ACTIVE (rolled-back) version.
+      await this.maybeAutoResumeAfterRollback(app);
 
       this.notificationsService.emitStageUpdate({
         miniAppId: app.id,
@@ -147,18 +300,30 @@ export class ScanFinalizerService {
         validationReport: app.validationReport,
       });
 
+      const passedTitle = hasPendingRevision
+        ? 'Revision Validation Passed'
+        : 'Automated Validation Passed';
+      const passedMessage = hasPendingRevision
+        ? `All configured ${method} security checks for pending revision passed (${score}/100). Live version remains active.`
+        : initialStatuses.includes(app.lifecycleStatus)
+          ? `All configured ${method} security checks passed successfully (${score}/100). Ready for review in PENDING_REVIEW.`
+          : `All configured ${method} security checks passed (${score}/100). Status remains ${app.lifecycleStatus}.`;
+
       await this.notificationsService.createNotification(
         app.ownerId || '',
-        hasPendingRevision
-          ? 'Revision Validation Passed'
-          : 'Automated Validation Passed',
-        hasPendingRevision
-          ? `All configured ${method} security checks for pending revision passed (${score}/100). Live version remains active.`
-          : initialStatuses.includes(app.lifecycleStatus)
-            ? `All configured ${method} security checks passed successfully (${score}/100). Status updated to IN_REVIEW.`
-            : `All configured ${method} security checks passed (${score}/100). Status remains ${app.lifecycleStatus}.`,
+        passedTitle,
+        passedMessage,
         'VALIDATION_SUCCESS',
         app.id,
+      );
+
+      await this.notificationsService.notifyAdmins(
+        passedTitle,
+        `${app.name || app.appId}: ${passedMessage}`,
+        'VALIDATION_SUCCESS',
+        app.id,
+        undefined,
+        { excludeUserIds: [app.ownerId] },
       );
 
       const targetPassedEmail =
@@ -228,7 +393,7 @@ export class ScanFinalizerService {
           });
         }
       }
-      const resetToDraftStatuses = ['DRAFT', 'SUBMITTED', 'IN_REVIEW'];
+      const resetToDraftStatuses = ['DRAFT', 'SUBMITTED', 'PENDING_REVIEW'];
       if (
         !hasPendingRevision &&
         resetToDraftStatuses.includes(app.lifecycleStatus)
@@ -265,13 +430,16 @@ export class ScanFinalizerService {
         );
       }
 
-      if (issuesToCreate.length > 0) {
-        await this.issueRepository.save(issuesToCreate);
-      }
+      const savedIssues =
+        issuesToCreate.length > 0
+          ? await this.issueRepository.save(issuesToCreate)
+          : [];
+      const primaryIssueId =
+        (Array.isArray(savedIssues) ? savedIssues[0] : issuesToCreate[0])?.id;
 
+      await this.runs?.syncScan(app);
       await this.miniappRepository.save(app);
       await persistAppVersions(this.miniappRepository, app);
-      await this.runs?.syncScan(app);
 
       this.notificationsService.emitStageUpdate({
         miniAppId: app.id,
@@ -280,29 +448,102 @@ export class ScanFinalizerService {
         validationReport: app.validationReport,
       });
 
-      await this.notificationsService.createNotification(
-        app.ownerId || '',
-        'Automated Validation Failed',
-        `${app.name || 'MiniApp'} failed automated ${method} security checks with ${actionableFindings.length} issue(s) across security engines. Status reset to DRAFT.`,
+      const detailsUrl = `${this.backofficeBaseUrl}/miniapps/${app.id}`;
+      const issueModel = buildIssueNotificationModel({
+        appName: app.name || app.appId || 'MiniApp',
+        findings: findings.filter((f: any) => f.category !== 'REPORT'),
+        detailsUrl,
+        actionLabel: 'View security findings',
+      });
+      const totalIssues = issueModel.blocks.reduce(
+        (sum, block) => sum + block.issueCount,
+        0,
+      );
+      const firstCheckName = issueModel.blocks[0]?.checkName || 'Security validation';
+      const issueTitle = `${firstCheckName} failed — ${totalIssues} issue${totalIssues === 1 ? '' : 's'}`;
+      const issueMessage = formatIssueNotificationMessage(issueModel);
+      const issueMetadata = issueNotificationMetadata(issueModel, {
+        appName: app.name || app.appId,
+        score,
+        detailsUrl,
+      });
+      const allPlatformOwned =
+        issueModel.blocks.length > 0 &&
+        issueModel.blocks.every(
+          (block) =>
+            block.findings.length > 0 &&
+            block.findings.every(
+              (finding) => finding.responsibleParty === 'PLATFORM',
+            ),
+        );
+
+      if (!allPlatformOwned) {
+        await this.notificationsService.createNotification(
+          app.ownerId || '',
+          issueTitle,
+          issueMessage,
+          'ISSUE_CREATED',
+          app.id,
+          issueMetadata,
+          false,
+          'USER',
+          {
+            organizationId: app.organizationId ?? null,
+            entityType: 'ISSUE',
+            entityId: primaryIssueId,
+          },
+        );
+      }
+
+      await this.notificationsService.notifyAdmins(
+        issueTitle,
+        allPlatformOwned ? `${app.name || app.appId}: ${issueMessage}` : issueMessage,
         'ISSUE_CREATED',
         app.id,
+        issueMetadata,
+        {
+          ...(allPlatformOwned
+            ? {
+                roles: ['SUPER_ADMIN', 'PLATFORM_ADMIN'],
+                audience: 'PLATFORM_ADMINS' as const,
+              }
+            : { excludeUserIds: [app.ownerId] }),
+          entityType: 'ISSUE',
+          entityId: primaryIssueId,
+        },
       );
 
       const targetFailedEmail =
         app.supportEmail || app.owner?.email || (app as any).ownerEmail;
       if (targetFailedEmail) {
-        await this.mailService.sendValidationFailedEmail(
-          targetFailedEmail,
-          app.name || app.appId,
-          score,
-          actionableFindings.map((f) => ({
-            severity: f.severity,
-            title: f.title,
-            description: f.description,
-            recommendation: f.recommendation,
-          })),
-          `${this.backofficeBaseUrl}/miniapps/${app.id}`,
-        );
+        try {
+          if (typeof this.mailService.sendIssueNotificationEmail === 'function') {
+            await this.mailService.sendIssueNotificationEmail(
+              targetFailedEmail,
+              app.name || app.appId,
+              String((app.pendingRevision as any)?.version || ''),
+              issueModel,
+              detailsUrl,
+            );
+          } else {
+            await this.mailService.sendValidationFailedEmail(
+              targetFailedEmail,
+              app.name || app.appId,
+              score,
+              actionableFindings.map((f) => ({
+                severity: f.severity,
+                title: f.title,
+                description: f.description,
+                recommendation: f.recommendation,
+              })),
+              detailsUrl,
+            );
+          }
+        } catch (mailErr: any) {
+          this.logger.warn(
+            `Failed to deliver issue notification email for ${app.id}: ${mailErr?.message || mailErr}`,
+          );
+        }
       }
 
       await this.auditService.log({

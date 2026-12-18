@@ -343,11 +343,6 @@ export const BUILTIN_CAPABILITY_PRESETS: Record<string, CapabilityMethodMapping>
 };
 
 /**
- * Backward compatibility alias
- */
-export const CAPABILITY_METHOD_MAP = BUILTIN_CAPABILITY_PRESETS;
-
-/**
  * Helper to parse a JS Bridge method string like:
  * "FSASuperApp.contacts.pick(filter)" -> { module: 'contacts', method: 'pick', params: 'filter' }
  * "FSASuperApp.takePhoto()" -> { module: '', method: 'takePhoto', params: '' }

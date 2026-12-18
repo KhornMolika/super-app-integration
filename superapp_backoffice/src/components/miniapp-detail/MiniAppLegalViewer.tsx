@@ -21,6 +21,7 @@ import {
 export interface MiniAppLegalViewerProps {
   miniApp: {
     id?: string;
+    slug?: string;
     appId?: string;
     name?: string;
     logo?: string;
@@ -162,7 +163,7 @@ export default function MiniAppLegalViewer({
 
           {!isStandalonePage && (
             <Link
-              href={`/miniapps/${miniApp.id}/legal?type=${selectedPolicy}`}
+              href={`/miniapps/${miniApp.slug || miniApp.id}/legal?type=${selectedPolicy}`}
               target="_blank"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-brand-600 dark:text-brand-400 bg-brand-50 dark:bg-brand-950/40 border border-brand-200/80 dark:border-brand-800/60 hover:bg-brand-100/70 dark:hover:bg-brand-900/40 transition-colors"
               title="Open full dedicated page"

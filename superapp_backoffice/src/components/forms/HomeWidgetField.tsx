@@ -106,7 +106,7 @@ export default function HomeWidgetField({
             placeholder={field.placeholder}
             className={error ? 'border-rose-500 ring-1 ring-rose-500 focus:ring-rose-500 bg-rose-50/50' : ''}
           />
-          {error && <p className="mt-1.5 text-sm text-rose-600 font-medium">{error}</p>}
+          {error && <p className="mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400">{error}</p>}
           <p className="mt-1.5 text-sm text-slate-500 dark:text-slate-400">{field.help}</p>
           {isFlutter && detecting && (
             <p className="mt-1.5 text-sm text-slate-500 dark:text-slate-400">Looking for widget classes in {foundIn}…</p>

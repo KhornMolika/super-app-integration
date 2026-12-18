@@ -1,4 +1,5 @@
 import { ScanScope, signScanTicket } from '../validation/scan-source-ticket';
+import { isProductionRuntime } from '../../common/utils/environment.util';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
@@ -21,11 +22,25 @@ export class JenkinsService {
 
   /** Public API URL baked into the mobile app build (Flutter --dart-define=API_BASE_URL). */
   private readonly mobileApiBaseUrl: string;
+  /**
+   * Local-development opt-in: official internal release builds normally require
+   * an https API URL, but a local LAN backend behind an HTTP private address
+   * can be used when this flag is explicitly enabled.
+   */
+  private readonly allowInsecureReleaseApiBaseUrl: boolean;
 
   constructor(private readonly configService: ConfigService) {
     this.mobileApiBaseUrl = (
       this.configService.get<string>('MOBILE_API_BASE_URL') || ''
     ).trim();
+    this.allowInsecureReleaseApiBaseUrl =
+      String(
+        this.configService.get<string>(
+          'ALLOW_INSECURE_RELEASE_API_BASE_URL',
+        ) || '',
+      )
+        .trim()
+        .toLowerCase() === 'true';
     this.jenkinsUrl = this.configService
       .get<string>('JENKINS_URL', 'http://localhost:8085')
       .replace(/\/$/, '');
@@ -181,6 +196,10 @@ export class JenkinsService {
     const requiredCapsStr = (options.requiredCapabilities || []).join(',');
     const checksStr = (options.checks || []).join(',');
     const allowLocalStr = options.allowLocal ? 'true' : 'false';
+    const isProd = isProductionRuntime(
+      process.env,
+      this.configService.get<string>('ENVIRONMENT'),
+    );
 
     const params = new URLSearchParams({
       MINIAPP_ID: options.miniAppId,
@@ -217,6 +236,21 @@ export class JenkinsService {
       CALLBACK_TOKEN: this.callbackToken(),
       ALLOW_LOCAL: allowLocalStr,
     });
+
+    // The scan pipeline runs `dart pub token add "$PUB_GATEWAY_URL"` and
+    // resolves published mini-app packages from the environment-specific pub
+    // gateway. Pass it explicitly so dev/LAN scans do not fall back to the
+    // production gateway or a stale previous build parameter.
+    const pubGatewayUrl = (
+      this.configService.get<string>('SUPER_APP_PUB_URL') || ''
+    )
+      .trim()
+      .replace(/\/+$/, '');
+    const validPubGateway =
+      /^https?:\/\/[A-Za-z0-9._:-]+(?:\/[A-Za-z0-9._~%/-]*)?$/.test(
+        pubGatewayUrl,
+      ) && (!isProd || pubGatewayUrl.startsWith('https://'));
+    if (validPubGateway) params.set('PUB_GATEWAY_URL', pubGatewayUrl);
 
     const methodJobMap: Record<string, string> = {
       WEBVIEW: 'miniapp-validation-webview',
@@ -434,6 +468,26 @@ export class JenkinsService {
     });
   }
 
+  /** Loopback/LAN hosts that are never a production endpoint. */
+  private isPrivateOrLocalHost(url: string): boolean {
+    try {
+      const host = new URL(url).hostname.toLowerCase();
+      return (
+        host === 'localhost' ||
+        host === '127.0.0.1' ||
+        host === '::1' ||
+        host === '10.0.2.2' ||
+        host === 'host.docker.internal' ||
+        host.endsWith('.local') ||
+        /^10\./.test(host) ||
+        /^192\.168\./.test(host) ||
+        /^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(host)
+      );
+    } catch {
+      return false;
+    }
+  }
+
   /**
    * Triggers the superapp-test-build parameterized pipeline in Jenkins
    */
@@ -484,23 +538,33 @@ export class JenkinsService {
       NEXUS_PASSWORD: nexusPassword,
       MINIAPP_SET: options.miniAppSet === 'release' ? 'release' : 'test',
     });
-    // Backend URL baked into the app. Release builds must be https (the app refuses cleartext).
+    // Backend URL baked into the app. Test builds may be compiled in Flutter
+    // release mode but are still non-production: allow an HTTP LAN/local
+    // backend (Jenkins adds ALLOW_CLEARTEXT=true). An official release build
+    // requires HTTPS, except for an explicitly opted-in local/private-network
+    // HTTP backend (ALLOW_INSECURE_RELEASE_API_BASE_URL=true) used for internal
+    // release testing; production never sets that flag.
     const apiBaseUrl = (options.apiBaseUrl ?? this.mobileApiBaseUrl).trim();
     if (apiBaseUrl) {
+      const httpsOk = apiBaseUrl.startsWith('https://');
+      const optedInLocalHttp =
+        this.allowInsecureReleaseApiBaseUrl &&
+        apiBaseUrl.startsWith('http://') &&
+        this.isPrivateOrLocalHost(apiBaseUrl);
       const ok =
         /^https?:\/\/[A-Za-z0-9._:-]+(?:\/[A-Za-z0-9._~%/-]*)?$/.test(
           apiBaseUrl,
         ) &&
-        (buildType !== 'release' || apiBaseUrl.startsWith('https://'));
+        (!isRelease || httpsOk || optedInLocalHttp);
       if (ok) params.set('API_BASE_URL', apiBaseUrl.replace(/\/+$/, ''));
       else {
         this.logger.warn(
-          `Ignoring invalid MOBILE_API_BASE_URL for a ${buildType} build (must be http(s) URL; https for release)`,
+          `Ignoring invalid MOBILE_API_BASE_URL for a ${isRelease ? 'production release' : 'test'} build (must be http(s) URL; https is required for production releases, or private-network http with ALLOW_INSECURE_RELEASE_API_BASE_URL=true)`,
         );
       }
     } else if (buildType === 'release') {
       this.logger.warn(
-        'MOBILE_API_BASE_URL is not set: the release app build will refuse to talk to the backend',
+        'MOBILE_API_BASE_URL is not set: the release-mode app build will default to its built-in backend URL',
       );
     }
     // Only sent when known; the Jenkinsfile defaults it to '' and accepts digits only.
@@ -570,6 +634,137 @@ export class JenkinsService {
   }
 
   /**
+   * Triggers the superapp-store-publish pipeline for a verified official
+   * release. The store marketing version and store build number are passed
+   * separately from the internal release tag so `--build-name` and
+   * `--build-number` can be set on the Flutter build.
+   */
+  async triggerStorePublish(options: {
+    appName?: string;
+    sourceReleaseVersion: string;
+    sourceReleaseRef: string;
+    storeVersionName: string;
+    storeBuildNumber: number;
+    platform: 'ANDROID' | 'IOS';
+    track: string;
+  }): Promise<{ success: boolean; message: string; queueId?: number }> {
+    const jobName =
+      this.configService.get<string>('JENKINS_STORE_PUBLISH_JOB') ||
+      process.env.JENKINS_STORE_PUBLISH_JOB ||
+      'superapp-store-publish';
+    const callbackUrl = this.getCallbackUrl(
+      '/release-assembly/store-publish-callback',
+    );
+    const apiBaseUrl = this.mobileApiBaseUrl.trim().replace(/\/+$/, '');
+    if (
+      !/^https:\/\/[A-Za-z0-9._:-]+(?:\/[A-Za-z0-9._~%/-]*)?$/.test(
+        apiBaseUrl,
+      )
+    ) {
+      return {
+        success: false,
+        message:
+          'MOBILE_API_BASE_URL must be an https:// URL for store publishing builds.',
+      };
+    }
+    const sourceReleaseRef = String(options.sourceReleaseRef || '').trim();
+    if (!/^[0-9a-f]{40}$/i.test(sourceReleaseRef)) {
+      return {
+        success: false,
+        message:
+          'A 40-character source release commit SHA is required for store publishing builds.',
+      };
+    }
+
+    const params = new URLSearchParams({
+      APP_NAME: options.appName || 'superapp',
+      SOURCE_RELEASE_VERSION: options.sourceReleaseVersion,
+      SOURCE_RELEASE_REF: sourceReleaseRef,
+      STORE_VERSION_NAME: options.storeVersionName,
+      STORE_BUILD_NUMBER: String(options.storeBuildNumber),
+      PLATFORM: options.platform,
+      TRACK: options.track,
+      CALLBACK_URL: callbackUrl,
+      CALLBACK_TOKEN: this.callbackToken(),
+      NEXUS_URL: this.jenkinsNexusUrl,
+      NEXUS_USER: process.env.NEXUS_ADMIN_USER || 'admin',
+      NEXUS_PASSWORD:
+        this.configService.get<string>('NEXUS_ADMIN_PASSWORD') ||
+        process.env.NEXUS_ADMIN_PASSWORD ||
+        process.env.NEXUS_PASSWORD ||
+        '',
+      API_BASE_URL: apiBaseUrl,
+    });
+    const pubGatewayUrl = (
+      this.configService.get<string>('SUPER_APP_PUB_URL') || ''
+    )
+      .trim()
+      .replace(/\/+$/, '');
+    if (
+      /^https?:\/\/[A-Za-z0-9._:-]+(?:\/[A-Za-z0-9._~%/-]*)?$/.test(
+        pubGatewayUrl,
+      )
+    ) {
+      params.set('PUB_GATEWAY_URL', pubGatewayUrl);
+    }
+
+    const triggerUrl = `${this.jenkinsUrl}/job/${jobName}/buildWithParameters`;
+    this.logger.log(
+      `Triggering Jenkins SuperApp store publish pipeline: ${triggerUrl}`,
+    );
+
+    try {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/x-www-form-urlencoded',
+      };
+      const authHeader = this.getAuthHeader();
+      if (authHeader) headers['Authorization'] = authHeader;
+      const crumbData = await this.getCrumb();
+      if (crumbData) {
+        headers[crumbData.headerName] = crumbData.crumb;
+        if (crumbData.cookie) headers['Cookie'] = crumbData.cookie;
+      }
+
+      const response = await fetch(triggerUrl, {
+        method: 'POST',
+        headers,
+        body: params.toString(),
+      });
+      if (response.status === 201 || response.status === 200) {
+        const queueMatch = /\/queue\/item\/(\d+)\/?$/.exec(
+          response.headers?.get?.('location') || '',
+        );
+        const queueId = queueMatch ? Number(queueMatch[1]) : undefined;
+        this.logger.log(
+          `Jenkins job "${jobName}" triggered successfully for store ${options.storeVersionName} (${options.storeBuildNumber}) on ${options.platform}` +
+            (queueId ? ` (queue item ${queueId})` : ''),
+        );
+        return {
+          success: true,
+          message: 'SuperApp store publish pipeline triggered successfully',
+          queueId,
+        };
+      }
+      const responseBody = await response.text();
+      this.logger.warn(
+        `Jenkins store publish trigger returned HTTP ${response.status}: ${responseBody.substring(0, 300)}`,
+      );
+      return {
+        success: false,
+        message: `Jenkins returned HTTP ${response.status}: ${responseBody.substring(15)}`,
+      };
+    } catch (err: any) {
+      this.logger.error(
+        `Failed to trigger Jenkins store publish build: ${err.message}`,
+      );
+      return {
+        success: false,
+        message: `Could not connect to Jenkins: ${err.message}`,
+      };
+    }
+  }
+
+  /**
    * Triggers the superapp-sandbox-build parameterized pipeline in Jenkins
    */
   async triggerSuperAppSandboxBuild(options?: {
@@ -579,8 +774,14 @@ export class JenkinsService {
     publishToNexus?: boolean;
     repoUrl?: string;
     nexusUrl?: string;
+    apiBaseUrl?: string;
+    pubGatewayUrl?: string;
   }): Promise<{ success: boolean; message: string }> {
     const jobName = 'superapp-sandbox-build';
+    const isProd = isProductionRuntime(
+      process.env,
+      this.configService.get<string>('ENVIRONMENT'),
+    );
     const callbackUrl = this.getCallbackUrl('/release-assembly/build-callback');
     const branch = options?.branch || this.superAppBranch;
     const baseHref = options?.baseHref || this.sandboxBaseHref;
@@ -589,8 +790,15 @@ export class JenkinsService {
     const publishToNexus = options?.publishToNexus === false ? 'false' : 'true';
     const repoUrl = options?.repoUrl || this.superAppRepoUrl;
     const nexusUrl = options?.nexusUrl || this.jenkinsNexusUrl;
-
     const callbackToken = this.callbackToken();
+    if (!callbackToken) {
+      return {
+        success: false,
+        message:
+          'RELEASE_CALLBACK_TOKEN is not configured: Jenkins cannot read build-miniapps for the sandbox build.',
+      };
+    }
+
     const params = new URLSearchParams({
       REPO_URL: repoUrl,
       BRANCH: branch,
@@ -607,10 +815,39 @@ export class JenkinsService {
         process.env.NEXUS_PASSWORD ||
         '',
     });
-    // Backend URL the web Super App talks to (https only)
-    if (/^https:\/\/[A-Za-z0-9._:-]+(?:\/[A-Za-z0-9._~%/-]*)?$/.test(this.mobileApiBaseUrl)) {
-      params.set('API_BASE_URL', this.mobileApiBaseUrl.replace(/\/+$/, ''));
+
+    // Backend URL the web Super App talks to. Production stays HTTPS-only;
+    // local/dev may point at a LAN/localhost HTTP backend.
+    const rawApiBase = (options?.apiBaseUrl || this.mobileApiBaseUrl || '')
+      .trim()
+      .replace(/\/+$/, '');
+    const validApiBase =
+      /^https?:\/\/[A-Za-z0-9._:-]+(?:\/[A-Za-z0-9._~%/-]*)?$/.test(rawApiBase) &&
+      (!isProd || rawApiBase.startsWith('https://'));
+    if (validApiBase) {
+      params.set('API_BASE_URL', rawApiBase);
+    } else if (rawApiBase) {
+      this.logger.warn(
+        `Ignoring invalid MOBILE_API_BASE_URL for the ${isProd ? 'production' : 'local'} sandbox build (production requires HTTPS): ${rawApiBase}`,
+      );
     }
+
+    // Pub gateway is environment-specific: local HTTPS Nexus proxy in dev,
+    // public gateway in production.
+    const pubGatewayUrl = (
+      options?.pubGatewayUrl ||
+      this.configService.get<string>('SUPER_APP_PUB_URL') ||
+      ''
+    )
+      .trim()
+      .replace(/\/+$/, '');
+    const validPubGateway =
+      /^https?:\/\/[A-Za-z0-9._:-]+(?:\/[A-Za-z0-9._~%/-]*)?$/.test(pubGatewayUrl) &&
+      (!isProd || pubGatewayUrl.startsWith('https://'));
+    // Only the production public /pub gateway is token-authenticated in CI.
+    // Local/LAN Nexus gateways serve the synced package URLs anonymously; adding
+    // a local token there would make pub send an invalid Authorization header.
+    if (validPubGateway && isProd) params.set('PUB_GATEWAY_URL', pubGatewayUrl);
 
     const triggerUrl = `${this.jenkinsUrl}/job/${jobName}/buildWithParameters`;
     this.logger.log(

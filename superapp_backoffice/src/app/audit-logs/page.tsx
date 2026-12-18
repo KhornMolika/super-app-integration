@@ -42,7 +42,7 @@ const COMMON_ACTOR_ROLES = [
   'ALL',
   'SUPER_ADMIN',
   'ORG_ADMIN',
-  'APP_REVIEWER',
+  'PLATFORM_ADMIN',
   'MA_DEVELOPER',
 ];
 
@@ -67,7 +67,7 @@ function AuditLogsContent() {
 
   // Read initial query params from URL
   const initialPage = Math.max(1, parseInt(searchParams.get('page') || '1', 10));
-  const initialLimit = Math.max(1, parseInt(searchParams.get('limit') || '5', 10));
+  const initialLimit = Math.max(1, parseInt(searchParams.get('limit') || '10', 10));
   const initialSearch = searchParams.get('search') || '';
   const initialAction = searchParams.get('action') || 'ALL';
   const initialRole = searchParams.get('actorRole') || 'ALL';
@@ -116,7 +116,7 @@ function AuditLogsContent() {
   useEffect(() => {
     const params = new URLSearchParams();
     if (currentPage > 1) params.set('page', String(currentPage));
-    if (pageSize !== 5) params.set('limit', String(pageSize));
+    if (pageSize !== 10) params.set('limit', String(pageSize));
     if (debouncedSearch.trim()) params.set('search', debouncedSearch.trim());
     if (actionFilter !== 'ALL') params.set('action', actionFilter);
     if (roleFilter !== 'ALL') params.set('actorRole', roleFilter);
@@ -138,7 +138,7 @@ function AuditLogsContent() {
       if (typeof window === 'undefined') return;
       const params = new URLSearchParams(window.location.search);
       const pageFromUrl = Math.max(1, parseInt(params.get('page') || '1', 10));
-      const limitFromUrl = Math.max(1, parseInt(params.get('limit') || '5', 10));
+      const limitFromUrl = Math.max(1, parseInt(params.get('limit') || '10', 10));
       const searchFromUrl = params.get('search') || '';
       const actionFromUrl = params.get('action') || 'ALL';
       const roleFromUrl = params.get('actorRole') || 'ALL';
@@ -234,7 +234,7 @@ function AuditLogsContent() {
     if (r === 'ORG_ADMIN') {
       return 'bg-sky-50 text-sky-700 dark:bg-sky-950/40 dark:text-sky-300 border-sky-200 dark:border-sky-800';
     }
-    if (r === 'APP_REVIEWER') {
+    if (r === 'PLATFORM_ADMIN') {
       return 'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300 border-amber-200 dark:border-amber-800';
     }
     if (r === 'MA_DEVELOPER') {

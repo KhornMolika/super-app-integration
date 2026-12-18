@@ -18,7 +18,7 @@ import {
  * Back Office user only hears about what the REST API would show them.
  *
  * - `user:<id>`        the signed-in user (from the verified token, never the client)
- * - `platform`         SUPER_ADMIN, PLATFORM_ADMIN, APP_REVIEWER: every app
+ * - `platform`         SUPER_ADMIN, PLATFORM_ADMIN: every app
  * - `org:<id>:admin`   ORG_ADMIN of that organization: every app in it
  * - `org:<id>`         every member of that organization
  * - `staff`            every signed-in Back Office user (platform-wide data:
@@ -73,9 +73,7 @@ export function seesAllApps(claims: SocketClaims): boolean {
   const names = roleNames(claims);
   return (
     names.includes('SUPER_ADMIN') ||
-    names.includes('PLATFORM_ADMIN') ||
-    names.includes('APP_REVIEWER') ||
-    names.includes('REVIEWER')
+    names.includes('PLATFORM_ADMIN')
   );
 }
 

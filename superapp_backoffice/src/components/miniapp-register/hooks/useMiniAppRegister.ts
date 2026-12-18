@@ -37,15 +37,198 @@ import {
   isWizardStepComplete,
   getStepsCompletionMap,
   getWizardStepMissing,
+  joinMissing,
 } from '../utils/stepValidation.utils';
 import {
   clearGitFieldsForArtifact,
   sanitizeFlutterConfigForSubmit,
   GIT_ONLY_FLUTTER_KEYS,
 } from '../utils/flutterConfig.utils';
-import { STEP_SECTIONS, TOTAL_STEPS } from '../constants';
+import { STEP_SECTIONS, STEP_TITLES, TOTAL_STEPS } from '../constants';
 
 export const DRAFT_STORAGE_KEY = 'fsa_register_miniapp_draft';
+
+function inferNativeTargetPlatform(config: Record<string, any>): 'both' | 'ios' | 'android' | undefined {
+  const hasIos = Boolean(
+    config.iosArtifactFilename ||
+      config.iosModuleName ||
+      config.iosTypeName ||
+      config.iosMinioKey ||
+      config.iosStoragePath ||
+      config.iosNexusZipUrl,
+  );
+  const hasAndroid = Boolean(
+    config.androidPackageName ||
+      config.androidObjectName ||
+      config.androidArtifactFilename ||
+      config.androidMavenArtifactId ||
+      config.androidMavenGroupId ||
+      config.androidMinioKey ||
+      config.androidStoragePath ||
+      config.androidNexusMavenUrl,
+  );
+  if (hasIos && hasAndroid) return 'both';
+  if (hasIos) return 'ios';
+  if (hasAndroid) return 'android';
+  return undefined;
+}
+
+/**
+ * Turns GET /mini-apps/:id (draft app, or live app with a staged revision)
+ * into the wizard form shape. The API stores one flat `integrationConfig`
+ * per app/version; the wizard keeps one config object per method and its
+ * WebView allowedDomains field as a comma-separated text value.
+ */
+function hydrateRegisterFormData(app: any): Partial<CreateMiniAppDto> {
+  const base = getInitialRegisterFormData();
+  const revision =
+    app?.pendingRevision && typeof app.pendingRevision === 'object'
+      ? app.pendingRevision
+      : null;
+  const src: any = revision ? { ...app, ...revision } : app || {};
+  const rawConfig: Record<string, any> =
+    src.integrationConfig && typeof src.integrationConfig === 'object'
+      ? src.integrationConfig
+      : app?.integrationConfig && typeof app.integrationConfig === 'object'
+        ? app.integrationConfig
+        : {};
+  const method = String(
+    src.integrationMethod || app?.integrationMethod || IntegrationMethod.WEBVIEW,
+  ).toUpperCase() as IntegrationMethod;
+  const legal = src.legal || app?.legal || {};
+  const permissionSource =
+    src.permissions ?? src.capabilities ?? app?.permissions ?? app?.capabilities;
+  const permissions = Array.isArray(permissionSource)
+    ? permissionSource
+        .map((p: any) =>
+          typeof p === 'string'
+            ? { type: p, purpose: '' }
+            : {
+                ...p,
+                type: p?.type || p?.key || p?.name || '',
+                purpose: p?.purpose || '',
+              },
+        )
+        .filter((p: any) => Boolean(p.type))
+    : [];
+
+  const verificationToken =
+    rawConfig.verificationToken || src.verificationToken || base.verificationToken;
+
+  const webViewConfig =
+    method === IntegrationMethod.WEBVIEW
+      ? {
+          ...(base.integrationConfigWebView || {}),
+          ...rawConfig,
+          productionUrl: rawConfig.productionUrl || '',
+          stagingUrl: rawConfig.stagingUrl || '',
+          allowedDomains: Array.isArray(rawConfig.allowedDomains)
+            ? rawConfig.allowedDomains.join(', ')
+            : rawConfig.allowedDomains || '',
+          verificationToken,
+        }
+      : base.integrationConfigWebView;
+
+  const flutterConfig =
+    method === IntegrationMethod.FLUTTER_PACKAGE
+      ? {
+          ...(base.integrationConfigFlutter || {}),
+          ...rawConfig,
+          sourceType: rawConfig.sourceType || SourceType.ARTIFACT,
+        }
+      : base.integrationConfigFlutter;
+
+  const nativeSdkConfig =
+    method === IntegrationMethod.NATIVE_SDK
+      ? {
+          ...(base.integrationConfigNativeSdk || {}),
+          ...rawConfig,
+          targetPlatform:
+            rawConfig.targetPlatform || inferNativeTargetPlatform(rawConfig),
+        }
+      : base.integrationConfigNativeSdk;
+
+  const deepLinkConfig =
+    method === IntegrationMethod.DEEP_LINK
+      ? {
+          ...(base.integrationConfigDeepLink || {}),
+          ...rawConfig,
+        }
+      : base.integrationConfigDeepLink;
+
+  return {
+    ...base,
+    ...(app?.id ? { id: app.id } : {}),
+    name: src.name ?? app?.name ?? '',
+    slug: src.slug ?? app?.slug ?? src.appId ?? app?.appId ?? '',
+    appId: src.appId ?? app?.appId ?? '',
+    tagline: src.tagline ?? src.shortDescription ?? app?.tagline ?? app?.shortDescription ?? '',
+    description: src.description ?? src.fullDescription ?? app?.description ?? app?.fullDescription ?? '',
+    shortDescription:
+      src.shortDescription ?? src.tagline ?? app?.shortDescription ?? app?.tagline ?? '',
+    fullDescription:
+      src.fullDescription ?? src.description ?? app?.fullDescription ?? app?.description ?? '',
+    logo: src.logo ?? src.iconUrl ?? app?.logo ?? app?.iconUrl ?? '',
+    organization:
+      typeof src.organization === 'string'
+        ? src.organization
+        : src.organization?.name || app?.organization?.name || app?.organization || '',
+    organizationCode:
+      src.organizationCode ||
+      app?.organizationCode ||
+      src.organization?.code ||
+      app?.organization?.code ||
+      '',
+    organizationId:
+      src.organizationId ||
+      app?.organizationId ||
+      src.organization?.id ||
+      app?.organization?.id ||
+      '',
+    targetAudience: src.targetAudience || app?.targetAudience || 'PUBLIC',
+    integrationMethod: method,
+    integrationConfigWebView: webViewConfig as any,
+    integrationConfigFlutter: flutterConfig as any,
+    integrationConfigNativeSdk: nativeSdkConfig as any,
+    integrationConfigDeepLink: deepLinkConfig as any,
+    verificationToken,
+    isDomainVerified: Boolean(
+      src.isDomainVerified ??
+        rawConfig.isDomainVerified ??
+        app?.isDomainVerified ??
+        rawConfig.domainVerified ??
+        app?.domainVerifiedAt,
+    ),
+    domainVerifiedAt: src.domainVerifiedAt ?? app?.domainVerifiedAt ?? undefined,
+    permissions,
+    capabilities: permissions as any,
+    securityChecks: Array.isArray(src.securityChecks)
+      ? src.securityChecks
+      : Array.isArray(app?.securityChecks)
+        ? app.securityChecks
+        : [],
+    homeWidget: src.homeWidget ?? app?.homeWidget ?? null,
+    termsUrl: src.termsUrl ?? legal.termsUrl ?? app?.termsUrl ?? '',
+    termsDescription:
+      src.termsDescription ?? legal.termsDescription ?? app?.termsDescription ?? '',
+    privacyPolicyUrl:
+      src.privacyPolicyUrl ?? legal.privacyPolicyUrl ?? app?.privacyPolicyUrl ?? '',
+    privacyPolicyDescription:
+      src.privacyPolicyDescription ??
+      legal.privacyPolicyDescription ??
+      app?.privacyPolicyDescription ??
+      '',
+    ownerName: src.ownerName ?? app?.ownerName ?? app?.owner?.name ?? '',
+    ownerEmail: src.ownerEmail ?? app?.ownerEmail ?? app?.owner?.email ?? '',
+    supportEmail: src.supportEmail ?? app?.supportEmail ?? '',
+    supportUrl: src.supportUrl ?? app?.supportUrl ?? '',
+    teamName: src.teamName ?? app?.teamName ?? '',
+    teamTelegramChatId:
+      src.teamTelegramChatId ?? app?.teamTelegramChatId ?? '',
+    alertTelegramChatId:
+      src.alertTelegramChatId ?? app?.alertTelegramChatId ?? '',
+  } as Partial<CreateMiniAppDto>;
+}
 
 export function useMiniAppRegister() {
   const router = useRouter();
@@ -64,6 +247,18 @@ export function useMiniAppRegister() {
   const [hasRestoredDraft, setHasRestoredDraft] = useState(false);
   const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null);
   const [allowedCapabilityKeys, setAllowedCapabilityKeys] = useState<string[]>([]);
+  const [errorSteps, setErrorSteps] = useState<Record<number, boolean>>({});
+  const draftId = searchParams?.get('draftId') || null;
+
+  const buildRegisterUrl = useCallback(
+    (targetStep: number) => {
+      const params = new URLSearchParams();
+      if (draftId) params.set('draftId', draftId);
+      params.set('step', String(targetStep));
+      return `/miniapps/register?${params.toString()}`;
+    },
+    [draftId],
+  );
 
   useEffect(() => {
     permissionsApi
@@ -72,9 +267,9 @@ export function useMiniAppRegister() {
       .catch(() => setAllowedCapabilityKeys([]));
   }, []);
 
-  // Restore draft from localStorage on initial mount
+  // Restore draft from localStorage on initial mount (unless editing a server draftId)
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || draftId) return;
     try {
       const raw = localStorage.getItem(DRAFT_STORAGE_KEY);
       if (raw) {
@@ -121,6 +316,39 @@ export function useMiniAppRegister() {
       console.warn('[RegistrationDraft] Failed to restore draft:', e);
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Load server draft when ?draftId= is present and route to the first incomplete step
+  useEffect(() => {
+    if (!draftId) return;
+    let cancelled = false;
+    miniappsApi
+      .getById(draftId)
+      .then((app: any) => {
+        if (cancelled || !app) return;
+        const hydrated = hydrateRegisterFormData(app);
+        setFormData(hydrated);
+        setModalState((prev) => ({ ...prev, createdId: app.id || draftId }));
+
+        if (!searchParams?.get('step')) {
+          let firstIncomplete: number = TOTAL_STEPS;
+          for (let s = 1; s < TOTAL_STEPS; s++) {
+            if (!isWizardStepComplete(s, hydrated)) {
+              firstIncomplete = s;
+              break;
+            }
+          }
+          setStepState(firstIncomplete);
+          setMaxVisitedStep(firstIncomplete);
+          router.replace(buildRegisterUrl(firstIncomplete), { scroll: false });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) toast.error('Could not load saved draft.');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [draftId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Auto-bind ownership and alert contacts directly from active authenticated user session
   useEffect(() => {
@@ -172,10 +400,10 @@ export function useMiniAppRegister() {
     // Guard: do not allow advancing if any previous step is incomplete
     if (clamped > 1) {
       for (let s = 1; s < clamped; s++) {
-        if (!isWizardStepComplete(s, formData, pendingArchiveFile)) {
+        if (!isWizardStepComplete(s, formData, pendingArchiveFile, { android: pendingAndroidFile, ios: pendingIosFile })) {
           toast.warning(`Finish step ${s} first.`, 'Missing information');
           setStepState(s);
-          router.replace(`/miniapps/register?step=${s}`, { scroll: false });
+          router.replace(buildRegisterUrl(s), { scroll: false });
           return;
         }
       }
@@ -183,7 +411,10 @@ export function useMiniAppRegister() {
 
     setStepState(clamped);
     setMaxVisitedStep((oldMax) => Math.max(oldMax, clamped));
-    router.replace(`/miniapps/register?step=${clamped}`, { scroll: false });
+    router.replace(buildRegisterUrl(clamped), { scroll: false });
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   };
 
   useEffect(() => {
@@ -250,7 +481,7 @@ export function useMiniAppRegister() {
     setLocalErrors({});
     setHasRestoredDraft(false);
     setDraftSavedAt(null);
-    toast.info('Draft discarded. Started with a blank form.', 'Draft Reset');
+    toast.info('Saved form cleared. Started with a blank form.', 'Form Reset');
   };
 
   // Modal and submission state
@@ -270,18 +501,23 @@ export function useMiniAppRegister() {
   const [showUnsupportedModal, setShowUnsupportedModal] = useState(false);
 
   // Step completion calculation
+  const pendingSdkFiles = useMemo(
+    () => ({ android: pendingAndroidFile, ios: pendingIosFile }),
+    [pendingAndroidFile, pendingIosFile],
+  );
+
   const completionMap = useMemo(() => {
-    return getStepsCompletionMap(formData, pendingArchiveFile, maxVisitedStep);
-  }, [formData, pendingArchiveFile, maxVisitedStep]);
+    return getStepsCompletionMap(formData, pendingArchiveFile, maxVisitedStep, pendingSdkFiles);
+  }, [formData, pendingArchiveFile, maxVisitedStep, pendingSdkFiles]);
 
   // Check if all required info for current step is completed
   const isCurrentStepComplete = useMemo(() => {
-    return isWizardStepComplete(step, formData, pendingArchiveFile);
-  }, [step, formData, pendingArchiveFile]);
+    return isWizardStepComplete(step, formData, pendingArchiveFile, pendingSdkFiles);
+  }, [step, formData, pendingArchiveFile, pendingSdkFiles]);
 
   const missingForStep = useMemo(
-    () => getWizardStepMissing(step, formData, pendingArchiveFile),
-    [step, formData, pendingArchiveFile],
+    () => getWizardStepMissing(step, formData, pendingArchiveFile, pendingSdkFiles),
+    [step, formData, pendingArchiveFile, pendingSdkFiles],
   );
 
   // Synchronize completed steps to the sidebar navigation
@@ -293,14 +529,14 @@ export function useMiniAppRegister() {
   useEffect(() => {
     if (step > 1) {
       for (let s = 1; s < step; s++) {
-        if (!isWizardStepComplete(s, formData, pendingArchiveFile)) {
+        if (!isWizardStepComplete(s, formData, pendingArchiveFile, pendingSdkFiles)) {
           setStepState(s);
-          router.replace(`/miniapps/register?step=${s}`, { scroll: false });
+          router.replace(buildRegisterUrl(s), { scroll: false });
           break;
         }
       }
     }
-  }, [step, formData, pendingArchiveFile, router]);
+  }, [step, formData, pendingArchiveFile, pendingSdkFiles, router, buildRegisterUrl]);
 
   // Auto-populate owner & Telegram details from telegram profile and auth user
   useEffect(() => {
@@ -485,7 +721,36 @@ export function useMiniAppRegister() {
       }
     }
 
-    setLocalErrors(errors);
+    const formatValidatedValues: Record<string, string | undefined> = {
+      appId: formData.appId,
+      ownerEmail: formData.ownerEmail,
+      supportEmail: formData.supportEmail,
+      name: formData.name,
+      'integrationConfigWebView.productionUrl': formData.integrationConfigWebView?.productionUrl,
+      termsUrl: formData.termsUrl,
+      privacyPolicyUrl: formData.privacyPolicyUrl,
+    };
+
+    setLocalErrors((prev) => {
+      const next = { ...prev };
+      let changed = false;
+      for (const [key, val] of Object.entries(formatValidatedValues)) {
+        if (errors[key]) {
+          if (next[key] !== errors[key]) {
+            next[key] = errors[key];
+            changed = true;
+          }
+        } else if (val && val.trim().length > 0 && next[key]) {
+          delete next[key];
+          changed = true;
+        }
+      }
+      if (formData.logo && next.logo) {
+        delete next.logo;
+        changed = true;
+      }
+      return changed ? next : prev;
+    });
   }, [
     formData.appId,
     formData.name,
@@ -630,6 +895,12 @@ export function useMiniAppRegister() {
         ...prev,
         organizationId: value,
       }));
+      setLocalErrors((prev) => {
+        if (!prev.organizationId) return prev;
+        const next = { ...prev };
+        delete next.organizationId;
+        return next;
+      });
       return;
     }
     if (name === 'integrationMethod') {
@@ -677,6 +948,12 @@ export function useMiniAppRegister() {
       }
     }
     setFormData((prev) => ({ ...prev, [name]: value }));
+    setLocalErrors((prev) => {
+      if (!prev[name]) return prev;
+      const next = { ...prev };
+      delete next[name];
+      return next;
+    });
   };
 
   const handleWebViewChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -690,11 +967,21 @@ export function useMiniAppRegister() {
       },
     }));
     if (isUrlChange && formData.integrationMethod === IntegrationMethod.WEBVIEW) {
-      setLocalErrors((prev) => ({
-        ...prev,
-        'integrationConfigWebView.domainVerification':
-          'Domain ownership has not been verified. Please host the verification association file and verify domain ownership before proceeding to the next step.',
-      }));
+      setLocalErrors((prev) => {
+        const next = { ...prev };
+        delete next[`integrationConfigWebView.${e.target.name}`];
+        next['integrationConfigWebView.domainVerification'] =
+          'Domain ownership has not been verified. Please host the verification association file and verify domain ownership before proceeding to the next step.';
+        return next;
+      });
+    } else {
+      setLocalErrors((prev) => {
+        const key = `integrationConfigWebView.${e.target.name}`;
+        if (!prev[key]) return prev;
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
     }
   };
 
@@ -758,6 +1045,9 @@ export function useMiniAppRegister() {
           delete next[`integrationConfigFlutter.${key}`];
         });
       }
+      if (extraData?.archiveFile || updates.packageStoragePath || updates.archiveChecksum) {
+        delete next['integrationConfigFlutter.archiveFile'];
+      }
       return next;
     });
   };
@@ -813,6 +1103,25 @@ export function useMiniAppRegister() {
       Object.keys(updates).forEach((key) => {
         delete next[`integrationConfigNativeSdk.${key}`];
       });
+      if (extraData?.androidFile || updates.androidStoragePath || updates.androidArtifactFilename) {
+        delete next['integrationConfigNativeSdk.androidArtifactFilename'];
+      }
+      if (extraData?.iosFile || updates.iosStoragePath || updates.iosArtifactFilename) {
+        delete next['integrationConfigNativeSdk.iosArtifactFilename'];
+        delete next['integrationConfigNativeSdk.androidArtifactFilename'];
+      }
+      if (updates.targetPlatform === 'android') {
+        delete next['integrationConfigNativeSdk.iosArtifactFilename'];
+        delete next['integrationConfigNativeSdk.iosModuleName'];
+        delete next['integrationConfigNativeSdk.iosTypeName'];
+      } else if (updates.targetPlatform === 'ios') {
+        delete next['integrationConfigNativeSdk.androidArtifactFilename'];
+        delete next['integrationConfigNativeSdk.androidPackageName'];
+        delete next['integrationConfigNativeSdk.androidObjectName'];
+        delete next['integrationConfigNativeSdk.androidMavenGroupId'];
+        delete next['integrationConfigNativeSdk.androidMavenArtifactId'];
+        delete next['integrationConfigNativeSdk.androidMavenVersion'];
+      }
       return next;
     });
   };
@@ -820,12 +1129,20 @@ export function useMiniAppRegister() {
   const handleDeepLinkChange = (
     e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>
   ) => {
+    const { name, value } = e.target;
     setFormData({
       ...formData,
       integrationConfigDeepLink: {
         ...formData.integrationConfigDeepLink!,
-        [e.target.name]: e.target.value,
+        [name]: value,
       } as any,
+    });
+    setLocalErrors((prev) => {
+      const key = `integrationConfigDeepLink.${name}`;
+      if (!prev[key]) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
     });
   };
 
@@ -931,20 +1248,53 @@ export function useMiniAppRegister() {
   };
 
   const nextStep = async () => {
+    setIsSubmitting(true);
+    const valid = await validateStep(step);
+    // Name is set on step 1; for Deep link / Flutter / Native SDK the App ID is
+    // re-derived from the package name on Integration (step 2), so re-check both there.
+    const unique = step === 1 || step === 2 ? await ensureUnique() : true;
+    const stepOk = valid && isCurrentStepComplete && unique;
+    setIsSubmitting(false);
+    if (stepOk) {
+      setErrorSteps((prev) => ({ ...prev, [step]: false }));
+      setStep((prev) => prev + 1);
+    } else {
+      setErrorSteps((prev) => ({ ...prev, [step]: true }));
+      if (!valid || !isCurrentStepComplete) {
+        toast.warning('Fix the highlighted fields on this step to continue.', 'Cannot continue yet');
+      }
+      if (typeof window !== 'undefined') {
+        const mainEl = document.querySelector('main');
+        if (mainEl && mainEl.scrollTop > 0) {
+          mainEl.scrollTo({ top: 0, behavior: 'smooth' });
+        } else {
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+      }
+    }
+  };
+
+  const selectStep = async (targetStep: number) => {
+    if (targetStep === step || isSubmitting) return;
+    if (targetStep < step) {
+      setStep(targetStep);
+      return;
+    }
     if (!isCurrentStepComplete) {
       toast.warning('Fill in the missing fields to continue.', 'Missing information');
       await validateStep(step);
+      setErrorSteps((prev) => ({ ...prev, [step]: true }));
       return;
     }
     setIsSubmitting(true);
     const valid = await validateStep(step);
-    // Name is set on step 1; for Deep link / Flutter / Native SDK the App ID is
-    // re-derived from the package name on step 3, so re-check both there.
-    const unique = valid && (step === 1 || step === 3) ? await ensureUnique() : true;
+    const unique = valid && (step === 1 || step === 2) ? await ensureUnique() : true;
     setIsSubmitting(false);
     if (valid && unique) {
-      setStep((prev) => prev + 1);
+      setErrorSteps((prev) => ({ ...prev, [step]: false }));
+      setStep(targetStep);
     } else if (!valid) {
+      setErrorSteps((prev) => ({ ...prev, [step]: true }));
       toast.warning('Fix the highlighted fields on this step to continue.', 'Cannot continue yet');
     }
   };
@@ -980,7 +1330,10 @@ export function useMiniAppRegister() {
     const payload = await prepareDraftPayload(formData, pendingArchiveFile, sdkFiles);
 
     try {
-      const draft = await miniappsApi.createDraft(payload);
+      const existingId = draftId || modalState.createdId;
+      const draft = existingId
+        ? await miniappsApi.update(existingId, payload)
+        : await miniappsApi.createDraft(payload);
       try {
         if (typeof window !== 'undefined') {
           localStorage.removeItem(DRAFT_STORAGE_KEY);
@@ -989,14 +1342,11 @@ export function useMiniAppRegister() {
       setHasRestoredDraft(false);
       setDraftSavedAt(null);
 
-      if (draft?.id) {
-        await sendSdkFiles(draft.id, payload);
-        toast.success('Draft saved successfully.');
-        router.push(`/miniapps/${draft.id}`);
-      } else {
-        toast.success('Draft saved successfully.');
-        router.push('/miniapps');
+      if (draft?.id || existingId) {
+        await sendSdkFiles(draft?.id || existingId!, payload);
       }
+      toast.success('Draft saved successfully.');
+      router.push('/miniapps');
     } catch (err: any) {
       setIsSubmitting(false);
       const msg = err?.response?.data?.message || err?.message || 'Failed to save draft.';
@@ -1023,7 +1373,10 @@ export function useMiniAppRegister() {
         const statusUpper = (appData.status || '').toUpperCase();
         const valStatusUpper = (appData.validationStatus || '').toUpperCase();
 
-        if (statusUpper === 'PROCESSING' || valStatusUpper === 'RUNNING') {
+        if (
+          statusUpper === 'PROCESSING' ||
+          ['RUNNING', 'QUEUED', 'PENDING'].includes(valStatusUpper)
+        ) {
           return;
         }
 
@@ -1043,6 +1396,8 @@ export function useMiniAppRegister() {
               'Security audit identified blocking issues. Please review and resolve the flagged violations.',
             errors: displayErrors,
             createdId: appId,
+            integrationMethod: appData.integrationMethod || formData.integrationMethod,
+            securityChecks: appData.securityChecks || formData.securityChecks,
           });
           setIsSubmitting(false);
         } else {
@@ -1054,12 +1409,12 @@ export function useMiniAppRegister() {
           } catch (_) {}
           setHasRestoredDraft(false);
           setDraftSavedAt(null);
-          setModalState({ isOpen: true, status: 'success' });
+          setModalState((prev) => ({ ...prev, isOpen: true, status: 'success' }));
           setTimeout(() => router.push(`/miniapps/${appId}`), 1200);
         }
       }
     } catch (_) {}
-  }, [watchingId, router]);
+  }, [watchingId, router, formData.integrationMethod, formData.securityChecks]);
   useLiveRefresh(forMiniApp([watchingId], ['miniapp', 'scan', 'issue']), checkRegistration, {
     enabled: Boolean(watchingId),
     debounceMs: 250,
@@ -1089,21 +1444,38 @@ export function useMiniAppRegister() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [watchingId]);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSubmit = async (e?: React.FormEvent) => {
+    e?.preventDefault();
     setIsSubmitting(true);
 
+    const nextErrorSteps: Record<number, boolean> = {};
+    let firstInvalidStep: number | null = null;
     for (let s = 1; s < TOTAL_STEPS; s++) {
       const valid = await validateStep(s);
       if (!valid) {
-        setIsSubmitting(false);
-        setStep(s);
-        return;
+        nextErrorSteps[s] = true;
+        if (firstInvalidStep === null) firstInvalidStep = s;
       }
+    }
+    setErrorSteps(nextErrorSteps);
+
+    if (firstInvalidStep !== null) {
+      setIsSubmitting(false);
+      const missingItems = getWizardStepMissing(firstInvalidStep, formData, pendingArchiveFile);
+      const stepLabel = STEP_TITLES[firstInvalidStep - 1] || `Step ${firstInvalidStep}`;
+      const detail =
+        missingItems.length > 0
+          ? `Add ${joinMissing(missingItems)}.`
+          : 'Please fix the highlighted required fields.';
+      toast.error(`Step ${firstInvalidStep} (${stepLabel}): ${detail}`, 'Incomplete Information');
+      setStep(firstInvalidStep);
+      return;
     }
 
     if (!(await ensureUnique())) {
       setIsSubmitting(false);
+      setErrorSteps((prev) => ({ ...prev, 1: true }));
+      toast.error('Step 1 (Basic Information): Please use a unique MiniApp name and App ID.', 'Validation Error');
       setStep(1);
       return;
     }
@@ -1128,12 +1500,29 @@ export function useMiniAppRegister() {
     }
 
     try {
-      const resData = modalState.createdId
-        ? await miniappsApi.update(modalState.createdId, payload)
-        : await miniappsApi.create(payload);
+      let appId: string | undefined;
+      let resData: any;
+      if (modalState.createdId) {
+        // Existing draft (or live app requesting a new version): save the
+        // latest form data first, then explicitly submit it for review so the
+        // scan and its progress modal start.
+        resData = await miniappsApi.update(modalState.createdId, payload);
+        appId = resData?.id || modalState.createdId;
+        await miniappsApi.triggerAction(appId as string, 'submit');
+      } else {
+        resData = await miniappsApi.create(payload);
+        appId = resData?.id;
+      }
 
-      if (resData) {
-        const appId = modalState.createdId || resData.id;
+      if (appId) {
+        setModalState((prev) => ({
+          ...prev,
+          isOpen: true,
+          status: 'loading',
+          createdId: appId,
+          integrationMethod: formData.integrationMethod,
+          securityChecks: formData.securityChecks,
+        }));
         await sendSdkFiles(appId, payload);
         // Followed live until the scan settles (see checkRegistration)
         setWatchingId(appId);
@@ -1224,11 +1613,13 @@ export function useMiniAppRegister() {
     setFormData,
     step,
     setStep,
+    selectStep,
     nextStep,
     prevStep,
     isCurrentStepComplete,
     missingForStep,
     completionMap,
+    errorSteps,
     maxVisitedStep,
     isSubmitting,
     setIsSubmitting,

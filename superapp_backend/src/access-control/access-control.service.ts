@@ -42,6 +42,7 @@ import { escapeLikeString } from '../common/utils/sql.util';
 import { SortOrder } from '../common/dto/pagination-query.dto';
 import { loadPasswordHash } from '../identities/identity-credentials.helper';
 import { ConsumerProfile } from '../consumers/entities/consumer-profile.entity';
+import { NotificationsService } from '../notifications/notifications.service';
 
 export const OFFICIAL_SEEDS: Record<
   string,
@@ -71,6 +72,8 @@ export class AccessControlService {
     private permissionRepository: Repository<Permission>,
     @Optional()
     private storageService?: StorageService,
+    @Optional()
+    private notificationsService?: NotificationsService,
   ) {}
 
   /** The stored password hash, for credential checks only. Never put it in a response. */
@@ -559,6 +562,159 @@ export class AccessControlService {
     return isPlatformAdmin(requester);
   }
 
+  /** Direct account notification for a user (no admin fan-out). */
+  private async sendUserNotification(
+    userId: string,
+    title: string,
+    message: string,
+    type: string,
+    organizationId?: string | null,
+    metadata?: any,
+  ): Promise<void> {
+    if (!userId) return;
+    try {
+      await this.notificationsService?.createNotification?.(
+        userId,
+        title,
+        message,
+        type,
+        undefined,
+        metadata,
+        false,
+        'USER',
+        {
+          organizationId: organizationId ?? null,
+          entityType: 'USER',
+          entityId: userId,
+        },
+      );
+    } catch (err: any) {
+      this.logger.warn(
+        `Could not notify user ${userId}: ${err?.message || err}`,
+      );
+    }
+  }
+
+  /** Platform admins + owning-org admins (adminReaches enforces org scope). */
+  private async notifyUserAdmins(
+    title: string,
+    message: string,
+    type: string,
+    organizationId: string | null | undefined,
+    options: {
+      roles?: string[];
+      excludeUserIds?: Array<string | null | undefined>;
+      metadata?: any;
+      userId?: string;
+      audience?: 'ORG_ADMINS' | 'PLATFORM_ADMINS' | 'APP_ADMINS';
+    } = {},
+  ): Promise<void> {
+    try {
+      await this.notificationsService?.notifyAdmins?.(
+        title,
+        message,
+        type,
+        undefined,
+        options.metadata,
+        {
+          roles: options.roles,
+          organizationId: organizationId ?? null,
+          excludeUserIds: options.excludeUserIds,
+          audience: options.audience,
+          entityType: 'USER',
+          entityId: options.userId,
+        },
+      );
+    } catch (err: any) {
+      this.logger.warn(
+        `Could not notify admins about user event ${type}: ${err?.message || err}`,
+      );
+    }
+  }
+
+  private async notifyUserChanges(
+    identity: Identity,
+    previous: {
+      status: string;
+      organizationId: string | null;
+      roleName: string | null;
+    },
+    next: {
+      status: string;
+      organizationId: string | null;
+      roleName: string | null;
+    },
+    actorId?: string | null,
+  ): Promise<void> {
+    if (actorId && actorId === identity.id) return;
+    const changes: string[] = [];
+    if (previous.status !== next.status) {
+      changes.push(`status changed from ${previous.status} to ${next.status}`);
+    }
+    if ((previous.organizationId || null) !== (next.organizationId || null)) {
+      changes.push('organization changed');
+    }
+    if ((previous.roleName || null) !== (next.roleName || null)) {
+      changes.push(
+        `role changed from ${previous.roleName || 'none'} to ${next.roleName || 'none'}`,
+      );
+    }
+    if (changes.length === 0) return;
+
+    const summary = changes.join(', ');
+    const metadata = {
+      userId: identity.id,
+      email: identity.email,
+      changes,
+      previousStatus: previous.status,
+      status: next.status,
+      previousOrganizationId: previous.organizationId,
+      organizationId: next.organizationId,
+      previousRole: previous.roleName,
+      role: next.roleName,
+    };
+    const exclude = actorId ? [actorId] : [];
+
+    await this.sendUserNotification(
+      identity.id,
+      'Account updated',
+      `Your account was updated: ${summary}.`,
+      'USER_UPDATED',
+      next.organizationId,
+      metadata,
+    );
+
+    if (
+      previous.organizationId &&
+      previous.organizationId !== next.organizationId
+    ) {
+      await this.notifyUserAdmins(
+        'User moved to another organization',
+        `${identity.name || identity.email} was moved to another organization by an administrator.`,
+        'USER_ORGANIZATION_CHANGED',
+        previous.organizationId,
+        {
+          roles: ['ORG_ADMIN'],
+          excludeUserIds: exclude,
+          metadata,
+          userId: identity.id,
+        },
+      );
+    }
+
+    await this.notifyUserAdmins(
+      'User account updated',
+      `${identity.name || identity.email}: ${summary}.`,
+      'USER_UPDATED',
+      next.organizationId,
+      {
+        excludeUserIds: exclude,
+        metadata,
+        userId: identity.id,
+      },
+    );
+  }
+
   async createUser(
     dto: CreateUserDto,
     requester?: any,
@@ -656,8 +812,8 @@ export class AccessControlService {
     const identity = this.identityRepository.create({
       name: dto.name,
       email: dto.email.toLowerCase().trim(),
-      telegramChatId:
-        dto.telegramChatId || (dto as any).teamTelegramChatId || undefined,
+      telegramChatId: dto.telegramChatId || undefined,
+      teamTelegramChatId: dto.teamTelegramChatId || undefined,
       telegramUsername: dto.telegramUsername || undefined,
       status: identityStatus,
       passwordHash,
@@ -686,6 +842,38 @@ export class AccessControlService {
       status: identityStatus,
     });
     await this.staffProfileRepository.save(staffProfile);
+
+    if (identityStatus !== 'PENDING_EMAIL_VERIFICATION') {
+      const actorId = requester?.sub || requester?.id;
+      const pending = identityStatus === 'PENDING_APPROVAL';
+      const roleName = roles[0]?.name || 'STAFF';
+      await this.sendUserNotification(
+        savedIdentity.id,
+        pending ? 'Account pending approval' : 'Account created',
+        pending
+          ? `Your account for ${organization.name} was created and is pending approval.`
+          : `Your account for ${organization.name} was created with role ${roleName}.`,
+        'USER_ACCOUNT_CREATED',
+        targetOrgId,
+        { role: roleName, organizationId: targetOrgId },
+      );
+      await this.notifyUserAdmins(
+        pending ? 'New user pending approval' : 'New user account created',
+        `${savedIdentity.name || savedIdentity.email} (${savedIdentity.email}) was added to ${organization.name} as ${roleName}.`,
+        pending ? 'USER_PENDING_APPROVAL' : 'USER_CREATED',
+        targetOrgId,
+        {
+          excludeUserIds: actorId ? [actorId] : [],
+          metadata: {
+            userId: savedIdentity.id,
+            email: savedIdentity.email,
+            role: roleName,
+            organizationId: targetOrgId,
+          },
+          userId: savedIdentity.id,
+        },
+      );
+    }
 
     return this.findUserById(savedIdentity.id);
   }
@@ -791,6 +979,12 @@ export class AccessControlService {
       }
     }
 
+    const previousAccount = {
+      status: identity.status,
+      organizationId: (staffProfile?.organizationId ?? null) as string | null,
+      roleName: (staffProfile?.role?.name ?? null) as string | null,
+    };
+
     if (dto.name !== undefined) identity.name = dto.name;
     if (
       dto.email !== undefined &&
@@ -811,8 +1005,8 @@ export class AccessControlService {
       identity.telegramChatId = dto.telegramChatId;
     if (dto.telegramUsername !== undefined)
       identity.telegramUsername = dto.telegramUsername;
-    if (dto.teamTelegramChatId !== undefined && !dto.telegramChatId) {
-      identity.telegramChatId = dto.teamTelegramChatId;
+    if (dto.teamTelegramChatId !== undefined) {
+      identity.teamTelegramChatId = dto.teamTelegramChatId || null;
     }
     if (dto.status !== undefined)
       identity.status = dto.status === 'DEACTIVATED' ? 'INACTIVE' : dto.status;
@@ -849,6 +1043,16 @@ export class AccessControlService {
 
     if (!staffProfile && !touchesStaff) {
       await this.identityRepository.save(identity);
+      await this.notifyUserChanges(
+        identity,
+        previousAccount,
+        {
+          status: identity.status,
+          organizationId: null,
+          roleName: null,
+        },
+        requester?.sub || requester?.id,
+      );
       return this.findUserById(identity.id);
     }
 
@@ -865,6 +1069,16 @@ export class AccessControlService {
             { phoneNumber: dto.phoneNumber?.trim() || null },
           );
       }
+      await this.notifyUserChanges(
+        identity,
+        previousAccount,
+        {
+          status: identity.status,
+          organizationId: null,
+          roleName: null,
+        },
+        requester?.sub || requester?.id,
+      );
       return this.findUserById(identity.id);
     }
 
@@ -977,6 +1191,16 @@ export class AccessControlService {
       await manager.save(identity);
       await manager.save(profileToSave);
     });
+    await this.notifyUserChanges(
+      identity,
+      previousAccount,
+      {
+        status: identity.status,
+        organizationId: (profileToSave.organizationId ?? null) as string | null,
+        roleName: profileToSave.role?.name ?? previousAccount.roleName,
+      },
+      requester?.sub || requester?.id,
+    );
     return this.findUserById(identity.id);
   }
 
@@ -1061,6 +1285,32 @@ export class AccessControlService {
       await manager.save(profileToSave);
     });
 
+    const approvedOrgId = (staffProfile.organizationId ?? null) as string | null;
+    const actorId = requester?.sub || requester?.id;
+    await this.sendUserNotification(
+      identity.id,
+      'Account approved',
+      `Your account has been approved with role ${role.name}.`,
+      'USER_APPROVED',
+      approvedOrgId,
+      { role: role.name, organizationId: approvedOrgId },
+    );
+    await this.notifyUserAdmins(
+      'User approved',
+      `${identity.name || identity.email} was approved as ${role.name}.`,
+      'USER_APPROVED',
+      approvedOrgId,
+      {
+        excludeUserIds: actorId ? [actorId] : [],
+        metadata: {
+          userId: identity.id,
+          role: role.name,
+          organizationId: approvedOrgId,
+        },
+        userId: identity.id,
+      },
+    );
+
     return this.findUserById(identity.id);
   }
 
@@ -1102,6 +1352,29 @@ export class AccessControlService {
     this.logger.log(
       `[ADMIN] SuperAdmin manually verified email for ${saved.email} (id: ${saved.id}). Status -> ${nextStatus}`,
     );
+
+    const organizationId = (identity.staffProfile?.organizationId ?? null) as string | null;
+    await this.sendUserNotification(
+      saved.id,
+      'Email verified',
+      nextStatus === 'PENDING_APPROVAL'
+        ? 'Your email address is verified. Your account is now pending approval.'
+        : 'Your email address is verified. Your account is active.',
+      'USER_EMAIL_VERIFIED',
+      organizationId,
+    );
+    if (nextStatus === 'PENDING_APPROVAL') {
+      await this.notifyUserAdmins(
+        'User pending approval',
+        `${saved.name || saved.email} verified their email and is waiting for account approval.`,
+        'USER_PENDING_APPROVAL',
+        organizationId,
+        {
+          metadata: { userId: saved.id, email: saved.email },
+          userId: saved.id,
+        },
+      );
+    }
     return this.findUserById(saved.id);
   }
 
@@ -1145,7 +1418,28 @@ export class AccessControlService {
     }
     await this.assertUserInScope(id, requester);
 
+    const organizationId = (identity.staffProfile?.organizationId ?? null) as string | null;
+    const actorId = requester?.sub || requester?.id;
+    const targetName = identity.name || identity.email;
+    const targetEmail = identity.email;
     await this.identityRepository.remove(identity);
+
+    await this.notifyUserAdmins(
+      'User deleted',
+      `${targetName} (${targetEmail}) was removed from the platform.`,
+      'USER_DELETED',
+      organizationId,
+      {
+        excludeUserIds: actorId ? [actorId] : [],
+        metadata: {
+          userId: id,
+          email: targetEmail,
+          organizationId,
+        },
+        userId: id,
+      },
+    );
+
     return {
       success: true,
       message: `User ${identity.name} removed successfully.`,
@@ -1182,8 +1476,18 @@ export class AccessControlService {
       );
     }
 
+    const previousAccount = {
+      status: identity.status,
+      organizationId: (identity.staffProfile?.organizationId ?? null) as string | null,
+      roleName: (identity.staffProfile?.role?.name ?? null) as string | null,
+    };
     identity.status = status;
     const saved = await this.identityRepository.save(identity);
+    await this.notifyUserChanges(saved, previousAccount, {
+      status: saved.status,
+      organizationId: previousAccount.organizationId,
+      roleName: previousAccount.roleName,
+    });
     return this.findUserById(saved.id);
   }
 
@@ -1295,7 +1599,6 @@ export class AccessControlService {
     const systemRoles = [
       'SUPER_ADMIN',
       'PLATFORM_ADMIN',
-      'APP_REVIEWER',
       'ORG_ADMIN',
       'MA_DEVELOPER',
       'STAFF',
@@ -1331,7 +1634,6 @@ export class AccessControlService {
     const systemRoles = [
       'SUPER_ADMIN',
       'PLATFORM_ADMIN',
-      'APP_REVIEWER',
       'ORG_ADMIN',
       'MA_DEVELOPER',
       'STAFF',

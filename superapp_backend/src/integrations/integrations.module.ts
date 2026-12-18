@@ -1,5 +1,6 @@
 import { SuperAppModule } from '../super-app/super-app.module';
 import { SuperAppBuildsController } from './super-app-builds/super-app-builds.controller';
+import { SuperAppReleasesController } from './super-app-builds/super-app-releases.controller';
 import { MiniAppRunsModule } from '../miniapps/miniapp-runs.module';
 import { AuthModule } from '../auth/auth.module';
 import { Module, forwardRef } from '@nestjs/common';
@@ -13,9 +14,11 @@ import { NexusIntegrationService } from './nexus/nexus-integration.service';
 
 import { ReleaseAssemblyVerificationController } from './release-assembly/release-assembly-verification.controller';
 import { ReleaseAssemblyVerificationService } from './release-assembly/release-assembly-verification.service';
+import { StorePublishService } from './release-assembly/store-publish.service';
 
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { SuperAppCapability } from '../super-app/entities/super-app-capability.entity';
+import { SuperAppStoreRelease } from '../super-app/entities/super-app-store-release.entity';
 import { MiniApp } from '../miniapps/entities/miniapp.entity';
 import { MiniAppIssue } from '../miniapps/entities/miniapp-issue.entity';
 import { Identity } from '../identities/entities/identity.entity';
@@ -48,7 +51,13 @@ import { NativeSdkCodegenModule } from '../native-sdk-codegen/native-sdk-codegen
   imports: [
     ConfigModule,
     forwardRef(() => AuthModule),
-    TypeOrmModule.forFeature([MiniApp, MiniAppIssue, Identity, SuperAppCapability]),
+    TypeOrmModule.forFeature([
+      MiniApp,
+      MiniAppIssue,
+      Identity,
+      SuperAppCapability,
+      SuperAppStoreRelease,
+    ]),
     NotificationsModule,
     forwardRef(() => AuditModule),
     CapabilitiesModule,
@@ -67,6 +76,7 @@ import { NativeSdkCodegenModule } from '../native-sdk-codegen/native-sdk-codegen
     ScanSourceController,
     PubspecInjectorController,
     SuperAppBuildsController,
+    SuperAppReleasesController,
   ],
   providers: [
     GitIntegrationService,
@@ -74,6 +84,7 @@ import { NativeSdkCodegenModule } from '../native-sdk-codegen/native-sdk-codegen
     GitLabProvider,
     NexusIntegrationService,
     ReleaseAssemblyVerificationService,
+    StorePublishService,
     DomainVerificationService,
     JenkinsService,
     ScanFinalizerService,
@@ -95,6 +106,7 @@ import { NativeSdkCodegenModule } from '../native-sdk-codegen/native-sdk-codegen
     GitLabProvider,
     NexusIntegrationService,
     ReleaseAssemblyVerificationService,
+    StorePublishService,
     DomainVerificationService,
     JenkinsService,
     ScanFinalizerService,

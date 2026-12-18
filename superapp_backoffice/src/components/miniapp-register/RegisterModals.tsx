@@ -25,6 +25,13 @@ export function RegisterModals({
   allowedCapabilityKeys = [],
 }: RegisterModalsProps) {
   const router = useRouter();
+  const scanAppId = modalState.createdId || (formData as any).id;
+  const closeScanModalToDetail = () => {
+    setModalState((prev) => ({ ...prev, isOpen: false }));
+    router.push(
+      scanAppId ? `/miniapps/${encodeURIComponent(String(scanAppId))}` : '/miniapps',
+    );
+  };
 
   return (
     <>
@@ -64,13 +71,16 @@ export function RegisterModals({
         mode="register"
         securityChecks={formData.securityChecks}
         integrationMethod={formData.integrationMethod}
-        onClose={() => setModalState((prev) => ({ ...prev, isOpen: false }))}
-        onFixLater={onFixLater}
-        onRunInBackground={() => {
+        onClose={() => {
+          if (modalState.status === 'loading' || modalState.status === 'success') {
+            closeScanModalToDetail();
+            return;
+          }
           setModalState((prev) => ({ ...prev, isOpen: false }));
-          router.push('/miniapps');
         }}
-        onSuccessContinue={() => {}}
+        onFixLater={onFixLater}
+        onRunInBackground={closeScanModalToDetail}
+        onSuccessContinue={closeScanModalToDetail}
       />
     </>
   );

@@ -1,85 +1,136 @@
 "use client";
 
-import React, { useMemo } from 'react';
-import {
-  ReactFlow,
-  Controls,
-  Background,
-  useNodesState,
-  useEdgesState,
-  Handle,
-  Position,
-  BackgroundVariant
-} from '@xyflow/react';
+import React from "react";
 
-import '@xyflow/react/dist/style.css';
+function FlowArrow({
+  direction = "right",
+  tone = "slate",
+}: {
+  direction?: "right" | "down";
+  tone?: "slate" | "emerald" | "amber";
+}) {
+  const stroke =
+    tone === "emerald"
+      ? "stroke-emerald-500 dark:stroke-emerald-400"
+      : tone === "amber"
+        ? "stroke-amber-500 dark:stroke-amber-400"
+        : "stroke-slate-400 dark:stroke-slate-500";
 
-const StateNode = ({ data }: { data: any }) => {
+  if (direction === "down") {
+    return (
+      <svg width="14" height="22" viewBox="0 0 14 22" fill="none" aria-hidden="true" className="mx-auto">
+        <line x1="7" y1="0" x2="7" y2="18" strokeWidth="1.75" className={stroke} />
+        <path d="M3 14L7 20L11 14" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className={stroke} />
+      </svg>
+    );
+  }
+
   return (
-    <div className={`px-3.5 py-2.5 rounded-lg shadow-sm border-2 font-mono text-xs tracking-wider font-bold text-center ${data.colorClass} min-w-[150px]`}>
-      {data.targetHandle && <Handle type="target" position={data.targetHandle} className="!w-2 !h-2 !bg-slate-400 !border-0" />}
-      <div>{data.label}</div>
-      {data.sublabel && <div className="text-xs font-sans font-normal opacity-80 mt-0.5">{data.sublabel}</div>}
-      {data.sourceHandle && <Handle type="source" position={data.sourceHandle} className="!w-2 !h-2 !bg-slate-400 !border-0" />}
+    <svg width="24" height="12" viewBox="0 0 24 12" fill="none" aria-hidden="true" className="shrink-0 hidden lg:block">
+      <line x1="0" y1="6" x2="20" y2="6" strokeWidth="1.75" className={stroke} />
+      <path d="M16 2L22 6L16 10" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className={stroke} />
+    </svg>
+  );
+}
+
+function StageBox({
+  step,
+  name,
+  desc,
+  badge,
+  tone,
+}: {
+  step?: string;
+  name: string;
+  desc: string;
+  badge?: string;
+  tone: "slate" | "amber" | "rose" | "cyan" | "teal" | "emerald" | "indigo" | "muted";
+}) {
+  const styles: Record<string, string> = {
+    slate: "border-slate-300/90 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white",
+    amber: "border-amber-400/90 dark:border-amber-500/70 bg-amber-50/90 dark:bg-amber-950/30 text-amber-950 dark:text-amber-200",
+    rose: "border-rose-400/90 dark:border-rose-500/70 bg-rose-50/90 dark:bg-rose-950/30 text-rose-950 dark:text-rose-200",
+    cyan: "border-cyan-400/90 dark:border-cyan-500/70 bg-cyan-50/90 dark:bg-cyan-950/30 text-cyan-950 dark:text-cyan-200",
+    teal: "border-teal-400/90 dark:border-teal-500/70 bg-teal-50/90 dark:bg-teal-950/30 text-teal-950 dark:text-teal-200",
+    emerald: "border-emerald-500/90 dark:border-emerald-500/80 bg-emerald-50/90 dark:bg-emerald-950/35 text-emerald-950 dark:text-emerald-200",
+    indigo: "border-indigo-300/90 dark:border-indigo-500/60 bg-indigo-50/80 dark:bg-indigo-950/30 text-indigo-950 dark:text-indigo-200",
+    muted: "border-slate-300/80 dark:border-slate-700 bg-slate-100/80 dark:bg-slate-900/70 text-slate-700 dark:text-slate-300",
+  };
+
+  return (
+    <div className={`px-3.5 py-2.5 rounded-xl border-2 shadow-xs min-w-[148px] flex-1 ${styles[tone]}`}>
+      <div className="flex items-center justify-between gap-2 mb-0.5">
+        <span className="font-mono text-xs font-bold">
+          {step ? `${step}. ` : ""}
+          {name}
+        </span>
+        {badge && (
+          <span className="px-1.5 py-0.2 rounded text-[10px] font-semibold bg-black/5 dark:bg-white/10 shrink-0">
+            {badge}
+          </span>
+        )}
+      </div>
+      <div className="text-[11px] opacity-80 leading-snug">{desc}</div>
     </div>
   );
-};
-
-const initialNodes = [
-  // Top Row: Registration -> Submission -> Automated Audit -> Admin Review Queue
-  { id: '1', position: { x: 30, y: 40 }, data: { label: '1. DRAFT', sublabel: 'Local changes / Editing', colorClass: 'bg-slate-100 text-slate-700 border-slate-300 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-200', sourceHandle: Position.Right }, type: 'stateNode' },
-  { id: '2', position: { x: 260, y: 40 }, data: { label: '2. SUBMITTED', sublabel: 'Queued for Security Audit', colorClass: 'bg-amber-50 text-amber-700 border-amber-300 dark:bg-amber-950/40 dark:border-amber-700 dark:text-amber-300', targetHandle: Position.Left, sourceHandle: Position.Right }, type: 'stateNode' },
-  { id: '3', position: { x: 490, y: 40 }, data: { label: 'CI SECURITY AUDIT', sublabel: 'SSRF, TLS, SAST, DAST, SBOM', colorClass: 'bg-rose-50 text-rose-700 border-rose-300 dark:bg-rose-950/40 dark:border-rose-700 dark:text-rose-300', targetHandle: Position.Left, sourceHandle: Position.Right }, type: 'stateNode' },
-  { id: '4', position: { x: 740, y: 40 }, data: { label: '3. IN_REVIEW', sublabel: 'SA Admin Review Queue', colorClass: 'bg-blue-50 text-blue-700 border-blue-300 dark:bg-blue-950/40 dark:border-blue-700 dark:text-blue-300', targetHandle: Position.Left, sourceHandle: Position.Bottom }, type: 'stateNode' },
-  
-  // Bottom Row: Approval -> Packaging -> Sandbox Testing -> Production Active
-  { id: '5', position: { x: 740, y: 170 }, data: { label: '4. APPROVED', sublabel: 'Administrative Sign-off', colorClass: 'bg-indigo-50 text-indigo-700 border-indigo-300 dark:bg-indigo-950/40 dark:border-indigo-700 dark:text-indigo-300', targetHandle: Position.Top, sourceHandle: Position.Left }, type: 'stateNode' },
-  { id: '6', position: { x: 490, y: 170 }, data: { label: '5. BUILDING', sublabel: 'Jenkins compiling test APK', colorClass: 'bg-purple-50 text-purple-700 border-purple-300 dark:bg-purple-950/40 dark:border-purple-700 dark:text-purple-300', targetHandle: Position.Right, sourceHandle: Position.Left }, type: 'stateNode' },
-  { id: '7', position: { x: 260, y: 170 }, data: { label: '6. TESTING', sublabel: 'Sandbox device verification', colorClass: 'bg-teal-50 text-teal-700 border-teal-300 dark:bg-teal-950/40 dark:border-teal-700 dark:text-teal-300', targetHandle: Position.Right, sourceHandle: Position.Left }, type: 'stateNode' },
-  { id: '8', position: { x: 30, y: 170 }, data: { label: '7. ACTIVE', sublabel: 'Live in SuperApp Store', colorClass: 'bg-emerald-100 text-emerald-800 border-emerald-500 dark:bg-emerald-950/60 dark:border-emerald-500 dark:text-emerald-300', targetHandle: Position.Right }, type: 'stateNode' },
-
-  // Exceptions / Remediation Row
-  { id: '9', position: { x: 615, y: 280 }, data: { label: 'REJECTED', sublabel: 'Returned to DRAFT for fixes', colorClass: 'bg-rose-100 text-rose-800 border-rose-400 dark:bg-rose-950/60 dark:border-rose-600 dark:text-rose-300', targetHandle: Position.Top }, type: 'stateNode' },
-  { id: '10', position: { x: 30, y: 280 }, data: { label: 'SUSPENDED', sublabel: 'Emergency platform takedown', colorClass: 'bg-orange-100 text-orange-800 border-orange-400 dark:bg-orange-950/60 dark:border-orange-600 dark:text-orange-300', targetHandle: Position.Top }, type: 'stateNode' },
-];
-
-const initialEdges = [
-  { id: 'e1-2', source: '1', target: '2', type: 'smoothstep', animated: true, style: { stroke: '#94a3b8', strokeWidth: 2 } },
-  { id: 'e2-3', source: '2', target: '3', type: 'smoothstep', animated: true, style: { stroke: '#f59e0b', strokeWidth: 2 } },
-  { id: 'e3-4', source: '3', target: '4', type: 'smoothstep', animated: true, style: { stroke: '#3b82f6', strokeWidth: 2 } },
-  
-  { id: 'e4-5', source: '4', target: '5', type: 'smoothstep', animated: true, style: { stroke: '#6366f1', strokeWidth: 2 } },
-  { id: 'e5-6', source: '5', target: '6', type: 'smoothstep', animated: true, style: { stroke: '#a855f7', strokeWidth: 2 } },
-  { id: 'e6-7', source: '6', target: '7', type: 'smoothstep', animated: true, style: { stroke: '#14b8a6', strokeWidth: 2 } },
-  { id: 'e7-8', source: '7', target: '8', type: 'smoothstep', animated: true, style: { stroke: '#10b981', strokeWidth: 2.5 } },
-
-  // Reject branches from In-Review and Audit
-  { id: 'e4-9', source: '4', target: '9', type: 'smoothstep', style: { stroke: '#f43f5e', strokeWidth: 1.5, strokeDasharray: '4 4' } },
-  // Suspend branch from Active
-  { id: 'e8-10', source: '8', target: '10', type: 'smoothstep', style: { stroke: '#f97316', strokeWidth: 1.5, strokeDasharray: '4 4' } },
-];
+}
 
 export default function LifecycleFlow() {
-  const nodeTypes = useMemo(() => ({ stateNode: StateNode }), []);
-  const [nodes, setNodes, onNodesChange] = useNodesState(initialNodes);
-  const [edges, setEdges, onEdgesChange] = useEdgesState(initialEdges);
-
   return (
-    <div style={{ width: '100%', height: '390px' }} className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden bg-white/70 dark:bg-slate-900/70 shadow-inner">
-      <ReactFlow
-        nodes={nodes}
-        edges={edges}
-        onNodesChange={onNodesChange}
-        onEdgesChange={onEdgesChange}
-        nodeTypes={nodeTypes}
-        fitView
-        minZoom={0.5}
-        maxZoom={1.5}
-        attributionPosition="bottom-right"
-      >
-        <Controls showInteractive={false} />
-        <Background variant={BackgroundVariant.Dots} gap={16} size={1} color="#94a3b8" className="opacity-40" />
-      </ReactFlow>
+    <div className="space-y-5 p-2">
+      {/* Working Versions Track */}
+      <div className="space-y-2.5">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            Working Versions (isWorkingVersion)
+          </span>
+          <span className="text-[11px] text-slate-500 dark:text-slate-400">
+            WebView &amp; Deep Link skip <code className="font-mono">TESTING</code> directly to <code className="font-mono">READY_TO_PUBLISH</code>
+          </span>
+        </div>
+
+        <div className="flex flex-col lg:flex-row items-stretch lg:items-center gap-2">
+          <StageBox step="1" name="DRAFT" desc="Editing metadata & config" tone="slate" />
+          <FlowArrow />
+          <StageBox step="2" name="PENDING_REVIEW" desc="Security scan + SA review" tone="amber" />
+          <FlowArrow />
+          <StageBox step="3" name="TESTING" desc="Test APK build & QA" badge="Compiled" tone="cyan" />
+          <FlowArrow />
+          <StageBox step="4" name="READY_TO_PUBLISH" desc="Verified for release" tone="teal" />
+        </div>
+
+        {/* Review Loop Callout */}
+        <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2.5 pl-0 lg:pl-[22%]">
+          <div className="px-3 py-2 rounded-xl border border-rose-300/90 dark:border-rose-500/60 bg-rose-50/80 dark:bg-rose-950/30 text-xs text-rose-900 dark:text-rose-200 flex items-center gap-2">
+            <span className="font-mono font-bold">⇄ CHANGES_REQUESTED</span>
+            <span className="opacity-80">Returned from PENDING_REVIEW for fixes, then resubmitted</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Transition to Released */}
+      <div className="flex items-center justify-center">
+        <div className="flex items-center gap-2">
+          <FlowArrow direction="down" tone="emerald" />
+          <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+            Activate / Publish Live
+          </span>
+        </div>
+      </div>
+
+      {/* Released Versions Track */}
+      <div className="space-y-2.5">
+        <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 block">
+          Released Versions (isReleasedVersion)
+        </span>
+        <div className="flex flex-col lg:flex-row items-stretch lg:items-center gap-2">
+          <StageBox step="5" name="ACTIVE" desc="Serving end users in SuperApp" tone="emerald" />
+          <FlowArrow tone="emerald" />
+          <StageBox name="PREVIOUS" desc="Retained for instant rollback" tone="indigo" />
+          <FlowArrow />
+          <StageBox name="DEPRECATED" desc="Retired historical version" tone="muted" />
+        </div>
+      </div>
     </div>
   );
 }

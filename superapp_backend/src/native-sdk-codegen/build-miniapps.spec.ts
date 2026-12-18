@@ -84,9 +84,9 @@ describe('renderMiniAppRegistry', () => {
 });
 
 describe('BuildMiniAppsService.plan', () => {
-  function serviceWith(apps: any[]) {
+  function serviceWith(apps: any[], overrides: Record<string, string> = {}) {
     const repo = { find: jest.fn(async () => apps) };
-    const config = { get: jest.fn(() => GW) };
+    const config = { get: jest.fn((key: string) => overrides[key] ?? GW) };
     return { svc: new BuildMiniAppsService(repo as any, config as any), repo };
   }
 
@@ -112,6 +112,76 @@ describe('BuildMiniAppsService.plan', () => {
     const where = (repo.find.mock.calls[0] as any)[0].where;
     expect(where.integrationMethod).toBeUndefined();
     expect(where.appStatus._value).toEqual(BUILD_CANDIDATE_STATUSES);
+  });
+
+  it('includes an app approved for testing (PENDING_REVIEW) while its build runs, but not after failure', async () => {
+    const cfg = { sourceType: 'ARTIFACT', packageName: 'fsa_hr_miniapp', nexusPublishedVersion: '2.0.0' };
+    const { svc } = serviceWith([
+      app('building_approval', cfg, { lifecycleStatus: 'PENDING_REVIEW', buildStatus: 'BUILDING', validationStatus: 'PASSED' }),
+      app('failed_approval', { ...cfg, packageName: 'failed_pkg' }, { lifecycleStatus: 'PENDING_REVIEW', buildStatus: 'FAILED', validationStatus: 'PASSED' }),
+    ]);
+    const r = await svc.plan('debug');
+    expect(r.packages.map((p) => p.appId)).toEqual(['building_approval']);
+    expect(r.skipped).toEqual([]);
+  });
+
+  it('includes a live app pending revision in PENDING_REVIEW while its approval build runs', async () => {
+    const { svc } = serviceWith([
+      app('live_rev', { sourceType: 'ARTIFACT', packageName: 'live_pkg', nexusPublishedVersion: '1.0.0' }, {
+        lifecycleStatus: 'ACTIVE',
+        appStatus: 'LIVE',
+        buildStatus: 'BUILDING',
+        pendingRevision: {
+          revisionStatus: 'PENDING_REVIEW',
+          integrationMethod: 'FLUTTER_PACKAGE',
+          integrationConfig: { sourceType: 'ARTIFACT', packageName: 'live_pkg', nexusPublishedVersion: '1.1.0' },
+          validationStatus: 'PASSED',
+        },
+      }),
+    ]);
+    const r = await svc.plan('debug');
+    expect(r.packages).toHaveLength(1);
+    expect((r.packages[0].dependency as any).version).toBe('1.1.0');
+  });
+
+  it('never allows an insecure HTTP pub gateway in production, even if the local flag is set', async () => {
+    const url = 'http://192.168.1.6:8443/repository/pub-group';
+    const { svc: prodSvc } = serviceWith(
+      [app('hr', { sourceType: 'ARTIFACT', packageName: 'fsa_hr_miniapp', versionConstraint: '^2.0.0' })],
+      { SUPER_APP_PUB_URL: url, ALLOW_INSECURE_PUB_GATEWAY: 'true', ENVIRONMENT: 'PROD' },
+    );
+    const prod = await prodSvc.plan('debug');
+    expect(prod.packages).toEqual([]);
+    expect(prod.skipped[0]?.reason).toContain('package registry URL is not valid');
+
+    const { svc: localSvc } = serviceWith(
+      [app('hr', { sourceType: 'ARTIFACT', packageName: 'fsa_hr_miniapp', versionConstraint: '^2.0.0' })],
+      { SUPER_APP_PUB_URL: url, ALLOW_INSECURE_PUB_GATEWAY: 'true', ENVIRONMENT: 'DEV' },
+    );
+    const local = await localSvc.plan('debug');
+    expect(local.packages).toHaveLength(1);
+    expect(local.skipped).toEqual([]);
+  });
+
+  it('allows an explicitly opted-in LAN HTTP gateway for local Jenkins only', () => {
+    const cfg = { sourceType: 'ARTIFACT', packageName: 'fsa_hr_miniapp', versionConstraint: '^2.0.0' };
+    const strict = miniAppDependencyOf(app('hr', cfg), 'http://192.168.10.28:8081/repository/pub-group');
+    expect((strict as any).skip).toContain('package registry URL is not valid');
+    const local = miniAppDependencyOf(
+      app('hr', cfg),
+      'http://192.168.10.28:8081/repository/pub-group',
+      { allowInsecureGateway: true },
+    );
+    expect(local).toEqual({
+      packageName: 'fsa_hr_miniapp',
+      dependency: {
+        hosted: {
+          name: 'fsa_hr_miniapp',
+          url: 'http://192.168.10.28:8081/repository/pub-group',
+        },
+        version: '^2.0.0',
+      },
+    });
   });
 
   it('filters release DB query to FLUTTER_PACKAGE and resolves cross-method pendingRevision in debug', async () => {
@@ -188,8 +258,8 @@ describe('BuildMiniAppsService.plan', () => {
     const pkg = (name: string) => ({ sourceType: 'ARTIFACT', packageName: name, packageVersion: '1.0.0' });
     const { svc } = serviceWith([
       app('live', pkg('live_pkg')),
-      app('building', pkg('building_pkg'), { lifecycleStatus: 'APPROVED', buildStatus: 'BUILDING' }),
-      app('failed', pkg('failed_pkg'), { lifecycleStatus: 'APPROVED', buildStatus: 'FAILED' }),
+      app('building', pkg('building_pkg'), { lifecycleStatus: 'BUILDING', buildStatus: 'BUILDING' }),
+      app('failed', pkg('failed_pkg'), { lifecycleStatus: 'TESTING', buildStatus: 'FAILED' }),
       app('bad_scan', pkg('bad_scan_pkg'), { lifecycleStatus: 'TESTING', validationStatus: 'FAILED' }),
     ]);
     const r = await svc.plan('debug');

@@ -196,7 +196,7 @@ const MATRIX: Record<string, Record<string, Record<string, Outcome>>> = {
     [APP_SHARED_DEV]: {
       view: 'ok',
       edit: 'ok',
-      submit: 403,
+      submit: 'ok',
       addCollaborator: 403,
       delete: 403,
       transfer: 403,
@@ -306,7 +306,7 @@ describe('Mini App access details', () => {
       controller.createInviteToken(APP_SHARED_DEV, '7d', devReq),
     ).rejects.toThrow(ForbiddenException);
     await expect(
-      controller.rollback(APP_SHARED_DEV, '1.0.0', 'r', devReq),
+      controller.rollback(APP_SHARED_DEV, { targetVersion: '1.0.0', reason: 'r' }, devReq),
     ).rejects.toThrow(ForbiddenException);
     await expect(
       controller.createInviteToken(APP_SHARED_MAINT, '7d', devReq),
@@ -405,7 +405,12 @@ describe('register and create organization scoping', () => {
 });
 
 describe('register / save draft with an App ID that already exists', () => {
-  const draftOf = (app: any) => ({ ...app, lifecycleStatus: 'DRAFT' });
+  const draftOf = (app: any) => ({
+    ...app,
+    appStatus: 'DRAFT',
+    versionStage: 'DRAFT',
+    lifecycleStatus: 'DRAFT',
+  });
 
   it("rejects another user's App ID with 409 instead of overwriting it", async () => {
     const { controller, service } = build();
@@ -456,6 +461,8 @@ describe('register / save draft with an App ID that already exists', () => {
     const { controller, service } = build();
     service.findByAppId.mockResolvedValue({
       ...apps[APP_OWNED],
+      appStatus: 'LIVE',
+      versionStage: 'ACTIVE',
       lifecycleStatus: 'ACTIVE',
     });
 

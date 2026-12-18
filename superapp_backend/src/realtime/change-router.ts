@@ -87,6 +87,7 @@ const TABLES: Record<string, { topic: LiveTopic; scope: Scope }> = {
   developer_tokens: { topic: 'token', scope: 'owner' },
   audit_logs: { topic: 'audit', scope: 'user' },
   superapp_capabilities: { topic: 'release', scope: 'staff' },
+  superapp_store_releases: { topic: 'release', scope: 'staff' },
   superapp_banners: { topic: 'banner', scope: 'staff' },
   system_settings: { topic: 'setting', scope: 'staff' },
   consumer_profiles: { topic: 'consumer', scope: 'platform' },

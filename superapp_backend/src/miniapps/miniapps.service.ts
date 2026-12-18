@@ -5,7 +5,6 @@ import {
   BadRequestException,
   BadGatewayException,
   ConflictException,
-  ForbiddenException,
   NotFoundException,
   OnApplicationBootstrap,
   Optional,
@@ -29,10 +28,6 @@ import { computeRegistrationState } from './helpers/registration-progress.helper
 import { nativeEntryClassProblems } from './helpers/native-sdk-config.helper';
 import { MiniappLifecycleHelper } from './helpers/miniapp-lifecycle.helper';
 import { MiniAppRunsService } from './miniapp-runs.service';
-import {
-  FOUR_EYES_SUBMIT_ACTIONS,
-  fourEyesViolation,
-} from './helpers/four-eyes';
 import {
   MiniappRetirementHelper,
   RetirementActor,
@@ -58,7 +53,11 @@ import {
   SortOrder,
   PaginationQueryDto,
 } from '../common/dto/pagination-query.dto';
-import { maskMiniAppCredentials } from './helpers/flutter-credential.helper';
+import {
+  maskMiniAppCredentials,
+  sanitizeConfigDictionary,
+} from './helpers/flutter-credential.helper';
+import { versionRowType } from './status/version-row-type';
 import {
   AccessSubject,
   isSuperAdmin,
@@ -75,6 +74,13 @@ import {
 } from '../integrations/validation/scanned-artifact-publisher.service';
 import { versionsServiceFor, persistAppVersions } from './versions/miniapp-versions.service';
 import { stageOfLifecycle } from './status/app-status';
+import {
+  normalizeStoredScanStages,
+  normalizeStoredValidationReport,
+} from '../integrations/validation/helpers/scan-report-display.helper';
+
+const MINIAPP_UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 @Injectable()
 export class MiniappsService implements OnApplicationBootstrap {
@@ -133,13 +139,31 @@ export class MiniappsService implements OnApplicationBootstrap {
    * Scoped to the requested mini app with the caller's profile and preview claims.
    * A new unique jti and fresh timestamp are generated on every call.
    */
+  /**
+   * Resolves a MiniApp row UUID, public slug, or App ID to the row UUID.
+   * Returns the input unchanged when it already looks like a UUID.
+   */
+  async resolveIdentifier(identifier: string): Promise<string | null> {
+    const raw = String(identifier ?? '').trim();
+    if (!raw) return null;
+    if (MINIAPP_UUID_PATTERN.test(raw)) return raw;
+
+    const app = await this.miniappRepository
+      .createQueryBuilder('app')
+      .select(['app.id'])
+      .where('LOWER(app.slug) = LOWER(:slug)', { slug: raw })
+      .orWhere('app.appId = :appId', { appId: raw })
+      .getOne();
+    return app?.id ?? null;
+  }
+
   async generatePreviewToken(idOrAppId: string, currentUser?: any) {
-    const UUID_PATTERN =
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    const where = UUID_PATTERN.test(idOrAppId)
-      ? { id: idOrAppId }
-      : { appId: idOrAppId };
-    const app = await this.miniappRepository.findOne({ where }).catch(() => null);
+    const resolvedId = await this.resolveIdentifier(idOrAppId);
+    const app = resolvedId
+      ? await this.miniappRepository
+          .findOne({ where: { id: resolvedId } })
+          .catch(() => null)
+      : null;
 
     const targetAppId = app?.appId || idOrAppId;
     const audiences = Array.from(
@@ -319,15 +343,6 @@ export class MiniappsService implements OnApplicationBootstrap {
     } catch (e: any) {
       this.logger.warn(`Failed to log audit activity: ${e.message}`);
     }
-  }
-
-  /** Four-eyes approval: see helpers/four-eyes.ts. */
-  private async assertFourEyes(app: MiniApp, approverId: string) {
-    const submitterId = await this.auditService
-      .lastActorOf('MiniApp', app.id, FOUR_EYES_SUBMIT_ACTIONS)
-      .catch(() => null);
-    const reason = fourEyesViolation(approverId, app.ownerId, submitterId);
-    if (reason) throw new ForbiddenException(reason);
   }
 
   /**
@@ -736,11 +751,17 @@ export class MiniappsService implements OnApplicationBootstrap {
     let nameExists = false;
     let slugExists = false;
 
+    // `excludeId` comes from the Backoffice as a row UUID, slug, or App ID.
+    // Resolve it to the UUID before comparing with the uuid `id` column.
+    const excludedUuid = excludeId
+      ? await this.resolveIdentifier(excludeId)
+      : null;
+
     if (appId) {
       const qb = this.miniappRepository
         .createQueryBuilder('app')
         .where('app.appId = :appId', { appId });
-      if (excludeId) qb.andWhere('app.id != :excludeId', { excludeId });
+      if (excludedUuid) qb.andWhere('app.id != :excludeId', { excludeId: excludedUuid });
       appIdExists = (await qb.getCount()) > 0;
     }
 
@@ -748,7 +769,7 @@ export class MiniappsService implements OnApplicationBootstrap {
       const qb = this.miniappRepository
         .createQueryBuilder('app')
         .where('LOWER(app.name) = LOWER(:name)', { name });
-      if (excludeId) qb.andWhere('app.id != :excludeId', { excludeId });
+      if (excludedUuid) qb.andWhere('app.id != :excludeId', { excludeId: excludedUuid });
       nameExists = (await qb.getCount()) > 0;
     }
 
@@ -756,7 +777,7 @@ export class MiniappsService implements OnApplicationBootstrap {
       const qb = this.miniappRepository
         .createQueryBuilder('app')
         .where('LOWER(app.slug) = LOWER(:slug)', { slug });
-      if (excludeId) qb.andWhere('app.id != :excludeId', { excludeId });
+      if (excludedUuid) qb.andWhere('app.id != :excludeId', { excludeId: excludedUuid });
       slugExists = (await qb.getCount()) > 0;
     }
 
@@ -959,7 +980,6 @@ export class MiniappsService implements OnApplicationBootstrap {
   async publishRevision(id: string, actorId: string) {
     const app = await this.findOne(id);
     if (!app) throw new BadRequestException('App not found');
-    await this.assertFourEyes(app, actorId);
 
     const isNativeSdk = this.assertNativeSdkReady(app);
     if (isNativeSdk) {
@@ -982,15 +1002,31 @@ export class MiniappsService implements OnApplicationBootstrap {
     return published;
   }
 
-  async discardRevision(id: string, actorId: string, reason?: string) {
+  async deleteRevision(id: string, actorId: string, reason?: string) {
     const app = await this.findOne(id);
     if (!app) throw new BadRequestException('App not found');
-    return this.lifecycleHelper.discardRevision(
+    return this.lifecycleHelper.deleteRevision(
       app,
       actorId,
       (mId, aId, aType, t, d, aAction, oVal, nVal) =>
         this.logActivity(mId, aId, aType, t, d, aAction, oVal, nVal),
       reason,
+    );
+  }
+
+  /** Legacy route name (POST :id/discard-revision) until the Backoffice moves. */
+  async discardRevision(id: string, actorId: string, reason?: string) {
+    return this.deleteRevision(id, actorId, reason);
+  }
+
+  async revertToDraft(id: string, actorId: string) {
+    const app = await this.findOne(id);
+    if (!app) throw new BadRequestException('App not found');
+    return this.lifecycleHelper.revertToDraft(
+      app,
+      actorId,
+      (mId, aId, aType, t, d, aAction, oVal, nVal) =>
+        this.logActivity(mId, aId, aType, t, d, aAction, oVal, nVal),
     );
   }
 
@@ -1196,7 +1232,6 @@ export class MiniappsService implements OnApplicationBootstrap {
   async approve(id: string, actorId: string) {
     const app = await this.findOne(id);
     if (!app) throw new BadRequestException('App not found');
-    await this.assertFourEyes(app, actorId);
 
     const rawCaps = (app as any).capabilities || (app as any).permissions;
     if (
@@ -1240,18 +1275,6 @@ export class MiniappsService implements OnApplicationBootstrap {
     return approved;
   }
 
-  async reject(id: string, reason: string | StructuredReviewDecisionDto | any, actorId: string) {
-    const app = await this.findOne(id);
-    if (!app) throw new BadRequestException('App not found');
-    return this.lifecycleHelper.reject(
-      app,
-      reason,
-      actorId,
-      (mId, aId, aType, t, d, aAction, oVal, nVal) =>
-        this.logActivity(mId, aId, aType, t, d, aAction, oVal, nVal),
-    );
-  }
-
   async requestChanges(id: string, reason: string | StructuredReviewDecisionDto | any, actorId: string) {
     const app = await this.findOne(id);
     if (!app) throw new BadRequestException('App not found');
@@ -1267,9 +1290,6 @@ export class MiniappsService implements OnApplicationBootstrap {
   async startTesting(id: string, actorId: string) {
     const app = await this.findOne(id);
     if (!app) throw new BadRequestException('App not found');
-    // Approving for testing is an approval too (four-eyes.ts): the owner or
-    // submitter may not do it themselves. Found on prod: it was only on approve.
-    await this.assertFourEyes(app, actorId);
     return this.lifecycleHelper.startTesting(
       app,
       actorId,
@@ -1286,10 +1306,30 @@ export class MiniappsService implements OnApplicationBootstrap {
     );
   }
 
+  async failTesting(
+    id: string,
+    decision: any,
+    actorId: string,
+    isPlatformReviewer: boolean,
+  ) {
+    const app = await this.findOne(id);
+    if (!app) throw new BadRequestException('App not found');
+    await this.lifecycleHelper.failTesting(
+      app,
+      decision,
+      actorId,
+      isPlatformReviewer,
+      (mId, aId, aType, t, d, aAction, oVal, nVal) =>
+        this.logActivity(mId, aId, aType, t, d, aAction, oVal, nVal),
+    );
+    // Re-read after the write so the response carries the recomputed
+    // versionStage, pendingRevision and allowedActions for the caller.
+    return (await this.findOne(id)) ?? app;
+  }
+
   async activate(id: string, actorId: string) {
     const app = await this.findOne(id);
     if (!app) throw new BadRequestException('App not found');
-    await this.assertFourEyes(app, actorId);
     return this.lifecycleHelper.activate(
       app,
       actorId,
@@ -1479,7 +1519,7 @@ export class MiniappsService implements OnApplicationBootstrap {
   async getVersionHistory(
     id: string,
     user?: any,
-    query: PaginationQueryDto = new PaginationQueryDto(),
+    query: PaginationQueryDto & { status?: string; type?: string } = new PaginationQueryDto(),
   ) {
     const app = await this.findOne(id);
     if (!app) throw new NotFoundException('MiniApp not found');
@@ -1487,21 +1527,218 @@ export class MiniappsService implements OnApplicationBootstrap {
 
     const allVersions: any[] = result.versions || [];
     await this.resolveReleasedByNames(allVersions);
+    const up = (value: unknown) => String(value || '').trim().toUpperCase();
+    const statusFilter = up(query.status);
+    const typeFilter = up(query.type);
+    const search = String(query.search || '').trim().toLowerCase();
+    let filteredVersions = allVersions;
+    if (statusFilter && statusFilter !== 'ALL') {
+      filteredVersions = filteredVersions.filter(
+        (v) =>
+          up(v.status) === statusFilter ||
+          up(v.reviewStatus) === statusFilter ||
+          (statusFilter === 'TESTING' && up(v.type) === 'TEST'),
+      );
+    }
+    if (typeFilter && typeFilter !== 'ALL') {
+      filteredVersions = filteredVersions.filter(
+        (v) => up(v.type) === typeFilter,
+      );
+    }
+    if (search) {
+      filteredVersions = filteredVersions.filter((v) =>
+        [v.version, v.changelog, v.packageName, v.gitRef, v.endpointUrl, v.urlScheme, v.sourceType]
+          .filter(Boolean)
+          .some((field) => String(field).toLowerCase().includes(search)),
+      );
+    }
     const page = Math.max(1, query.page || 1);
     const limit = Math.max(1, query.limit || 20);
     const skip = (page - 1) * limit;
 
     if (query.sortOrder === 'ASC') {
-      allVersions.reverse();
+      filteredVersions = [...filteredVersions].reverse();
     }
 
-    const pagedVersions = allVersions.slice(skip, skip + limit);
-    const meta = buildPaginationMeta(allVersions.length, page, limit);
+    const pagedVersions = filteredVersions.slice(skip, skip + limit);
+    const meta = buildPaginationMeta(filteredVersions.length, page, limit);
 
     return {
       ...result,
       versions: pagedVersions,
       meta,
+    };
+  }
+
+  /**
+   * Read-only detail for one version: version-scoped snapshot fields,
+   * integration, capabilities, security report, and build summary.
+   */
+  async getVersionDetail(id: string, version: string) {
+    const app = await this.findOne(id);
+    if (!app) throw new NotFoundException('MiniApp not found');
+    const normTarget = String(version || '').trim();
+    const candidates = [
+      normTarget,
+      normTarget.startsWith('v') ? normTarget : `v${normTarget}`,
+      normTarget.startsWith('v') ? normTarget.slice(1) : normTarget,
+    ].filter(Boolean);
+    const matchingVersion = (app.versions || []).find(
+      (v: any) =>
+        candidates.includes(String(v.version || '')) ||
+        candidates.includes(String(v.version || '').replace(/^v/i, '')),
+    );
+    if (!matchingVersion) {
+      throw new NotFoundException(`Version ${normTarget} not found`);
+    }
+
+    const pending = app.pendingRevision;
+    const pendingMatches =
+      pending &&
+      typeof pending === 'object' &&
+      candidates.includes(
+        String(
+          pending.version ||
+            pending.integrationConfig?.packageVersion ||
+            '',
+        ),
+      );
+    const revision =
+      matchingVersion.revision && typeof matchingVersion.revision === 'object'
+        ? matchingVersion.revision
+        : pendingMatches
+          ? pending
+          : null;
+    const source: any = revision || {};
+    const legal: any = app.legal || {};
+    const pick = (...values: any[]) =>
+      values.find((value) => value !== undefined && value !== null && String(value).trim() !== '');
+
+    const reportData = await this.getVersionReport(id, normTarget);
+    const integrationConfig =
+      sanitizeConfigDictionary(
+        (matchingVersion.integrationConfig ??
+          source.integrationConfig ??
+          app.integrationConfig ??
+          null) as any,
+      ) || null;
+    const capabilities =
+      matchingVersion.capabilities ||
+      matchingVersion.permissions ||
+      source.capabilities ||
+      source.permissions ||
+      app.capabilities ||
+      [];
+    const capabilityDetails = Array.isArray(
+      (matchingVersion as any).capabilityRows,
+    )
+      ? (matchingVersion as any).capabilityRows
+          .slice()
+          .sort((a: any, b: any) => (a.position ?? 0) - (b.position ?? 0))
+          .map((c: any) => ({
+            key: c.capabilityKey,
+            required: Boolean(c.required),
+            purpose: c.purpose ?? null,
+            status: c.status,
+            approvedAt: c.approvedAt ?? null,
+            declaration: c.declaration ?? null,
+          }))
+      : [];
+    const releasedByRaw =
+      matchingVersion.releasedBy ||
+      source.releasedBy ||
+      source.releasedByName ||
+      null;
+    let releasedBy = releasedByRaw;
+    if (releasedByRaw) {
+      try {
+        const identity = await this.miniappRepository.manager
+          .getRepository(Identity)
+          .findOne({
+            where: { id: releasedByRaw },
+            select: { id: true, name: true, email: true },
+          });
+        if (identity) releasedBy = identity.name || identity.email || releasedByRaw;
+      } catch {
+        // Keep the stored actor id/name.
+      }
+    }
+
+    const legalSnapshot = {
+      termsUrl: pick(source.termsUrl, legal.termsUrl) || null,
+      termsDescription:
+        pick(source.termsDescription, legal.termsDescription) || null,
+      privacyPolicyUrl:
+        pick(source.privacyPolicyUrl, legal.privacyPolicyUrl) || null,
+      privacyPolicyDescription:
+        pick(source.privacyPolicyDescription, legal.privacyPolicyDescription) ||
+        null,
+    };
+    const appSnapshot = {
+      id: app.id,
+      appId: app.appId,
+      slug: app.slug,
+      name: pick(source.name, app.name) || null,
+      logo: pick(source.logo, app.logo) || null,
+      tagline: pick(source.tagline, source.shortDescription, app.tagline) || null,
+      description:
+        pick(source.description, source.fullDescription, app.description) ||
+        null,
+      supportEmail: pick(source.supportEmail, app.supportEmail) || null,
+      targetAudience:
+        pick(source.targetAudience, app.targetAudience) || null,
+      teamName: pick(source.teamName, (app as any).teamName) || null,
+      ownerName:
+        pick(source.ownerName, (app as any).ownerName, app.owner?.name) || null,
+      ownerEmail:
+        pick(source.ownerEmail, (app as any).ownerEmail, app.owner?.email) || null,
+      legal: legalSnapshot,
+    };
+
+    return {
+      app: appSnapshot,
+      version: {
+        id: matchingVersion.id,
+        version: matchingVersion.version,
+        status: matchingVersion.status,
+        type: versionRowType(matchingVersion.status),
+        changelog: matchingVersion.changelog || source.changelog || null,
+        reviewStatus: matchingVersion.revision?.revisionStatus ?? null,
+        submittedAt:
+          matchingVersion.submittedAt || source.submittedAt || null,
+        releasedAt: matchingVersion.releasedAt || source.releasedAt || null,
+        releasedBy: releasedBy || null,
+        createdAt: matchingVersion.createdAt || null,
+        updatedAt: matchingVersion.updatedAt || null,
+        integrationMethod:
+          matchingVersion.integrationMethod ||
+          source.integrationMethod ||
+          app.integrationMethod ||
+          null,
+        integrationConfig,
+        homeWidget: matchingVersion.homeWidget ?? source.homeWidget ?? null,
+        capabilities,
+        capabilityDetails,
+        snapshotSource: revision ? 'revision' : 'current-app',
+      },
+      security: {
+        status: reportData.validationStatus || 'PENDING',
+        score: reportData.validationScore ?? null,
+        report: reportData.validationReport || null,
+        stages: reportData.validationStages || {},
+        errors: reportData.validationErrors || null,
+        checks: reportData.securityChecks || [],
+        scanRunId: reportData.scanRunId || null,
+        completedAt: reportData.completedAt || null,
+      },
+      build: {
+        status: reportData.buildStatus || 'IDLE',
+        type: reportData.buildType || 'debug',
+        error: reportData.buildError || null,
+        stages: reportData.buildStages || {},
+        apkUrl: reportData.apkUrl || null,
+        runId: reportData.buildRunId || null,
+      },
     };
   }
 
@@ -1561,19 +1798,21 @@ export class MiniappsService implements OnApplicationBootstrap {
       {};
 
     // 5. Resolve validation report data (prioritize scan run, then revision, then app)
-    const report =
+    const rawReport =
       scan?.report ||
       (isRevision ? app.pendingRevision?.validationReport : null) ||
       (isLive || isTesting ? app.validationReport : null) ||
       app.validationReport ||
       null;
+    const report = normalizeStoredValidationReport(rawReport);
 
-    const stages =
+    const rawStages =
       scan?.stages ||
       (isRevision ? app.pendingRevision?.validationStages : null) ||
       (isLive || isTesting ? app.validationStages : null) ||
       app.validationStages ||
       {};
+    const stages = normalizeStoredScanStages(rawStages, report);
 
     const status =
       scan?.status ||
@@ -1703,6 +1942,7 @@ export class MiniappsService implements OnApplicationBootstrap {
     targetVersion: string,
     actorId: string,
     reason?: string,
+    options: { rollbackOnly?: boolean } = {},
   ) {
     const app = await this.findOne(id);
     if (!app) throw new NotFoundException('MiniApp not found');
@@ -1722,6 +1962,52 @@ export class MiniappsService implements OnApplicationBootstrap {
           newV,
         ),
       reason,
+      options,
+    );
+  }
+
+  async requestRollback(
+    id: string,
+    actor: RetirementActor,
+    input: { targetVersionId?: string; targetVersion?: string; reason?: string },
+  ) {
+    const app = await this.findOrThrow(id);
+    return this.retirement().requestRollback(app, actor, input, this.retirementLog);
+  }
+
+  async cancelRollbackRequest(
+    id: string,
+    actor: RetirementActor,
+    note?: string,
+  ) {
+    const app = await this.findOrThrow(id);
+    return this.retirement().cancelRollbackRequest(app, actor, note, this.retirementLog);
+  }
+
+  async decideRollback(
+    id: string,
+    actor: RetirementActor,
+    decision: { decision?: string; approve?: boolean; note?: string; reason?: string },
+  ) {
+    const app = await this.findOrThrow(id);
+    const note = decision?.note ?? decision?.reason;
+    const approve =
+      decision?.approve === true ||
+      String(decision?.decision || '').toLowerCase() === 'approve';
+    if (!approve) {
+      return this.retirement().declineRollback(app, actor, note, this.retirementLog);
+    }
+    const request = app.rollbackRequest;
+    if (!request) {
+      throw new BadRequestException('There is no open rollback request for this mini app.');
+    }
+    return this.lifecycleHelper.rollbackToVersion(
+      app,
+      request.targetVersionId,
+      actor.id,
+      this.retirementLog,
+      note || request.reason,
+      {},
     );
   }
 

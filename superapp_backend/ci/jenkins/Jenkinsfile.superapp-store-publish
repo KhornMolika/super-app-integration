@@ -1,0 +1,543 @@
+// Super App Store Publishing Pipeline
+// Promotes a verified official Super App release to Google Play (AAB) or
+// Apple App Store / TestFlight (IPA). Store version name and build number are
+// supplied separately from the internal release tag so internal test/release
+// versions (v1.0.0 ... v2.0.0) never dictate store versions (e.g. 1.0.0 (1)).
+//
+// Triggered by the backend (JenkinsService.triggerStorePublish).
+// Final result posts to /release-assembly/store-publish-callback with x-callback-token.
+
+import groovy.json.JsonOutput
+
+def p(String name) {
+    def defaults = [
+        APP_NAME: 'superapp',
+        SOURCE_RELEASE_VERSION: '',
+        SOURCE_RELEASE_REF: '',
+        STORE_VERSION_NAME: '',
+        STORE_BUILD_NUMBER: '',
+        PLATFORM: 'ANDROID',
+        TRACK: 'internal',
+        CALLBACK_URL: '',
+        NEXUS_URL: '',
+        NEXUS_USER: 'admin',
+        NEXUS_PASSWORD: '',
+        API_BASE_URL: '',
+        MOBILE_REPO_URL: 'https://git.fintechcenterfsa.com/frontend/super-app.git',
+        GIT_CREDENTIALS_ID: 'git-action',
+        NATIVE_SDK_MANIFEST_URL: '',
+        FLUTTER_IMAGE: 'ghcr.io/cirruslabs/flutter:3.44.0',
+        PUB_GATEWAY_URL: 'https://app.fintechcenterfsa.com/pub',
+        PRIVATE_GIT_DEPS: '',
+        BUILD_CREDENTIALS_URL: '',
+        MINIAPPS_URL: '',
+        REQUIRE_NON_EMPTY_MINIAPPS: false,
+        PLAY_SERVICE_ACCOUNT_CREDENTIALS_ID: 'google-play-json-key',
+        APP_STORE_CONNECT_API_KEY_CREDENTIALS_ID: 'app-store-connect-api-key',
+        APP_STORE_CONNECT_KEY_ID: '',
+        APP_STORE_CONNECT_ISSUER_ID: '',
+    ]
+    def v = params[name]
+    return (v == null || v == '') ? defaults[name] : v
+}
+
+def privateGitDeps() {
+    def deps = []
+    for (entry in (p('PRIVATE_GIT_DEPS') ?: '').split(',')) {
+        def e = entry.trim()
+        if (!e) continue
+        def parts = e.split('=', 2)
+        if (parts.length != 2 || !(parts[0] ==~ /https:\/\/github\.com\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\.git/) || !(parts[1] ==~ /[A-Za-z0-9._-]+/)) {
+            error("Invalid PRIVATE_GIT_DEPS entry: ${e}")
+        }
+        deps << [url: parts[0], cred: parts[1]]
+    }
+    return deps
+}
+
+def withBuildType(String url) {
+    if (!url) return url
+    return url + (url.contains('?') ? '&' : '?') + 'buildType=release'
+}
+
+def gitCredentialsUrl() {
+    def explicit = (p('BUILD_CREDENTIALS_URL') ?: '').trim()
+    if (explicit) return explicit
+    def base = (params.CALLBACK_URL ?: '').trim()
+    return base ? base.replaceAll('/store-publish-callback/?$', '/build-git-credentials') : ''
+}
+
+def miniAppsUrl() {
+    def explicit = (p('MINIAPPS_URL') ?: '').trim()
+    if (explicit) return explicit
+    def base = (params.CALLBACK_URL ?: '').trim()
+    return base ? base.replaceAll('/store-publish-callback/?$', '/build-miniapps') : ''
+}
+
+def nativeSdkManifestUrl() {
+    def explicit = (p('NATIVE_SDK_MANIFEST_URL') ?: '').trim()
+    if (explicit) return explicit
+    def base = (params.CALLBACK_URL ?: '').trim()
+    return base ? base.replaceAll('/store-publish-callback/?$', '/native-sdk-manifest') : ''
+}
+
+def syncMiniApps() {
+    def url = miniAppsUrl()
+    if (!url) {
+        error('Missing backend URL (CALLBACK_URL or MINIAPPS_URL); refusing to build with stale committed mini apps.')
+    }
+    withEnv([
+        "MINIAPPS_LIST_URL=${withBuildType(url)}",
+        "FLUTTER_IMAGE=${p('FLUTTER_IMAGE')}",
+        "REQUIRE_NON_EMPTY_MINIAPPS=${p('REQUIRE_NON_EMPTY_MINIAPPS') ? 'true' : 'false'}"
+    ]) {
+        sh '''#!/usr/bin/env bash
+            set -e +x
+            LIST="$WORKSPACE/build-miniapps.json"
+            rm -f "$LIST"
+            code=$(curl -sS --max-time 30 -o "$LIST" -w '%{http_code}' \
+                -H "x-callback-token: ${CALLBACK_TOKEN:-}" "$MINIAPPS_LIST_URL") || code=error
+            if [ "$code" != "200" ]; then
+                echo "Could not read the mini app list from $MINIAPPS_LIST_URL (HTTP $code)"; exit 1
+            fi
+            if [ ! -f "$MOBILE_DIR/tool/sync_miniapps.dart" ]; then
+                echo "ERROR: $MOBILE_DIR/tool/sync_miniapps.dart is missing on branch; refusing to build stale committed mini apps"; exit 1
+            fi
+            node -e '
+                const fs = require("fs");
+                const plan = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+                if (!Array.isArray(plan.packages)) {
+                    console.error("ERROR: build-miniapps.json missing packages array");
+                    process.exit(1);
+                }
+                if (typeof plan.registryDart !== "string" || !plan.registryDart.startsWith("// AUTO-GENERATED")) {
+                    console.error("ERROR: build-miniapps.json registryDart is missing or invalid");
+                    process.exit(1);
+                }
+                const skipped = Array.isArray(plan.skipped) ? plan.skipped : [];
+                if (skipped.length > 0) {
+                    console.error("ERROR: release build dropped " + skipped.length + " mini app(s): " + JSON.stringify(skipped));
+                    process.exit(1);
+                }
+                if (process.env.REQUIRE_NON_EMPTY_MINIAPPS === "true" && plan.packages.length === 0) {
+                    console.error("ERROR: REQUIRE_NON_EMPTY_MINIAPPS=true and plan.packages is empty");
+                    process.exit(1);
+                }
+            ' "$LIST"
+            export STRICT_FLAG=""
+            if grep -q -- '--strict' "$MOBILE_DIR/tool/sync_miniapps.dart"; then
+                export STRICT_FLAG="--strict"
+            fi
+            SELF=$(cat /etc/hostname)
+            if docker inspect "$SELF" >/dev/null 2>&1; then MOUNT="--volumes-from $SELF"
+            else MOUNT="-v $WORKSPACE:$WORKSPACE"; fi
+            docker run --rm $MOUNT -w "$WORKSPACE" -e WORKSPACE -e MOBILE_DIR -e STRICT_FLAG -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
+                "$FLUTTER_IMAGE" bash -ec '
+                    trap "chown -R $HOST_UID:$HOST_GID $MOBILE_DIR 2>/dev/null || true" EXIT
+                    dart run "$MOBILE_DIR/tool/sync_miniapps.dart" $STRICT_FLAG "$WORKSPACE/build-miniapps.json" "$MOBILE_DIR"
+                '
+            echo "Mini app packages synchronized for store publish build."
+        '''
+    }
+    if (fileExists('build-miniapps.json')) archiveArtifacts artifacts: 'build-miniapps.json', fingerprint: true
+}
+
+def syncNativeSdks() {
+    def url = nativeSdkManifestUrl()
+    if (!url) {
+        error('Missing backend URL (CALLBACK_URL or NATIVE_SDK_MANIFEST_URL); refusing to build without Native SDK manifest.')
+    }
+    withEnv(["MANIFEST_URL=${withBuildType(url)}"]) {
+        sh '''#!/usr/bin/env bash
+            set -e +x
+            JSON="$MOBILE_DIR/native_sdks.json"
+            rm -f "$JSON"
+            code=$(curl -sS --max-time 30 -o "$JSON" -w '%{http_code}' \
+                -H "x-callback-token: ${CALLBACK_TOKEN:-}" "$MANIFEST_URL") || code=error
+            if [ "$code" != "200" ]; then
+                echo "Could not read native SDK manifest from $MANIFEST_URL (HTTP $code)"; rm -f "$JSON"; exit 1
+            fi
+            echo "Native SDK libraries in this store build:"
+            cat "$JSON"; echo
+        '''
+    }
+    if (fileExists("${env.MOBILE_DIR}/native_sdks.json")) archiveArtifacts artifacts: "${env.MOBILE_DIR}/native_sdks.json", fingerprint: true
+}
+
+def gitConfigJs() {
+    return '''
+const fs = require('fs');
+const S = process.argv[2];
+const NL = String.fromCharCode(10), TAB = String.fromCharCode(9);
+const data = JSON.parse(fs.readFileSync(S + '/git-credentials.json', 'utf8'));
+let ssh = '', git = '', n = 0;
+for (const c of data.credentials || []) {
+  const i = n++;
+  const repoUrl = c.repoUrl || c.repositoryUrl;
+  const repoPath = c.path || (repoUrl ? repoUrl.replace(new RegExp('^https?://[^/]+/'), '') : '');
+  if (!repoUrl || !repoPath) {
+    console.error('Invalid git credential entry (missing repoUrl/path): ' + (c.appId || i));
+    process.exit(1);
+  }
+  const rawHost = c.host || (repoUrl.match(new RegExp('^https?://([^/:]+)')) || [])[1] || 'github.com';
+  if (c.type === 'token') {
+    if (!c.token) {
+      console.error('Invalid token git credential entry (missing token): ' + (c.appId || i));
+      process.exit(1);
+    }
+    git += '[url "https://oauth2:' + encodeURIComponent(c.token) + '@' + rawHost + '/' + repoPath + '"]' + NL + TAB + 'insteadOf = ' + repoUrl + NL;
+  } else if (c.type === 'ssh' || c.privateKey) {
+    if (!c.privateKey) {
+      console.error('Invalid ssh git credential entry (missing privateKey): ' + (c.appId || i));
+      process.exit(1);
+    }
+    const keyBody = c.privateKey.endsWith(NL) ? c.privateKey : c.privateKey + NL;
+    fs.writeFileSync(S + '/app_key_' + i, keyBody, { mode: 0o600 });
+    let hostLines;
+    if (rawHost === 'github.com') {
+      hostLines = ['Host app-dep-' + i, '  HostName ssh.github.com', '  Port 443'];
+    } else if (rawHost === 'gitlab.com') {
+      hostLines = ['Host app-dep-' + i, '  HostName altssh.gitlab.com', '  Port 443'];
+    } else {
+      hostLines = ['Host app-dep-' + i, '  HostName ' + rawHost];
+    }
+    hostLines.push('  User git', '  IdentityFile ' + S + '/app_key_' + i,
+                   '  IdentitiesOnly yes', '  StrictHostKeyChecking accept-new', '  UserKnownHostsFile ' + S + '/known_hosts', '');
+    ssh += hostLines.join(NL);
+    const sshRepoPath = repoPath.endsWith('.git') ? repoPath : repoPath + '.git';
+    git += '[url "app-dep-' + i + ':' + sshRepoPath + '"]' + NL + TAB + 'insteadOf = ' + repoUrl + NL;
+  } else {
+    console.error('Invalid git credential entry type (' + c.type + '): ' + (c.appId || i));
+    process.exit(1);
+  }
+  console.log('Private repository for ' + (c.appId || i) + ': ' + repoUrl + ' (' + c.type + ')');
+}
+fs.appendFileSync(S + '/ssh_config', ssh, { mode: 0o600 });
+fs.appendFileSync(S + '/gitconfig', git, { mode: 0o600 });
+const skipped = Array.isArray(data.skipped) ? data.skipped : [];
+for (const s of skipped) console.log('WARNING: ' + s.appId + ': ' + s.reason);
+if (skipped.length > 0) {
+  console.error('ERROR: build-git-credentials skipped ' + skipped.length + ' repository(ies) in release mode');
+  process.exit(1);
+}
+console.log('Private mini app repositories: ' + n);
+'''
+}
+
+def withPrivateGitDeps(Closure body) {
+    def deps = privateGitDeps()
+    def credsUrl = gitCredentialsUrl()
+    if (!deps && !credsUrl) { body(); return }
+
+    def bindings = []
+    def list = []
+    deps.eachWithIndex { d, i ->
+        bindings << sshUserPrivateKey(credentialsId: d.cred, keyFileVariable: "GIT_DEP_KEY_${i}")
+        list << "${i}|${d.url}"
+    }
+
+    sh 'S="$WORKSPACE/.ci-secrets"; rm -rf "$S"; mkdir -p "$S"; chmod 700 "$S"; : > "$S/ssh_config"; : > "$S/gitconfig"; chmod 600 "$S/ssh_config" "$S/gitconfig"'
+    try {
+        if (credsUrl) {
+            writeFile file: '.ci-secrets/write-git-config.js', text: gitConfigJs()
+            withEnv(["GIT_CREDS_URL=${withBuildType(credsUrl)}"]) {
+                sh '''#!/usr/bin/env bash
+                    set -e +x
+                    S="$WORKSPACE/.ci-secrets"
+                    code=$(curl -sS --max-time 30 -o "$S/git-credentials.json" -w '%{http_code}' \
+                        -H "x-callback-token: ${CALLBACK_TOKEN:-}" "$GIT_CREDS_URL") || code=error
+                    chmod 600 "$S/git-credentials.json" 2>/dev/null || true
+                    if [ "$code" = "200" ]; then
+                        node "$S/write-git-config.js" "$S"
+                    else
+                        echo "Could not read private repository keys from $GIT_CREDS_URL (HTTP $code)"; exit 1
+                    fi
+                    rm -f "$S/git-credentials.json"
+                '''
+            }
+        }
+        if (deps) {
+            withCredentials(bindings) {
+                withEnv(["GIT_DEP_LIST=${list.join('\n')}"]) {
+                    sh '''#!/usr/bin/env bash
+                        set -e +x
+                        S="$WORKSPACE/.ci-secrets"
+                        printf '%s\\n' "$GIT_DEP_LIST" | while IFS='|' read -r i url; do
+                            [ -n "$url" ] || continue
+                            cp "$(printenv "GIT_DEP_KEY_$i")" "$S/jk_key_$i"; chmod 600 "$S/jk_key_$i"
+                            printf 'Host jk-dep-%s\\n  HostName ssh.github.com\\n  Port 443\\n  User git\\n  IdentityFile %s\\n  IdentitiesOnly yes\\n  StrictHostKeyChecking accept-new\\n  UserKnownHostsFile %s/known_hosts\\n' "$i" "$S/jk_key_$i" "$S" >> "$S/ssh_config"
+                            printf '[url "jk-dep-%s:%s"]\\n\\tinsteadOf = %s\\n' "$i" "${url#https://github.com/}" "$url" >> "$S/gitconfig"
+                        done
+                    '''
+                }
+            }
+        }
+        body()
+    } finally {
+        sh 'rm -rf "$WORKSPACE/.ci-secrets"'
+    }
+}
+
+def callbackBase() { return (params.CALLBACK_URL ?: '').trim() }
+
+def postJson(String url, Map body) {
+    if (!url) return
+    writeFile file: '.callback-body.json', text: JsonOutput.toJson(body)
+    withEnv(["POST_URL=${url}"]) {
+        sh '''#!/usr/bin/env bash
+            set +x
+            code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 30 -X POST "$POST_URL" \
+                -H 'Content-Type: application/json' -H "x-callback-token: ${CALLBACK_TOKEN:-}" \
+                --data @.callback-body.json) || code=error
+            echo "Callback $(basename "$POST_URL"): HTTP $code"
+            rm -f .callback-body.json
+        '''
+    }
+}
+
+def validateParams() {
+    if (!(params.APP_NAME ==~ /[A-Za-z0-9._-]{1,64}/)) { error("Invalid APP_NAME") }
+    if (!(params.SOURCE_RELEASE_VERSION ==~ /v?\d+\.\d+\.\d+/)) { error("Invalid SOURCE_RELEASE_VERSION (expected an official release tag like v2.0.0)") }
+    if (!(params.SOURCE_RELEASE_REF ==~ /[0-9a-fA-F]{40}/)) { error("Invalid SOURCE_RELEASE_REF (expected the full 40-character release commit SHA)") }
+    if (!(params.STORE_VERSION_NAME ==~ /\d+\.\d+\.\d+/)) { error("Invalid STORE_VERSION_NAME (expected x.y.z like 1.0.0, without a leading v)") }
+    if (!(params.STORE_BUILD_NUMBER ==~ /[1-9]\d*/)) { error("Invalid STORE_BUILD_NUMBER (expected a positive integer)") }
+    if (!(params.PLATFORM in ['ANDROID', 'IOS'])) { error("Invalid PLATFORM (expected ANDROID or IOS)") }
+    if (params.PLATFORM == 'ANDROID' && !(params.TRACK in ['internal', 'alpha', 'beta', 'production'])) { error("Invalid Android TRACK") }
+    if (params.PLATFORM == 'IOS' && !(params.TRACK in ['testflight', 'appstore'])) { error("Invalid iOS TRACK") }
+    if (!(p('MOBILE_REPO_URL') ==~ /https:\/\/[A-Za-z0-9._:\/-]+\.git/)) { error("Invalid MOBILE_REPO_URL") }
+    if (!(p('API_BASE_URL') ==~ /https:\/\/[A-Za-z0-9._:\/~%-]+/)) { error("API_BASE_URL must be an https:// URL for store publishing") }
+}
+
+pipeline {
+    agent any
+
+    options {
+        disableConcurrentBuilds()
+        timeout(time: 90, unit: 'MINUTES')
+    }
+
+    parameters {
+        string(name: 'APP_NAME', defaultValue: 'superapp', description: 'Application name')
+        string(name: 'SOURCE_RELEASE_VERSION', defaultValue: '', description: 'Verified internal official release tag used as source (e.g. v2.0.0)')
+        string(name: 'SOURCE_RELEASE_REF', defaultValue: '', description: 'Exact Git commit SHA of the verified official release (40 hex chars)')
+        string(name: 'STORE_VERSION_NAME', defaultValue: '', description: 'Store marketing version, x.y.z without leading v (e.g. 1.0.0)')
+        string(name: 'STORE_BUILD_NUMBER', defaultValue: '', description: 'Monotonic store build number (Play versionCode / Apple CFBundleVersion)')
+        choice(name: 'PLATFORM', choices: ['ANDROID', 'IOS'], description: 'Store platform')
+        choice(name: 'TRACK', choices: ['internal', 'alpha', 'beta', 'production', 'testflight', 'appstore'], description: 'Store destination/track (track validity is platform-specific)')
+        string(name: 'CALLBACK_URL', defaultValue: '', description: 'Backend .../release-assembly/store-publish-callback URL')
+        string(name: 'CALLBACK_TOKEN', defaultValue: '', description: 'Sent as x-callback-token')
+        string(name: 'NEXUS_URL', defaultValue: 'https://app.fintechcenterfsa.com/nexus', description: 'Sonatype Nexus URL')
+        string(name: 'NEXUS_USER', defaultValue: 'admin', description: 'Nexus user')
+        password(name: 'NEXUS_PASSWORD', defaultValue: '', description: 'Nexus password')
+        string(name: 'API_BASE_URL', defaultValue: '', description: 'Production HTTPS API URL baked into the app')
+        string(name: 'MOBILE_REPO_URL', defaultValue: 'https://git.fintechcenterfsa.com/frontend/super-app.git', description: 'Super App source repository')
+        string(name: 'GIT_CREDENTIALS_ID', defaultValue: 'git-action', description: 'Jenkins credential for MOBILE_REPO_URL')
+        string(name: 'NATIVE_SDK_MANIFEST_URL', defaultValue: '', description: 'Native SDK list URL')
+        string(name: 'FLUTTER_IMAGE', defaultValue: 'ghcr.io/cirruslabs/flutter:3.44.0', description: 'Docker image with Flutter toolchain')
+        string(name: 'PUB_GATEWAY_URL', defaultValue: 'https://app.fintechcenterfsa.com/pub', description: 'Pub registry gateway')
+        string(name: 'PRIVATE_GIT_DEPS', defaultValue: '', description: 'Private Git dependencies')
+        string(name: 'BUILD_CREDENTIALS_URL', defaultValue: '', description: 'Backend credentials URL')
+        string(name: 'MINIAPPS_URL', defaultValue: '', description: 'Backend build-miniapps URL')
+        booleanParam(name: 'REQUIRE_NON_EMPTY_MINIAPPS', defaultValue: false, description: 'Fail if build-miniapps.json packages array is empty')
+        string(name: 'PLAY_SERVICE_ACCOUNT_CREDENTIALS_ID', defaultValue: 'google-play-json-key', description: 'Jenkins secret file credential for Google Play service account JSON')
+        string(name: 'ANDROID_KEYSTORE_CREDENTIALS_ID', defaultValue: '', description: 'Optional Jenkins secret file credential for the Android release keystore; when set, its file is copied into the container and overrides ANDROID_KEYSTORE_PATH')
+        string(name: 'APP_STORE_CONNECT_API_KEY_CREDENTIALS_ID', defaultValue: 'app-store-connect-api-key', description: 'Jenkins secret file credential for the App Store Connect API key (.p8)')
+        string(name: 'APP_STORE_CONNECT_KEY_ID', defaultValue: '', description: 'App Store Connect API key ID')
+        string(name: 'APP_STORE_CONNECT_ISSUER_ID', defaultValue: '', description: 'App Store Connect API issuer ID')
+    }
+
+    environment {
+        MOBILE_DIR = 'mobile'
+    }
+
+    stages {
+        stage('1. Pre-Flight & Source Checkout') {
+            steps {
+                script {
+                    validateParams()
+                    echo "Starting Store Publish: ${params.PLATFORM} storeVersion=${params.STORE_VERSION_NAME} build=${params.STORE_BUILD_NUMBER} from internal release ${params.SOURCE_RELEASE_VERSION} commit=${params.SOURCE_RELEASE_REF} track=${params.TRACK}"
+                    def sourceRef = params.SOURCE_RELEASE_REF.trim()
+                    dir(env.MOBILE_DIR) {
+                        checkout([$class: 'GitSCM',
+                            branches: [[name: sourceRef]],
+                            userRemoteConfigs: [[url: p('MOBILE_REPO_URL'), credentialsId: p('GIT_CREDENTIALS_ID')]],
+                            extensions: [[$class: 'CleanBeforeCheckout']]])
+                    }
+                    def checkedCommit = sh(returnStdout: true, script: "git -C ${env.MOBILE_DIR} rev-parse HEAD").trim()
+                    if (checkedCommit.toLowerCase() != sourceRef.toLowerCase()) {
+                        error("Checked out commit ${checkedCommit} does not match SOURCE_RELEASE_REF ${sourceRef}")
+                    }
+                    syncMiniApps()
+                    syncNativeSdks()
+                    def local = sh(returnStdout: true, script: "grep -nE 'url: *https?://(localhost|127\\.0\\.0\\.1|10\\.0\\.2\\.2|host\\.docker\\.internal)' ${env.MOBILE_DIR}/pubspec.yaml || true").trim()
+                    if (local) {
+                        error("pubspec.yaml uses a package registry on a developer PC, which this build cannot reach:\n${local}")
+                    }
+                }
+            }
+        }
+
+        stage('2. Compile & Upload Store Binary') {
+            steps {
+                script {
+                    withPrivateGitDeps {
+                        withEnv([
+                            "FLUTTER_IMAGE=${p('FLUTTER_IMAGE')}",
+                            "PUB_GATEWAY_URL=${p('PUB_GATEWAY_URL')}",
+                            "API_BASE_URL=${p('API_BASE_URL')}",
+                        ]) {
+                            def compileAndPackage = {
+                            sh '''#!/usr/bin/env bash
+                                set -e +x
+                                S="$WORKSPACE/.ci-secrets"
+                                if [ -f "$S/gitconfig" ]; then
+                                    export GIT_SSH_COMMAND="ssh -F $S/ssh_config" GIT_DEPS_CONFIG="$S/gitconfig"
+                                fi
+                                export FSA_PUB_TOKEN="${CALLBACK_TOKEN:-}"
+                                CACHE_DIR="$WORKSPACE/.ci-cache"
+                                mkdir -p "$CACHE_DIR/pub" "$CACHE_DIR/gradle" "$CACHE_DIR/signing"
+                                SELF=$(cat /etc/hostname)
+                                if docker inspect "$SELF" >/dev/null 2>&1; then MOUNT="--volumes-from $SELF"
+                                else MOUNT="-v $WORKSPACE:$WORKSPACE"; fi
+
+                                if [ "$PLATFORM" = "ANDROID" ]; then
+                                    KEYSTORE_PATH="${ANDROID_KEYSTORE_PATH:-}"
+                                    if [ -n "${STORE_KEYSTORE_FILE:-}" ]; then
+                                        cp "$STORE_KEYSTORE_FILE" "$CACHE_DIR/signing/release.keystore"
+                                        chmod 600 "$CACHE_DIR/signing/release.keystore"
+                                        KEYSTORE_PATH="$CACHE_DIR/signing/release.keystore"
+                                    fi
+                                    if [ -z "$KEYSTORE_PATH" ]; then
+                                        echo "ERROR: Android release signing is not configured. Bind ANDROID_KEYSTORE_CREDENTIALS_ID or set ANDROID_KEYSTORE_PATH/ANDROID_KEYSTORE_PASSWORD/ANDROID_KEY_ALIAS/ANDROID_KEY_PASSWORD on the Jenkins agent."
+                                        exit 1
+                                    fi
+                                    docker run --rm $MOUNT -w "$WORKSPACE/$MOBILE_DIR" \
+                                        --memory 6g --cpus 2 \
+                                        -e PUB_CACHE="$CACHE_DIR/pub" -e GRADLE_USER_HOME="$CACHE_DIR/gradle" \
+                                        -e GRADLE_OPTS="-Dorg.gradle.daemon=false -Dorg.gradle.jvmargs=-Xmx3g -Djava.net.preferIPv4Stack=true" \
+                                        -e NEXUS_URL -e NEXUS_USER -e NEXUS_PASSWORD -e API_BASE_URL \
+                                        -e STORE_VERSION_NAME -e STORE_BUILD_NUMBER -e SUPERAPP_BUILD=release \
+                                        -e REQUIRE_RELEASE_SIGNING=true \
+                                        -e ANDROID_KEYSTORE_PATH="$KEYSTORE_PATH" \
+                                        -e ANDROID_KEYSTORE_PASSWORD -e ANDROID_KEY_ALIAS -e ANDROID_KEY_PASSWORD \
+                                        -e GIT_SSH_COMMAND -e GIT_DEPS_CONFIG -e FSA_PUB_TOKEN -e PUB_GATEWAY_URL \
+                                        -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
+                                        "$FLUTTER_IMAGE" bash -ec '
+                                            trap "chown -R $HOST_UID:$HOST_GID . $PUB_CACHE $GRADLE_USER_HOME 2>/dev/null || true" EXIT
+                                            mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh" && touch "$HOME/.ssh/config" "$HOME/.gitconfig"
+                                            git config --global --add safe.directory "*"
+                                            if [ -n "${GIT_DEPS_CONFIG:-}" ]; then git config --global include.path "$GIT_DEPS_CONFIG"; fi
+                                            if [ -n "${FSA_PUB_TOKEN:-}" ]; then dart pub token add "$PUB_GATEWAY_URL" --env-var FSA_PUB_TOKEN; fi
+                                            rm -f "$GRADLE_USER_HOME/gradle.properties"
+                                            flutter --version
+                                            flutter pub get
+                                            flutter build appbundle --release \
+                                                --build-name="$STORE_VERSION_NAME" \
+                                                --build-number="$STORE_BUILD_NUMBER" \
+                                                --dart-define=SUPERAPP_BUILD=release \
+                                                --dart-define=API_BASE_URL="$API_BASE_URL"
+                                        '
+                                    AAB="$MOBILE_DIR/build/app/outputs/bundle/release/app-release.aab"
+                                    test -s "$AAB" || { echo "ERROR: Store AAB was not generated at $AAB"; exit 1; }
+                                    ls -lh "$AAB"
+                                    echo "Built store AAB with versionName=$STORE_VERSION_NAME versionCode=$STORE_BUILD_NUMBER"
+                                elif [ "$PLATFORM" = "IOS" ]; then
+                                    if [ "$(uname -s)" != "Darwin" ]; then
+                                        echo "ERROR: iOS store publishing requires a macOS Jenkins agent with Xcode, CocoaPods and Fastlane (this agent is $(uname -s))."
+                                        exit 1
+                                    fi
+                                    export PUB_CACHE="$CACHE_DIR/pub" GRADLE_USER_HOME="$CACHE_DIR/gradle"
+                                    if [ -f "$S/gitconfig" ]; then git config --global include.path "$S/gitconfig"; fi
+                                    command -v flutter >/dev/null 2>&1 || { echo "ERROR: flutter is not installed on this macOS agent"; exit 1; }
+                                    cd "$MOBILE_DIR"
+                                    if [ -n "${FSA_PUB_TOKEN:-}" ]; then dart pub token add "$PUB_GATEWAY_URL" --env-var FSA_PUB_TOKEN || true; fi
+                                    flutter --version
+                                    flutter pub get
+                                    flutter build ipa --release \
+                                        --build-name="$STORE_VERSION_NAME" \
+                                        --build-number="$STORE_BUILD_NUMBER" \
+                                        --dart-define=SUPERAPP_BUILD=release \
+                                        --dart-define=API_BASE_URL="$API_BASE_URL"
+                                    IPA=$(ls build/ios/ipa/*.ipa 2>/dev/null | head -n1 || true)
+                                    test -s "$IPA" || { echo "ERROR: Store IPA was not generated"; exit 1; }
+                                    ls -lh "$IPA"
+                                fi
+                            '''
+                            }
+                            def keystoreCredsId = p('ANDROID_KEYSTORE_CREDENTIALS_ID')
+                            if (params.PLATFORM == 'ANDROID' && keystoreCredsId) {
+                                withCredentials([file(credentialsId: keystoreCredsId, variable: 'STORE_KEYSTORE_FILE')]) {
+                                    compileAndPackage()
+                                }
+                            } else {
+                                compileAndPackage()
+                            }
+
+                            if (params.PLATFORM == 'ANDROID') {
+                                def playCredsId = p('PLAY_SERVICE_ACCOUNT_CREDENTIALS_ID')
+                                withCredentials([file(credentialsId: playCredsId, variable: 'PLAY_SERVICE_ACCOUNT_JSON')]) {
+                                    sh '''#!/usr/bin/env bash
+                                        set -e +x
+                                        command -v fastlane >/dev/null 2>&1 || { echo "ERROR: fastlane is not installed on the Jenkins agent"; exit 1; }
+                                        cd "$WORKSPACE/$MOBILE_DIR/android"
+                                        fastlane android deploy_store \
+                                            aab:"$WORKSPACE/$MOBILE_DIR/build/app/outputs/bundle/release/app-release.aab" \
+                                            track:"$TRACK" \
+                                            json_key:"$PLAY_SERVICE_ACCOUNT_JSON"
+                                    '''
+                                }
+                            } else {
+                                def ascCredsId = p('APP_STORE_CONNECT_API_KEY_CREDENTIALS_ID')
+                                withCredentials([file(credentialsId: ascCredsId, variable: 'ASC_KEY_FILEPATH')]) {
+                                    withEnv([
+                                        "ASC_KEY_ID=${p('APP_STORE_CONNECT_KEY_ID')}",
+                                        "ASC_ISSUER_ID=${p('APP_STORE_CONNECT_ISSUER_ID')}",
+                                    ]) {
+                                        sh '''#!/usr/bin/env bash
+                                            set -e +x
+                                            command -v fastlane >/dev/null 2>&1 || { echo "ERROR: fastlane is not installed on this macOS agent"; exit 1; }
+                                            if [ -z "${ASC_KEY_ID:-}" ] || [ -z "${ASC_ISSUER_ID:-}" ]; then
+                                                echo "WARNING: APP_STORE_CONNECT_KEY_ID / APP_STORE_CONNECT_ISSUER_ID not set; Fastlane will use its ambient App Store Connect authentication."
+                                            fi
+                                            IPA=$(ls "$WORKSPACE/$MOBILE_DIR"/build/ios/ipa/*.ipa 2>/dev/null | head -n1 || true)
+                                            cd "$WORKSPACE/$MOBILE_DIR/ios"
+                                            fastlane ios deploy_store ipa:"$IPA" track:"$TRACK"
+                                        '''
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    post {
+        success {
+            script {
+                postJson(callbackBase(), [
+                    sourceReleaseVersion: params.SOURCE_RELEASE_VERSION,
+                    storeVersionName: params.STORE_VERSION_NAME,
+                    storeBuildNumber: params.STORE_BUILD_NUMBER.toInteger(),
+                    platform: params.PLATFORM,
+                    status: 'COMPLETED',
+                    track: params.TRACK,
+                ])
+            }
+        }
+        failure {
+            script {
+                postJson(callbackBase(), [
+                    sourceReleaseVersion: params.SOURCE_RELEASE_VERSION,
+                    storeVersionName: params.STORE_VERSION_NAME,
+                    storeBuildNumber: params.STORE_BUILD_NUMBER.toInteger(),
+                    platform: params.PLATFORM,
+                    status: 'FAILED',
+                    track: params.TRACK,
+                    errorMessage: 'Store publish pipeline failed. Check the Jenkins console log.',
+                ])
+            }
+        }
+    }
+}

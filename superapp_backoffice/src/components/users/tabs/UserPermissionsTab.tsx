@@ -69,7 +69,6 @@ export function UserPermissionsTab({ user, roles = [] }: UserPermissionsTabProps
           'miniapp:update',
           'miniapp:submit',
           'miniapp:approve',
-          'miniapp:reject',
           'permission:read',
           'permission_proposal:read',
           'super_app:read',

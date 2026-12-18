@@ -24,7 +24,7 @@ export function UserAuditTab({
   const [logs, setLogs] = useState<AuditLog[]>(initialLogs || []);
   const [loading, setLoading] = useState(externalLoading ?? false);
   const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize, setPageSize] = useState(5);
+  const [pageSize, setPageSize] = useState(10);
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [actionFilter, setActionFilter] = useState('ALL');
@@ -32,9 +32,9 @@ export function UserAuditTab({
 
   const [paginationMeta, setPaginationMeta] = useState<PaginationMeta>({
     page: 1,
-    limit: 5,
+    limit: 10,
     totalItems: initialLogs?.length || 0,
-    totalPages: Math.max(1, Math.ceil((initialLogs?.length || 0) / 5)),
+    totalPages: Math.max(1, Math.ceil((initialLogs?.length || 0) / 10)),
     hasNextPage: false,
     hasPreviousPage: false,
   });

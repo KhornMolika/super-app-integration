@@ -383,7 +383,7 @@ export default function DownloadApkModal({
           {buildChannel === 'release' && releaseVersions.length === 0 && !loading && (
             <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-800 dark:text-amber-200 flex items-center gap-2.5">
               <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0" />
-              <span>No official Release Build APK has been published yet. Publish a release from the Releases page first.</span>
+              <span>No official Release Build APK has been published yet. Build an official release from Internal builds first.</span>
             </div>
           )}
           {/* Environment & Network Target Bar (Admin / Dev Mode) */}

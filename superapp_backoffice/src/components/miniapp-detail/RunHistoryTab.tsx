@@ -2,11 +2,12 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { miniappsApi } from '@/api';
+import { Pagination } from '@/components/ui/Pagination';
 import { forMiniApp, useLiveRefresh, type LiveMatch } from '@/lib/realtime';
 
 /**
- * Scan and build history of one mini app (mini_app_scans, mini_app_builds),
- * newest first. Neutral surfaces; color only on the status of each run.
+ * Security scan history of one mini app (mini_app_scans), newest first.
+ * Build runs belong to the Testing/pipeline workflow, not the Security page.
  */
 
 interface ScanRun {
@@ -23,22 +24,10 @@ interface ScanRun {
   createdAt: string;
 }
 
-interface BuildRun {
-  id: string;
-  version?: string | null;
-  buildType?: 'debug' | 'release' | null;
-  buildStatus: string;
-  buildStages?: Record<string, { name?: string; status?: string; details?: string }>;
-  buildError?: string | null;
-  startedAt?: string | null;
-  completedAt?: string | null;
-  createdAt: string;
-}
-
 interface Page<T> {
   rows: T[];
   page: number;
-  hasNext: boolean;
+  totalPages: number;
   total: number;
 }
 
@@ -142,89 +131,121 @@ function RunRow({
   );
 }
 
-function usePaged<T extends { id?: string }>(load: (page: number) => Promise<any>, live?: LiveMatch) {
-  const [state, setState] = useState<Page<T>>({ rows: [], page: 0, hasNext: false, total: 0 });
+function usePaged<T extends { id?: string }>(
+  load: (page: number) => Promise<any>,
+  live?: LiveMatch,
+) {
+  const [state, setState] = useState<Page<T>>({
+    rows: [],
+    page: 1,
+    totalPages: 1,
+    total: 0,
+  });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const fetchPage = useCallback(
-    async (page: number) => {
-      setLoading(true);
-      setError(null);
+    async (page: number, quiet = false) => {
+      if (!quiet) setLoading(true);
+      if (!quiet) setError(null);
       try {
         const res = await load(page);
         const rows: T[] = Array.isArray(res?.data) ? res.data : [];
         const meta = res?.meta || {};
-        setState((prev) => ({
-          rows: page === 1 ? rows : [...prev.rows, ...rows],
-          page,
-          hasNext: Boolean(meta.hasNextPage),
-          total: Number(meta.totalItems ?? rows.length),
-        }));
+        const total = Number(meta.totalItems ?? rows.length);
+        const totalPages = Math.max(
+          1,
+          Number(
+            meta.totalPages ?? Math.ceil(total / Number(meta.limit ?? PAGE_SIZE)),
+          ),
+        );
+        setState({
+          rows,
+          page: Math.min(Math.max(1, page), totalPages),
+          totalPages,
+          total,
+        });
       } catch (e: any) {
-        setError(e?.message || 'Could not load the history.');
+        if (!quiet) setError(e?.message || 'Could not load the history.');
       } finally {
-        setLoading(false);
+        if (!quiet) setLoading(false);
       }
     },
     [load],
   );
 
   useEffect(() => {
-    fetchPage(1);
+    void fetchPage(1);
   }, [fetchPage]);
 
-  // New or updated runs: re-read the first page quietly and keep pages already loaded
-  const refreshFirst = useCallback(async () => {
+  // New or updated runs: re-read the current page quietly
+  const refreshCurrent = useCallback(async () => {
     try {
-      const res = await load(1);
+      const res = await load(state.page);
       const rows: T[] = Array.isArray(res?.data) ? res.data : [];
       const meta = res?.meta || {};
-      setState((prev) => {
-        const ids = new Set(rows.map((r) => r.id));
-        return {
-          rows: [...rows, ...prev.rows.filter((r) => !ids.has(r.id))],
-          page: Math.max(prev.page, 1),
-          hasNext: prev.page > 1 ? prev.hasNext : Boolean(meta.hasNextPage),
-          total: Number(meta.totalItems ?? prev.total),
-        };
-      });
+      const total = Number(meta.totalItems ?? rows.length);
+      const totalPages = Math.max(
+        1,
+        Number(
+          meta.totalPages ?? Math.ceil(total / Number(meta.limit ?? PAGE_SIZE)),
+        ),
+      );
+      setState((prev) => ({
+        rows,
+        page: Math.min(prev.page, totalPages),
+        totalPages,
+        total,
+      }));
     } catch {
       // Keep what is shown
     }
-  }, [load]);
-  useLiveRefresh(live ?? [], refreshFirst, { enabled: Boolean(live) });
+  }, [load, state.page]);
+  useLiveRefresh(live ?? [], refreshCurrent, { enabled: Boolean(live) });
 
-  return { ...state, loading, error, more: () => fetchPage(state.page + 1), reload: () => fetchPage(1) };
+  return {
+    ...state,
+    loading,
+    error,
+    goToPage: (page: number) => {
+      if (page < 1 || page > state.totalPages || page === state.page || loading) return;
+      void fetchPage(page);
+    },
+    reload: () => fetchPage(state.page),
+  };
 }
 
 function Section({
   title,
+  page,
   total,
+  totalPages,
   loading,
   error,
   empty,
-  hasNext,
-  onMore,
+  onPageChange,
   onRetry,
   children,
 }: {
   title: string;
+  page: number;
   total: number;
+  totalPages: number;
   loading: boolean;
   error: string | null;
   empty: string;
-  hasNext: boolean;
-  onMore: () => void;
+  onPageChange: (page: number) => void;
   onRetry: () => void;
   children: React.ReactNode;
 }) {
   const isEmpty = !loading && !error && total === 0;
   return (
     <section className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
-      <header className="flex items-center justify-between px-4 py-3 border-b border-slate-200/70 dark:border-slate-800">
+      <header className="flex items-center justify-between gap-3 px-4 py-3 border-b border-slate-200/70 dark:border-slate-800">
         <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">{title}</h3>
-        <span className="text-xs text-slate-500 dark:text-slate-400">{total} run{total === 1 ? '' : 's'}</span>
+        <span className="text-xs text-slate-500 dark:text-slate-400">
+          {total} run{total === 1 ? '' : 's'}
+        </span>
       </header>
       {error ? (
         <div className="px-4 py-6 text-sm text-slate-600 dark:text-slate-300 flex flex-wrap items-center gap-3">
@@ -236,19 +257,19 @@ function Section({
       ) : isEmpty ? (
         <p className="px-4 py-6 text-sm text-slate-500 dark:text-slate-400">{empty}</p>
       ) : (
-        <ul>{children}</ul>
+        <ul className={loading ? 'opacity-60 transition-opacity' : ''}>{children}</ul>
       )}
-      {(hasNext || loading) && !error && (
-        <div className="px-4 py-3 border-t border-slate-200/70 dark:border-slate-800">
-          <button
-            type="button"
-            disabled={loading}
-            onClick={onMore}
-            className="text-xs font-semibold text-cyan-600 dark:text-cyan-400 hover:underline disabled:opacity-50"
-          >
-            {loading ? 'Loading...' : 'Show older runs'}
-          </button>
-        </div>
+      {!error && (
+        <Pagination
+          currentPage={page}
+          totalPages={totalPages}
+          totalItems={total}
+          pageSize={PAGE_SIZE}
+          onPageChange={onPageChange}
+          showTotal
+          disabled={loading}
+          className="border-t border-slate-200/70 dark:border-slate-800 px-4"
+        />
       )}
     </section>
   );
@@ -270,17 +291,7 @@ export function RunHistoryTab({ miniAppId, versionFilter }: { miniAppId: string;
       }),
     [miniAppId, activeVersionFilter],
   );
-  const loadBuilds = useCallback(
-    (page: number) =>
-      miniappsApi.getBuilds(miniAppId, {
-        page,
-        limit: PAGE_SIZE,
-        ...(activeVersionFilter ? { version: activeVersionFilter } : {}),
-      }),
-    [miniAppId, activeVersionFilter],
-  );
   const scans = usePaged<ScanRun>(loadScans, forMiniApp([miniAppId], ['scan', 'miniapp']));
-  const builds = usePaged<BuildRun>(loadBuilds, forMiniApp([miniAppId], ['build']));
 
   return (
     <div className="space-y-3">
@@ -301,15 +312,15 @@ export function RunHistoryTab({ miniAppId, versionFilter }: { miniAppId: string;
           </button>
         </div>
       )}
-      <div className="grid gap-4 lg:grid-cols-2">
       <Section
         title="Security scans"
+        page={scans.page}
         total={scans.total}
+        totalPages={scans.totalPages}
         loading={scans.loading}
         error={scans.error}
         empty="No scan has run yet. Submitting the app starts one."
-        hasNext={scans.hasNext}
-        onMore={scans.more}
+        onPageChange={scans.goToPage}
         onRetry={scans.reload}
       >
         {scans.rows.map((run) => {
@@ -346,39 +357,6 @@ export function RunHistoryTab({ miniAppId, versionFilter }: { miniAppId: string;
           );
         })}
       </Section>
-
-      <Section
-        title="Builds"
-        total={builds.total}
-        loading={builds.loading}
-        error={builds.error}
-        empty="No build has run yet. Starting a test build adds one here."
-        hasNext={builds.hasNext}
-        onMore={builds.more}
-        onRetry={builds.reload}
-      >
-        {builds.rows.map((run) => (
-          <RunRow
-            key={run.id}
-            status={run.buildStatus}
-            title={
-              <>
-                {run.version ? `Super App ${run.version}` : 'Version not recorded'}
-                {run.buildType && (
-                  <span className="ml-2 text-xs font-medium text-slate-500 dark:text-slate-400">
-                    {run.buildType === 'release' ? 'release build' : 'test build'}
-                  </span>
-                )}
-              </>
-            }
-            meta={[when(run.startedAt || run.createdAt), duration(run.startedAt, run.completedAt)].filter(Boolean).join(' · ')}
-          >
-            {run.buildError && <p className="text-xs text-rose-600 dark:text-rose-400 break-words">{run.buildError}</p>}
-            <Stages stages={run.buildStages} />
-          </RunRow>
-        ))}
-      </Section>
-    </div>
     </div>
   );
 }

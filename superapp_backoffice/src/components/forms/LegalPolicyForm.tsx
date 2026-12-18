@@ -18,7 +18,7 @@ export default function LegalPolicyForm({
   isEditable = true,
 }: LegalPolicyFormProps) {
   return (
-    <div className="space-y-4">
+    <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
       {/* 1. Terms of Service Field */}
       <LegalPolicyTabField
         title="Terms of Service"

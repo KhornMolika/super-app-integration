@@ -35,6 +35,10 @@ export class SuperAppCapability {
   @Column({ type: 'timestamptz', nullable: true })
   releasedAt?: Date | null;
 
+  /** Exact Super App source commit SHA recorded when the official release build succeeded. */
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  releaseCommitSha?: string | null;
+
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt!: Date;
 

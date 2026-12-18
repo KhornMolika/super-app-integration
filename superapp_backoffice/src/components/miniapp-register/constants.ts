@@ -2,20 +2,20 @@ import { IntegrationMethod, SourceType, CreateMiniAppDto } from '@/types/miniapp
 import { generateClientVerificationToken } from '@/components/forms/IntegrationForm';
 
 export const STEP_TITLES = [
-  'Basics',
-  'Terms & privacy',
+  'Basic Information',
   'Integration',
-  'Permissions',
-  'Security profile',
-  'Review & submit',
+  'Capabilities',
+  'Security & Compliance',
+  'Terms & Privacy',
+  'Review & Submit',
 ] as const;
 
 export const STEP_DESCRIPTIONS = [
   'Name, icon and description shown in the Super App.',
-  'Optional. Recommended before the app goes live.',
   'How the Super App runs your app.',
   'Device features your app needs, and why.',
   'Automated security gating configured for submission.',
+  'Optional. Recommended before the app goes live.',
   'Check everything, then submit for review.',
 ] as const;
 
@@ -23,9 +23,9 @@ export const TOTAL_STEPS = STEP_TITLES.length;
 
 /**
  * Validation sections (the numbers the validators use) behind each wizard
- * step: 1 basics, 2 terms & privacy, 3 integration, 4 permissions, 5 scans.
+ * step: 1 basics, 3 integration, 4 capabilities, 5 security, 2 terms & privacy.
  */
-export const STEP_SECTIONS: readonly (readonly number[])[] = [[1], [2], [3], [4], [5], []];
+export const STEP_SECTIONS: readonly (readonly number[])[] = [[1], [3], [4], [5], [2], []];
 
 /** The wizard step that shows a validation section. */
 export function stepOfSection(section: number): number {

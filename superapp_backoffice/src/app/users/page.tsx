@@ -48,7 +48,7 @@ function UsersContent() {
   const canManageUsers = can('user:manage');
   // Read initial query params from URL
   const initialPage = Math.max(1, parseInt(searchParams.get('page') || '1', 10));
-  const initialLimit = Math.max(1, parseInt(searchParams.get('limit') || '5', 10));
+  const initialLimit = Math.max(1, parseInt(searchParams.get('limit') || '10', 10));
   const initialSearch = searchParams.get('search') || '';
   const initialRole = searchParams.get('role') || 'ALL';
   const initialStatus = searchParams.get('status') || 'ALL';
@@ -459,10 +459,10 @@ function UsersContent() {
         if (isConsumer && userRoles.length === 0) {
           return (
             <span
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-semibold border border-sky-200 dark:border-sky-500/30 bg-sky-50 dark:bg-sky-500/10 text-sky-700 dark:text-sky-400 select-none"
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-semibold border border-purple-200 dark:border-purple-500/30 bg-purple-50 dark:bg-purple-500/10 text-purple-700 dark:text-purple-400 select-none"
               title="Mobile App User (Consumer)"
             >
-              <span className="w-1.5 h-1.5 rounded-full bg-sky-500" />
+              <span className="w-1.5 h-1.5 rounded-full bg-purple-500" />
               <span>Mobile User</span>
             </span>
           );

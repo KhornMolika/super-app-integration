@@ -191,7 +191,7 @@ erDiagram
 | Entity | Table | Purpose |
 |---|---|---|
 | `MiniApp` | `mini_apps` | Master MiniApp record (integration type, target audience, catalog `AppStatus`, `pendingRevision`) |
-| `MiniAppVersion` | `mini_app_versions` | Versioned release snapshots (`VersionStage`: `DRAFT` → `TEST_PASSED`, then `ACTIVE` → `PREVIOUS` → `DEPRECATED`) |
+| `MiniAppVersion` | `mini_app_versions` | Versioned release snapshots (`VersionStatus` working: `DRAFT` → `READY_TO_PUBLISH`, then released: `ACTIVE` → `PREVIOUS` → `DEPRECATED`) |
 | `MiniAppVersionCapability` | `mini_app_version_capabilities` | Declared & approved capabilities per `MiniAppVersion` |
 | `MiniAppCollaborator` | `mini_app_collaborators` | Per-MiniApp collaborator role assignments |
 | `MiniAppBuild` | `mini_app_builds` | Jenkins build records for Stage 1 (`debug`) / Stage 2 (`release`) (`buildStatus`: `IDLE`, `QUEUED`, `BUILDING`, `COMPLETED`, `FAILED`) |
@@ -202,8 +202,9 @@ erDiagram
 
 ### Key `MiniApp` Enums
 - **`AppStatus`** (`mini_apps.status` — catalog presence on phones): `DRAFT`, `LIVE`, `SUSPENDED`, `ARCHIVED`
-- **`VersionStage`** (`mini_app_versions.status` — working/review stages): `DRAFT`, `SUBMITTED`, `IN_REVIEW`, `CHANGES_REQUESTED`, `REJECTED`, `APPROVED`, `TESTING`, `TEST_PASSED`
-- **`MiniAppVersionStatus`** (full `mini_app_versions.status` taxonomy = `VersionStage` + released states): `DRAFT`, `SUBMITTED`, `IN_REVIEW`, `CHANGES_REQUESTED`, `REJECTED`, `APPROVED`, `TESTING`, `TEST_PASSED`, `ACTIVE`, `PREVIOUS`, `DEPRECATED`
+- **`VersionStatus`** (`mini_app_versions.status` — unified version lifecycle):
+  - **Working stages:** `DRAFT`, `PENDING_REVIEW`, `CHANGES_REQUESTED`, `TESTING`, `READY_TO_PUBLISH`
+  - **Released states:** `ACTIVE`, `PREVIOUS`, `DEPRECATED`
 - **`MiniAppTargetAudience`:** `PUBLIC`, `ALL_FSA_STAFF`, `ORGANIZATION_ONLY`
 - **`CollaboratorRole`:** `VIEWER`, `DEVELOPER`, `MAINTAINER`
 - **`MiniAppStatusEventType`:** `SUSPENDED`, `RESUMED`, `ARCHIVE_REQUESTED`, `ARCHIVE_DECLINED`, `ARCHIVED`, `RESTORED`
@@ -241,7 +242,7 @@ erDiagram
 | `id` | `uuid` | PK |
 | `miniAppId` | `uuid` | Indexed FK → `mini_apps.id` (`CASCADE`) |
 | `version` | `varchar` | Semantic version string |
-| `status` | `varchar` | Default `DRAFT` (`MiniAppVersionStatus`: `VersionStage` or `ACTIVE` / `PREVIOUS` / `DEPRECATED`) |
+| `status` | `varchar` | Default `DRAFT` (`VersionStatus` / `MiniAppVersionStatus`) |
 | `changelog` | `text` | Nullable |
 | `releasedAt` | `timestamptz` | Nullable |
 | `releasedBy` | `varchar` | Nullable |
@@ -319,7 +320,7 @@ erDiagram
 | `reason` | `text` | Nullable |
 | `actorId` | `varchar(64)` | Nullable (no FK; preserved if user is deleted) |
 | `actorName` | `varchar` | Nullable |
-| `previousAvailability` | `varchar(20)` | Nullable; restored on `RESUMED` |
+| `previousAvailability` | `varchar(20)` | Legacy only: kept on old `SUSPENDED`/`ARCHIVED` rows for read-back; never read for a decision (`Resume` always targets `LIVE`; `previousAppStatus` is derived as `everLive ? LIVE : null`, nothing stored). |
 | `createdAt` | `timestamptz` | Auto-managed |
 
 ### `MiniAppIssue` (`mini_app_issues`) & `MiniAppLegal` (`mini_app_legal`)

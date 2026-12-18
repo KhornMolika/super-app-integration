@@ -31,16 +31,10 @@ const DEFAULT_ROLE_OPTIONS: RoleOption[] = [
     desc: 'Manages the users, promotional banners, and mini apps of their own organization',
   },
   {
-    key: 'APP_REVIEWER',
-    label: 'App Reviewer & Auditor',
-    badge: 'Reviewer',
-    desc: 'Reviews MiniApp source code, bundle diffs, CycloneDX SBOMs, and approves/rejects submissions',
-  },
-  {
     key: 'PLATFORM_ADMIN',
     label: 'Platform Administrator',
     badge: 'Platform Admin',
-    desc: 'Operates ecosystem releases, partner organizations, and global settings',
+    desc: 'Reviews submissions, suspends or resumes mini apps, and operates partner organizations and global settings',
   },
   {
     key: 'SUPER_ADMIN',

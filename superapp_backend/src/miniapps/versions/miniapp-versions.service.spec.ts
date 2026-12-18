@@ -57,19 +57,19 @@ describe('MiniAppVersionsService: an app before its first release', () => {
     expect(versions[0]).toMatchObject({ version: '1.0.0', status: 'DRAFT' });
     expect(capsOf(versions[0].id)).toMatchObject([{ capabilityKey: 'camera', status: 'REQUESTED' }]);
 
-    app.lifecycleStatus = 'IN_REVIEW';
+    app.lifecycleStatus = 'PENDING_REVIEW';
     await svc.syncFromApp(app);
-    expect(versions[0].status).toBe('IN_REVIEW');
+    expect(versions[0].status).toBe('PENDING_REVIEW');
 
-    app.lifecycleStatus = 'APPROVED';
+    app.lifecycleStatus = 'TESTING';
     await svc.approveWorking(app, REVIEWER);
     expect(versions).toHaveLength(1);
-    expect(versions[0].status).toBe('APPROVED');
+    expect(versions[0].status).toBe('TESTING');
 
-    // A failed test build stays at APPROVED (the build run says it failed)
+    // A failed test build stays at TESTING (the build run says it failed)
     app.lifecycleStatus = 'BUILD_FAILED';
     await svc.syncFromApp(app);
-    expect(versions[0].status).toBe('APPROVED');
+    expect(versions[0].status).toBe('TESTING');
 
     app.lifecycleStatus = 'TESTING';
     await svc.syncFromApp(app);
@@ -144,13 +144,13 @@ describe('MiniAppVersionsService: a live app with a revision', () => {
     app.pendingRevision = {
       name: 'HR v2',
       integrationConfig: { url: 'https://hr.example/v2' },
-      revisionStatus: 'IN_REVIEW',
+      revisionStatus: 'PENDING_REVIEW',
       submittedAt: '2026-10-01T08:30:00.000Z',
     };
     await svc.persistRevision(app);
     const draft = versions.find((v) => v.status !== 'ACTIVE');
     expect(draft.revision).toEqual(app.pendingRevision);
-    expect(draft.status).toBe('IN_REVIEW');
+    expect(draft.status).toBe('PENDING_REVIEW');
     expect(draft.submittedAt).toEqual(new Date('2026-10-01T08:30:00.000Z'));
 
     // Changes requested: the same row follows, an unreadable date becomes null
@@ -194,17 +194,17 @@ describe('MiniAppVersionsService: a live app with a revision', () => {
     const { svc, versions } = setup();
     const app = liveApp();
     await svc.syncFromApp(app);
-    app.pendingRevision = { name: 'v2', revisionStatus: 'IN_REVIEW' };
+    app.pendingRevision = { name: 'v2', revisionStatus: 'PENDING_REVIEW' };
     await svc.persistRevision(app);
-    const draft = versions.find((v) => v.status === 'IN_REVIEW');
+    const draft = versions.find((v) => v.status === 'PENDING_REVIEW');
     const updatedAt = draft.revision;
-    app.pendingRevision = { name: 'v2', revisionStatus: 'IN_REVIEW' };
+    app.pendingRevision = { name: 'v2', revisionStatus: 'PENDING_REVIEW' };
     await svc.persistRevision(app);
     expect(draft.revision).toBe(updatedAt);
     // undefined = not loaded: nothing changes
     app.pendingRevision = undefined;
     await svc.persistRevision(app);
-    expect(versions.filter((v) => v.status === 'IN_REVIEW')).toHaveLength(1);
+    expect(versions.filter((v) => v.status === 'PENDING_REVIEW')).toHaveLength(1);
   });
 
   it('discarding the revision deletes its DRAFT row', async () => {
@@ -232,7 +232,7 @@ describe('MiniAppVersionsService: a live app with a revision', () => {
     expect(found?.capabilities).toEqual(['camera']);
     await svc.rollbackTo('a', found!.row.id);
     expect(versions.find((v) => v.version === '1.2.0').status).toBe('ACTIVE');
-    expect(versions.find((v) => v.version === '1.3.0').status).toBe('PREVIOUS');
+    expect(versions.find((v) => v.version === '1.3.0').status).toBe('DEPRECATED');
     expect(await svc.findReleased('a', '9.9.9')).toBeNull();
   });
 });
@@ -323,7 +323,7 @@ describe('Capabilities loaded from the version rows (no JSON columns)', () => {
     };
     expect(load([version('ACTIVE', 1, [cap('camera', 0)]), version('DRAFT', 2, [cap('nfc', 0)])])).toEqual(['camera']);
     expect(load([version('TESTING', 1, [cap('location', 0)]), version('PREVIOUS', 0, [cap('nfc', 0)])])).toEqual(['location']);
-    expect(load([version('IN_REVIEW', 1, [cap('camera', 0)])])).toEqual(['camera']);
+    expect(load([version('PENDING_REVIEW', 1, [cap('camera', 0)])])).toEqual(['camera']);
     expect(load([version('DRAFT', 1, [cap('nfc', 0)])])).toEqual(['nfc']);
     expect(load([])).toEqual([]);
     // Versions not loaded: left undefined so nothing is written over
@@ -404,9 +404,9 @@ describe('MiniAppVersionsService: integration on the version (step 4)', () => {
     const { svc, versions } = withApps();
     const app: any = { id: APP, lifecycleStatus: 'ACTIVE', currentReleaseVersion: '1.0.0', integrationMethod: 'WEBVIEW', integrationConfig: { url: 'https://v1' } };
     await svc.syncFromApp(app);
-    app.pendingRevision = { integrationConfig: { url: 'https://v2' }, revisionStatus: 'IN_REVIEW' };
+    app.pendingRevision = { integrationConfig: { url: 'https://v2' }, revisionStatus: 'PENDING_REVIEW' };
     await svc.persistRevision(app);
-    expect(versions.find((v) => v.status === 'IN_REVIEW').integrationConfig).toEqual({ url: 'https://v2' });
+    expect(versions.find((v) => v.status === 'PENDING_REVIEW').integrationConfig).toEqual({ url: 'https://v2' });
 
     const served = await svc.servingVersions([APP]);
     expect(served.get(APP)?.integration?.integrationConfig).toEqual({ url: 'https://v1' });
@@ -486,12 +486,12 @@ describe('MiniAppVersionsService.applyLifecycle (writes without a full save)', (
 
   it('moves the working row to the stage; the app status stays DRAFT', async () => {
     const { svc, versions, store } = withStore('DRAFT');
-    await svc.syncFromApp({ id: ID, lifecycleStatus: 'APPROVED', currentReleaseVersion: '2.0.0' } as any);
+    await svc.syncFromApp({ id: ID, lifecycleStatus: 'TESTING', currentReleaseVersion: '2.0.0' } as any);
     await svc.applyLifecycle(ID, 'TESTING');
     expect(versions[0]).toMatchObject({ status: 'TESTING', version: '2.0.0' });
     expect(store.appStatus).toBe('DRAFT');
     await svc.applyLifecycle(ID, 'BUILD_FAILED');
-    expect(versions[0].status).toBe('APPROVED');
+    expect(versions[0].status).toBe('TESTING');
   });
 
   it('a live app stays LIVE through its builds; ARCHIVED archives it', async () => {
@@ -518,24 +518,24 @@ describe('MiniApp: the old status fields are worked out and written through', ()
   };
 
   it('reads lifecycle and availability from the status and the version stage', () => {
-    expect(loaded('DRAFT', [{ status: 'IN_REVIEW', version: '1.0.0' }]).lifecycleStatus).toBe('IN_REVIEW');
-    const live = loaded('LIVE', [{ status: 'ACTIVE', version: '1.2.0' }, { status: 'IN_REVIEW', version: '1.3.0' }]);
-    expect([live.lifecycleStatus, live.availabilityStatus, live.versionStage]).toEqual(['ACTIVE', 'PRODUCTION', 'IN_REVIEW']);
+    expect(loaded('DRAFT', [{ status: 'PENDING_REVIEW', version: '1.0.0' }]).lifecycleStatus).toBe('PENDING_REVIEW');
+    const live = loaded('LIVE', [{ status: 'ACTIVE', version: '1.2.0' }, { status: 'PENDING_REVIEW', version: '1.3.0' }]);
+    expect([live.lifecycleStatus, live.availabilityStatus, live.versionStage]).toEqual(['ACTIVE', 'PRODUCTION', 'PENDING_REVIEW']);
     expect(live.currentReleaseVersion).toBe('1.2.0');
     const suspended = loaded('SUSPENDED', [{ status: 'ACTIVE', version: '1.0.0' }]);
     expect([suspended.lifecycleStatus, suspended.availabilityStatus]).toEqual(['ACTIVE', 'SUSPENDED']);
     // A test build in progress shows as BUILDING (the latest build run)
-    const building = loaded('DRAFT', [{ status: 'APPROVED', version: '1.0.0' }], { buildStatus: 'BUILDING' });
+    const building = loaded('DRAFT', [{ status: 'TESTING', version: '1.0.0' }], { buildStatus: 'BUILDING' });
     expect(building.lifecycleStatus).toBe('BUILDING');
   });
 
   it('a write sets the app status and the stage, and is remembered for the sync', () => {
     const { writtenLifecycle } = require('../entities/miniapp.entity');
-    const app = loaded('DRAFT', [{ status: 'IN_REVIEW', version: '1.0.0' }]);
+    const app = loaded('DRAFT', [{ status: 'PENDING_REVIEW', version: '1.0.0' }]);
     expect(writtenLifecycle(app)).toBeUndefined();
-    app.lifecycleStatus = 'APPROVED';
-    expect([app.appStatus, app.versionStage, app.lifecycleStatus]).toEqual(['DRAFT', 'APPROVED', 'APPROVED']);
-    expect(writtenLifecycle(app)).toBe('APPROVED');
+    app.lifecycleStatus = 'READY_TO_PUBLISH';
+    expect([app.appStatus, app.versionStage, app.lifecycleStatus]).toEqual(['DRAFT', 'READY_TO_PUBLISH', 'READY_TO_PUBLISH']);
+    expect(writtenLifecycle(app)).toBe('READY_TO_PUBLISH');
     expect(app.updatedAt).toBeInstanceOf(Date);
 
     // Suspend and resume a live app

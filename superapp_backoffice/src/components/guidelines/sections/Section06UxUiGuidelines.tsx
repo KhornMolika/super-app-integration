@@ -112,8 +112,8 @@ export function Section06UxUiGuidelines() {
                 </div>
 
                 {/* Capsule Reserved Zone Callout Box (Visual Overlay) */}
-                <div className="absolute right-2 top-10 border border-dashed border-rose-500 bg-rose-500/10 rounded-lg px-2 py-0.5 text-xs font-bold text-rose-600 dark:text-rose-400 z-20 pointer-events-none">
-                  Reserved Capsule Zone (96×40pt)
+                <div className="absolute right-2.5 top-[86px] border border-dashed border-rose-500 bg-rose-50/95 dark:bg-rose-950/90 rounded-lg px-2 py-0.5 text-[10px] font-bold text-rose-600 dark:text-rose-300 z-20 pointer-events-none shadow-2xs">
+                  ↑ Reserved Capsule (96×40pt)
                 </div>
 
                 {/* 3. MiniApp Body Viewport (Scrollable Canvas) */}
@@ -165,7 +165,7 @@ export function Section06UxUiGuidelines() {
 
           {/* Guidelines Details */}
           <div className="lg:col-span-7 space-y-4">
-            <div id="ui-capsule" className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40 space-y-2 scroll-mt-24">
+            <div id="ui-capsule" className="p-4 rounded-xl border border-slate-300/85 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900/75 shadow-xs space-y-2 scroll-mt-24">
               <div className="flex items-center gap-2 text-rose-600 dark:text-rose-400 font-bold text-sm">
                 <span>⚠️</span>
                 <span>Critical Rule: Capsule Button Safe Zone</span>
@@ -175,7 +175,7 @@ export function Section06UxUiGuidelines() {
               </p>
             </div>
 
-            <div id="ui-safe-area" className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40 space-y-2 scroll-mt-24">
+            <div id="ui-safe-area" className="p-4 rounded-xl border border-slate-300/85 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900/75 shadow-xs space-y-2 scroll-mt-24">
               <div className="flex items-center gap-2 text-brand-600 dark:text-brand-400 font-bold text-sm">
                 <span>📱</span>
                 <span>Bottom Safe Area Inset (iOS Home Indicator)</span>
@@ -183,12 +183,12 @@ export function Section06UxUiGuidelines() {
               <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
                 Modern edge-to-edge mobile devices have a 34px gesture bar at the bottom. Any sticky bottom bars (such as &quot;Buy Now&quot; or &quot;Submit&quot;) must include bottom padding:
               </p>
-              <div className="p-2.5 rounded-lg bg-slate-900 text-slate-200 font-mono text-xs">
+              <div className="p-2.5 rounded-lg bg-slate-900 text-slate-200 font-mono text-xs overflow-x-auto">
                 padding-bottom: max(16px, env(safe-area-inset-bottom));
               </div>
             </div>
 
-            <div id="ui-touch" className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40 space-y-2 scroll-mt-24">
+            <div id="ui-touch" className="p-4 rounded-xl border border-slate-300/85 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900/75 shadow-xs space-y-2 scroll-mt-24">
               <div className="flex items-center gap-2 text-indigo-600 dark:text-indigo-400 font-bold text-sm">
                 <span>🎯</span>
                 <span>Touch Targets &amp; Button Ergonomics</span>
@@ -204,7 +204,7 @@ export function Section06UxUiGuidelines() {
       </div>
 
       {/* Visual DO's and DON'Ts Matrix */}
-      <div id="ui-dos-donts" className="scroll-mt-24">
+      <div id="ui-dos-donts" className="pt-8 border-t border-slate-200/90 dark:border-slate-800 scroll-mt-24">
         <h4 className="text-base font-bold text-slate-900 dark:text-white mb-2">
           2. Visual DO&apos;s &amp; DON&apos;Ts Guidelines
         </h4>
@@ -214,8 +214,8 @@ export function Section06UxUiGuidelines() {
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {/* Card 1: Navigation */}
-          <div className="p-5 rounded-2xl border border-emerald-500/30 bg-emerald-50/30 dark:bg-emerald-950/10 space-y-3">
-            <div className="flex items-center gap-2 text-emerald-600 dark:text-emerald-400 font-bold text-sm">
+          <div className="p-5 rounded-2xl border border-emerald-300/85 dark:border-emerald-500/30 bg-emerald-50/75 dark:bg-emerald-950/15 shadow-xs space-y-3">
+            <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400 font-bold text-sm">
               <span className="w-5 h-5 rounded-full bg-emerald-500 text-white flex items-center justify-center text-xs">✓</span>
               <span>DO: Support Standard Back Navigation</span>
             </div>
@@ -224,8 +224,8 @@ export function Section06UxUiGuidelines() {
             </p>
           </div>
 
-          <div className="p-5 rounded-2xl border border-rose-500/30 bg-rose-50/30 dark:bg-rose-950/10 space-y-3">
-            <div className="flex items-center gap-2 text-rose-600 dark:text-rose-400 font-bold text-sm">
+          <div className="p-5 rounded-2xl border border-rose-300/85 dark:border-rose-500/30 bg-rose-50/75 dark:bg-rose-950/15 shadow-xs space-y-3">
+            <div className="flex items-center gap-2 text-rose-700 dark:text-rose-400 font-bold text-sm">
               <span className="w-5 h-5 rounded-full bg-rose-500 text-white flex items-center justify-center text-xs">✕</span>
               <span>DON&apos;T: Hijack or Trap the User</span>
             </div>
@@ -235,8 +235,8 @@ export function Section06UxUiGuidelines() {
           </div>
 
           {/* Card 2: Loading & Feedback */}
-          <div className="p-5 rounded-2xl border border-emerald-500/30 bg-emerald-50/30 dark:bg-emerald-950/10 space-y-3">
-            <div className="flex items-center gap-2 text-emerald-600 dark:text-emerald-400 font-bold text-sm">
+          <div className="p-5 rounded-2xl border border-emerald-300/85 dark:border-emerald-500/30 bg-emerald-50/75 dark:bg-emerald-950/15 shadow-xs space-y-3">
+            <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400 font-bold text-sm">
               <span className="w-5 h-5 rounded-full bg-emerald-500 text-white flex items-center justify-center text-xs">✓</span>
               <span>DO: Provide Skeleton Loading Screens</span>
             </div>
@@ -245,8 +245,8 @@ export function Section06UxUiGuidelines() {
             </p>
           </div>
 
-          <div className="p-5 rounded-2xl border border-rose-500/30 bg-rose-50/30 dark:bg-rose-950/10 space-y-3">
-            <div className="flex items-center gap-2 text-rose-600 dark:text-rose-400 font-bold text-sm">
+          <div className="p-5 rounded-2xl border border-rose-300/85 dark:border-rose-500/30 bg-rose-50/75 dark:bg-rose-950/15 shadow-xs space-y-3">
+            <div className="flex items-center gap-2 text-rose-700 dark:text-rose-400 font-bold text-sm">
               <span className="w-5 h-5 rounded-full bg-rose-500 text-white flex items-center justify-center text-xs">✕</span>
               <span>DON&apos;T: Show Blank Screens or Freeze UI</span>
             </div>
@@ -256,8 +256,8 @@ export function Section06UxUiGuidelines() {
           </div>
 
           {/* Card 3: Brand & Dialogs */}
-          <div className="p-5 rounded-2xl border border-emerald-500/30 bg-emerald-50/30 dark:bg-emerald-950/10 space-y-3">
-            <div className="flex items-center gap-2 text-emerald-600 dark:text-emerald-400 font-bold text-sm">
+          <div className="p-5 rounded-2xl border border-emerald-300/85 dark:border-emerald-500/30 bg-emerald-50/75 dark:bg-emerald-950/15 shadow-xs space-y-3">
+            <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400 font-bold text-sm">
               <span className="w-5 h-5 rounded-full bg-emerald-500 text-white flex items-center justify-center text-xs">✓</span>
               <span>DO: Use Standard Toasts for Feedback</span>
             </div>
@@ -266,8 +266,8 @@ export function Section06UxUiGuidelines() {
             </p>
           </div>
 
-          <div className="p-5 rounded-2xl border border-rose-500/30 bg-rose-50/30 dark:bg-rose-950/10 space-y-3">
-            <div className="flex items-center gap-2 text-rose-600 dark:text-rose-400 font-bold text-sm">
+          <div className="p-5 rounded-2xl border border-rose-300/85 dark:border-rose-500/30 bg-rose-50/75 dark:bg-rose-950/15 shadow-xs space-y-3">
+            <div className="flex items-center gap-2 text-rose-700 dark:text-rose-400 font-bold text-sm">
               <span className="w-5 h-5 rounded-full bg-rose-500 text-white flex items-center justify-center text-xs">✕</span>
               <span>DON&apos;T: Replicate SuperApp System Dialogs</span>
             </div>

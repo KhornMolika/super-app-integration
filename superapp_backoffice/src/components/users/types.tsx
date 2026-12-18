@@ -28,9 +28,10 @@ export const PERMISSION_GROUPS: PermissionCategoryGroup[] = [
       { key: 'miniapp:read', label: 'View MiniApps', desc: 'Browse catalog, inspect details, artifacts, and build versions', level: 'STANDARD' },
       { key: 'miniapp:update', label: 'Update MiniApp', desc: 'Modify configurations, branding, and team assignments', level: 'STANDARD' },
       { key: 'miniapp:submit', label: 'Submit for Review', desc: 'Submit mini apps and new versions to the review queue', level: 'STANDARD' },
-      { key: 'miniapp:approve', label: 'Approve MiniApp', desc: 'Authorize mini apps for staging and production rollout', level: 'CRITICAL' },
-      { key: 'miniapp:reject', label: 'Reject / Request Revisions', desc: 'Issue rejection feedback and change requests', level: 'ELEVATED' },
-      { key: 'miniapp:suspend', label: 'Suspend MiniApp', desc: 'Emergency take-down or suspension of running mini apps', level: 'CRITICAL' },
+      { key: 'miniapp:approve', label: 'Approve MiniApp', desc: 'Approve mini apps or request changes during review', level: 'CRITICAL' },
+      { key: 'miniapp:publish', label: 'Publish MiniApp', desc: 'Publish approved revisions and activate apps for production (Super Admin)', level: 'CRITICAL' },
+      { key: 'miniapp:rollback', label: 'Rollback MiniApp', desc: 'Roll back a live or suspended app to a previous release (Super Admin)', level: 'CRITICAL' },
+      { key: 'miniapp:suspend', label: 'Suspend MiniApp', desc: 'Emergency take-down, resume, or archive requests for running mini apps', level: 'CRITICAL' },
       { key: 'miniapp:delete', label: 'Delete MiniApp', desc: 'Permanently remove applications and associated artifacts', level: 'CRITICAL' },
     ],
   },
@@ -84,7 +85,6 @@ export const TOTAL_PERMISSIONS_COUNT = ALL_FLAT_PERMISSIONS.length;
 export const SYSTEM_ROLE_NAMES = [
   'SUPER_ADMIN',
   'PLATFORM_ADMIN',
-  'APP_REVIEWER',
   'ORG_ADMIN',
   'MA_DEVELOPER',
   'STAFF',
@@ -96,7 +96,6 @@ export const isSystemRole = (roleName?: string): boolean => {
   return (
     upper === 'SUPER_ADMIN' ||
     upper === 'PLATFORM_ADMIN' ||
-    upper === 'APP_REVIEWER' ||
     upper === 'ORG_ADMIN' ||
     upper === 'MA_DEVELOPER' ||
     upper === 'MINI_APP_DEVELOPER' ||
@@ -160,10 +159,10 @@ export const getRoleTheme = (roleName: string) => {
       };
     case 'CONSUMER':
       return {
-        badge: 'bg-sky-50 text-sky-700 dark:bg-sky-500/10 dark:text-sky-400 border-sky-200 dark:border-sky-500/30',
-        gradient: 'from-sky-500/10 via-sky-500/5 to-transparent border-sky-200/80 dark:border-sky-500/30',
-        iconBg: 'bg-sky-50 text-sky-600 dark:bg-sky-500/20 dark:text-sky-300',
-        bar: 'bg-sky-500',
+        badge: 'bg-purple-50 text-purple-700 dark:bg-purple-500/10 dark:text-purple-400 border-purple-200 dark:border-purple-500/30',
+        gradient: 'from-purple-500/10 via-purple-500/5 to-transparent border-purple-200/80 dark:border-purple-500/30',
+        iconBg: 'bg-purple-50 text-purple-600 dark:bg-purple-500/20 dark:text-purple-300',
+        bar: 'bg-purple-500',
         label: 'Mobile User',
       };
     default:

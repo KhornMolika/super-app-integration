@@ -82,6 +82,34 @@ platform :android do
     build_and_publish_apk(options.merge(mode: "release", repo: "apk-releases", apk_name: "app-release.apk"))
   end
 
+  desc "Upload an already-built .aab to Google Play (store publish pipeline). Pass aab:<file> and track:<internal|alpha|beta|production>."
+  lane :deploy_store do |options|
+    aab_path = options[:aab].to_s.strip
+    aab_path = File.expand_path("../../build/app/outputs/bundle/release/app-release.aab", __dir__) if aab_path.empty?
+    UI.user_error!("AAB artifact not found at #{aab_path}") unless File.exist?(aab_path)
+
+    track = (options[:track] || ENV["STORE_TRACK"] || "internal").to_s.strip
+    unless %w[internal alpha beta production].include?(track)
+      UI.user_error!("Invalid Google Play track '#{track}'. Use internal, alpha, beta or production.")
+    end
+
+    json_key = (options[:json_key] || ENV["PLAY_SERVICE_ACCOUNT_JSON"]).to_s.strip
+    UI.user_error!("Google Play service account JSON is required (PLAY_SERVICE_ACCOUNT_JSON)") if json_key.empty?
+    UI.user_error!("Google Play service account JSON file not found at #{json_key}") unless File.exist?(json_key)
+
+    supply(
+      aab: aab_path,
+      track: track,
+      json_key: json_key,
+      skip_upload_metadata: true,
+      skip_upload_images: true,
+      skip_upload_screenshots: true,
+      skip_upload_changelogs: true,
+      skip_upload_apk: true
+    )
+    UI.success("Uploaded #{aab_path} to Google Play track '#{track}'.")
+  end
+
   desc "Distribute an APK to Firebase App Distribution (internal-testers). Pass apk_path:<file> to distribute that exact file (no build); without it a release APK is built first."
   lane :distribute_firebase do |options|
     # Absolute paths anchored on __dir__ (the Fastfile's own directory) avoid relative-path

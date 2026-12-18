@@ -26,13 +26,10 @@ export { VersionStage };
 export enum MiniAppVersionStatus {
   // Working stages:
   DRAFT = 'DRAFT',
-  SUBMITTED = 'SUBMITTED',
-  IN_REVIEW = 'IN_REVIEW',
+  PENDING_REVIEW = 'PENDING_REVIEW',
   CHANGES_REQUESTED = 'CHANGES_REQUESTED',
-  REJECTED = 'REJECTED',
-  APPROVED = 'APPROVED',
   TESTING = 'TESTING',
-  TEST_PASSED = 'TEST_PASSED',
+  READY_TO_PUBLISH = 'READY_TO_PUBLISH',
 
   // Released version statuses:
   /** Current active production version published to end users in the SuperApp catalog. Designated as 'Active' to prevent confusion with App-level status 'Live'. */
@@ -74,6 +71,13 @@ export class MiniAppVersion {
 
   @Column({ nullable: true })
   releasedBy?: string;
+
+  /**
+   * The official Super App release that shipped this ACTIVE row (compiled
+   * apps only). Resume of a suspended compiled app requires it.
+   */
+  @Column({ type: 'varchar', nullable: true })
+  shippedReleaseVersion?: string | null;
 
   /** How this version runs: WEBVIEW, FLUTTER_PACKAGE, NATIVE_SDK, DEEP_LINK. */
   @Column({ type: 'varchar', length: 30, nullable: true })

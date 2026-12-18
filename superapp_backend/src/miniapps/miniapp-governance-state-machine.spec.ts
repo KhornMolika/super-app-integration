@@ -1,7 +1,7 @@
 import { MiniappLifecycleHelper } from './helpers/miniapp-lifecycle.helper';
 import { MiniappMutationHelper } from './helpers/miniapp-mutation.helper';
 import { MiniApp, MiniAppLifecycleStatus, MiniAppAvailabilityStatus } from './entities/miniapp.entity';
-import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 
 describe('Phase 3: Lifecycle & Governance State Machine Testing', () => {
   let helper: MiniappLifecycleHelper;
@@ -21,6 +21,7 @@ describe('Phase 3: Lifecycle & Governance State Machine Testing', () => {
     };
     mockNotificationsService = {
       createNotification: jest.fn().mockResolvedValue({}),
+      notifyAdmins: jest.fn().mockResolvedValue({}),
       emitBuildCompleted: jest.fn(),
       emitBuildStageUpdate: jest.fn(),
       emitStageUpdate: jest.fn(),
@@ -72,12 +73,14 @@ describe('Phase 3: Lifecycle & Governance State Machine Testing', () => {
     );
   });
 
-  describe('1. State Transition: DRAFT -> SUBMITTED', () => {
-    it('transitions DRAFT app to SUBMITTED with validationStatus RUNNING', async () => {
+  describe('1. State Transition: DRAFT -> scan running', () => {
+    it('keeps DRAFT while the submitted scan runs with validationStatus RUNNING', async () => {
       const app = {
         id: 'app-draft-1',
         appId: 'com.gov.kh.tax',
         name: 'Cambodia E-Tax',
+        appStatus: 'DRAFT',
+        versionStage: 'DRAFT',
         lifecycleStatus: MiniAppLifecycleStatus.DRAFT,
         integrationMethod: 'DEEP_LINK',
         securityChecks: ['scheme_audit', 'store_url_audit'],
@@ -85,7 +88,7 @@ describe('Phase 3: Lifecycle & Governance State Machine Testing', () => {
 
       const result = await helper.submitForReview(app, 'partner-usr-1', mockLogActivityFn);
 
-      expect(result.lifecycleStatus).toBe(MiniAppLifecycleStatus.SUBMITTED);
+      expect(result.lifecycleStatus).toBe('DRAFT');
       expect(result.validationStatus).toBe('RUNNING');
       expect(result.validationStages).toBeDefined();
       expect(mockMiniappRepo.save).toHaveBeenCalled();
@@ -94,12 +97,14 @@ describe('Phase 3: Lifecycle & Governance State Machine Testing', () => {
     it('rejects submission if app is already IN_REVIEW or APPROVED', async () => {
       const appInReview = {
         id: 'app-in-review',
+        appStatus: 'DRAFT',
+        versionStage: 'PENDING_REVIEW',
         lifecycleStatus: MiniAppLifecycleStatus.IN_REVIEW,
       } as any;
 
       await expect(
         helper.submitForReview(appInReview, 'user-1', mockLogActivityFn),
-      ).rejects.toThrow(BadRequestException);
+      ).rejects.toThrow(ConflictException);
     });
   });
 
@@ -144,12 +149,198 @@ describe('Phase 3: Lifecycle & Governance State Machine Testing', () => {
     });
   });
 
+  describe('2b. Testing pass/fail decisions', () => {
+    it('platform reviewer failing testing moves the version to CHANGES_REQUESTED with feedback', async () => {
+      const app = {
+        id: 'app-testing-review',
+        appId: 'com.test.review',
+        name: 'Testing Review',
+        appStatus: 'DRAFT',
+        versionStage: 'TESTING',
+        lifecycleStatus: MiniAppLifecycleStatus.TESTING,
+        integrationMethod: 'FLUTTER_PACKAGE',
+        ownerId: 'dev-1',
+        ownerEmail: 'dev@test.com',
+      } as any;
+
+      const result = await helper.failTesting(
+        app,
+        { notes: 'APK crashes on login', checklist: [{ description: 'Fix login crash' }] },
+        'platform-admin-1',
+        true,
+        mockLogActivityFn,
+      );
+
+      expect(result.lifecycleStatus).toBe(MiniAppLifecycleStatus.CHANGES_REQUESTED);
+      expect(result.structuredFeedback?.checklist).toEqual([
+        expect.objectContaining({
+          description: 'Fix login crash',
+          resolved: false,
+        }),
+      ]);
+      expect(result.structuredFeedback?.notes).toBe('APK crashes on login');
+      expect(mockNotificationsService.createNotification).toHaveBeenCalledWith(
+        'dev-1',
+        'Testing Failed',
+        expect.stringContaining('APK crashes on login'),
+        'CHANGES_REQUESTED',
+        'app-testing-review',
+      );
+      expect(mockLogActivityFn).toHaveBeenCalledWith(
+        'app-testing-review',
+        'platform-admin-1',
+        'STATUS_CHANGE',
+        'Testing Failed',
+        expect.stringContaining('APK crashes on login'),
+        'FAIL_TESTING',
+        null,
+        app,
+      );
+    });
+
+    it('platform reviewer must provide a reason when failing testing', async () => {
+      const app = {
+        id: 'app-testing-review-2',
+        appStatus: 'DRAFT',
+        versionStage: 'TESTING',
+        lifecycleStatus: MiniAppLifecycleStatus.TESTING,
+      } as any;
+
+      await expect(
+        helper.failTesting(app, { notes: '   ' }, 'platform-admin-1', true, mockLogActivityFn),
+      ).rejects.toThrow(/A reason is required/);
+      expect(mockMiniappRepo.save).not.toHaveBeenCalled();
+    });
+
+    it('requester self-failing testing returns the version directly to DRAFT', async () => {
+      const app = {
+        id: 'app-testing-self',
+        appId: 'com.test.self',
+        name: 'Testing Self',
+        appStatus: 'DRAFT',
+        versionStage: 'TESTING',
+        lifecycleStatus: MiniAppLifecycleStatus.TESTING,
+        integrationMethod: 'WEBVIEW',
+        validationStatus: 'PASSED',
+      } as any;
+
+      const result = await helper.failTesting(
+        app,
+        'Found layout bug',
+        'dev-1',
+        false,
+        mockLogActivityFn,
+      );
+
+      expect(result.lifecycleStatus).toBe('DRAFT');
+      expect(result.versionStage).toBe('DRAFT');
+      expect(result.validationStatus).toBeUndefined();
+      expect(mockMiniappRepo.save).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'app-testing-self', lifecycleStatus: 'DRAFT' }),
+      );
+      expect(mockLogActivityFn).toHaveBeenCalledWith(
+        'app-testing-self',
+        'dev-1',
+        'STATUS_CHANGE',
+        'Testing Failed for Testing Self',
+        'Found layout bug',
+        'FAIL_TESTING',
+        expect.anything(),
+        app,
+      );
+    });
+
+    it('requester self-failing a live revision needs no reason and keeps the revision content in DRAFT', async () => {
+      const app = {
+        id: 'app-live-revision-self',
+        appId: 'com.test.live.revision',
+        name: 'Live Revision',
+        appStatus: 'LIVE',
+        versionStage: 'TESTING',
+        lifecycleStatus: MiniAppLifecycleStatus.TESTING,
+        integrationMethod: 'FLUTTER_PACKAGE',
+        ownerId: 'dev-1',
+        pendingRevision: {
+          version: 'v2.0.0',
+          revisionStatus: 'TESTING',
+          integrationConfig: {
+            packageName: 'fsa_hr_miniapp',
+            sourceType: 'UPLOAD',
+          },
+          validationStatus: 'PASSED',
+          submittedAt: '2026-12-01T00:00:00.000Z',
+        },
+      } as any;
+
+      const result = await helper.failTesting(
+        app,
+        null,
+        'dev-1',
+        false,
+        mockLogActivityFn,
+      );
+
+      expect(result.appStatus).toBe('LIVE');
+      expect(result.versionStage).toBe('DRAFT');
+      expect(result.pendingRevision).toMatchObject({
+        version: 'v2.0.0',
+        revisionStatus: 'DRAFT',
+        validationStatus: null,
+        submittedAt: null,
+        integrationConfig: {
+          packageName: 'fsa_hr_miniapp',
+          sourceType: 'UPLOAD',
+        },
+      });
+      expect(mockLogActivityFn).toHaveBeenCalledWith(
+        'app-live-revision-self',
+        'dev-1',
+        'STATUS_CHANGE',
+        'Testing Failed for Live Revision',
+        expect.stringContaining('returned to DRAFT'),
+        'FAIL_TESTING',
+        expect.objectContaining({ stage: 'TESTING' }),
+        app,
+      );
+    });
+
+    it('fail testing is refused outside TESTING', async () => {
+      const app = {
+        id: 'app-not-testing',
+        appStatus: 'DRAFT',
+        versionStage: 'PENDING_REVIEW',
+        lifecycleStatus: MiniAppLifecycleStatus.IN_REVIEW,
+      } as any;
+
+      await expect(
+        helper.failTesting(app, 'reason', 'dev-1', false, mockLogActivityFn),
+      ).rejects.toThrow(/Only a version in TESTING/);
+    });
+
+    it('revert to draft accepts a version in TESTING', async () => {
+      const app = Object.assign(new MiniApp(), {
+        id: 'app-testing-revert',
+        name: 'Testing Revert',
+        appStatus: 'DRAFT',
+        versionStage: 'TESTING',
+        ownerId: 'dev-1',
+      });
+
+      const reverted = await helper.revertToDraft(app, 'dev-1', mockLogActivityFn);
+      expect(reverted.lifecycleStatus).toBe(MiniAppLifecycleStatus.DRAFT);
+      expect(reverted.versionStage).toBe('DRAFT');
+    });
+  });
+
   describe('3. State Transition: IN_REVIEW -> APPROVED (Human Review Sign-Off)', () => {
-    it('approves an IN_REVIEW app and updates status to APPROVED', async () => {
+    it('approves a compiled IN_REVIEW app, starts its test build, and stays PENDING_REVIEW until the build succeeds', async () => {
       const app = {
         id: 'app-review-1',
         appId: 'com.transit.metro',
         name: 'Metro Commuter Pass',
+        appStatus: 'DRAFT',
+        versionStage: 'PENDING_REVIEW',
+        validationStatus: 'PASSED',
         lifecycleStatus: MiniAppLifecycleStatus.IN_REVIEW,
         ownerId: 'partner-usr-2',
         ownerEmail: 'transit@gov.kh',
@@ -160,7 +351,11 @@ describe('Phase 3: Lifecycle & Governance State Machine Testing', () => {
 
       const result = await helper.approve(app, 'sa-admin-1', mockLogActivityFn);
 
-      expect(result.lifecycleStatus).toBe(MiniAppLifecycleStatus.APPROVED);
+      expect(result.lifecycleStatus).toBe('PENDING_REVIEW');
+      expect(result.buildStatus).toBe('BUILDING');
+      expect(mockJenkinsService.triggerSuperAppBuild).toHaveBeenCalledWith(
+        expect.objectContaining({ appName: 'superapp' }),
+      );
       expect(mockNotificationsService.createNotification).toHaveBeenCalledWith(
         'partner-usr-2',
         'MiniApp Approved',
@@ -196,29 +391,27 @@ describe('Phase 3: Lifecycle & Governance State Machine Testing', () => {
       );
     });
 
-    it('supports terminal REJECTED from IN_REVIEW with reason', async () => {
-      const app = {
+    it('request changes marks the version CHANGES_REQUESTED and revert brings it back to DRAFT', async () => {
+      const app = Object.assign(new MiniApp(), {
         id: 'app-review-3',
         name: 'Gambling App',
-        lifecycleStatus: MiniAppLifecycleStatus.IN_REVIEW,
+        appStatus: 'DRAFT',
+        versionStage: 'PENDING_REVIEW',
         ownerId: 'partner-usr-4',
-      } as any;
+      });
 
-      const result = await helper.reject(
+      const changed = await helper.requestChanges(
         app,
         'Violates platform terms of service',
         'sa-admin-1',
         mockLogActivityFn,
       );
+      expect(changed.lifecycleStatus).toBe(MiniAppLifecycleStatus.CHANGES_REQUESTED);
+      expect(changed.versionStage).toBe('CHANGES_REQUESTED');
 
-      expect(result.lifecycleStatus).toBe(MiniAppLifecycleStatus.REJECTED);
-      expect(mockNotificationsService.createNotification).toHaveBeenCalledWith(
-        'partner-usr-4',
-        'MiniApp Rejected',
-        expect.stringContaining('Violates platform terms of service'),
-        'MINIAPP_REJECTED',
-        'app-review-3',
-      );
+      const reverted = await helper.revertToDraft(changed, 'dev-1', mockLogActivityFn);
+      expect(reverted.lifecycleStatus).toBe(MiniAppLifecycleStatus.DRAFT);
+      expect(reverted.versionStage).toBe('DRAFT');
     });
   });
 
@@ -236,7 +429,7 @@ describe('Phase 3: Lifecycle & Governance State Machine Testing', () => {
 
       const result = await helper.startTesting(app, 'sa-admin-1', mockLogActivityFn);
 
-      expect(result.lifecycleStatus).toBe(MiniAppLifecycleStatus.APPROVED);
+      expect(result.lifecycleStatus).toBe('TESTING');
       expect(result.availabilityStatus).toBe(MiniAppAvailabilityStatus.TESTING);
       expect(result.buildStatus).toBe('BUILDING');
       expect(result.buildStages).toBeDefined();
@@ -271,6 +464,26 @@ describe('Phase 3: Lifecycle & Governance State Machine Testing', () => {
       expect(mockNotificationsService.emitBuildCompleted).toHaveBeenCalledWith(
         expect.objectContaining({ status: 'FAILED', error: 'Gradle out of memory' }),
       );
+    });
+
+    it('keeps an approval-triggered build in PENDING_REVIEW when the build fails', async () => {
+      const app = {
+        id: 'app-pending-build-fail',
+        name: 'Pending Review App',
+        versionStage: 'PENDING_REVIEW',
+        lifecycleStatus: 'PENDING_REVIEW',
+        buildStatus: 'BUILDING',
+        buildStages: {
+          preflight: { status: 'RUNNING', details: 'Compiling...' },
+        },
+      } as any;
+      mockMiniappRepo.findOne.mockResolvedValue(app);
+
+      await (helper as any).markBuildFailed('app-pending-build-fail', '1.2.0', 'Gradle failed');
+
+      expect(app.lifecycleStatus).toBe('PENDING_REVIEW');
+      expect(app.buildStatus).toBe('FAILED');
+      expect(app.buildError).toBe('Gradle failed');
     });
   });
 
@@ -368,6 +581,7 @@ describe('Phase 3: Lifecycle & Governance State Machine Testing', () => {
         appId: 'com.partner.draft',
         name: 'Partner Draft App',
         ownerId: 'user-partner-123',
+        appStatus: 'DRAFT',
         lifecycleStatus: MiniAppLifecycleStatus.DRAFT,
         integrationConfig: {
           packageStoragePath: 'packages/partner-draft.zip',
@@ -403,24 +617,26 @@ describe('Phase 3: Lifecycle & Governance State Machine Testing', () => {
       );
     });
 
-    it('allows SuperAdmin to permanently delete a REJECTED mini-app and purges MinIO assets', async () => {
-      const rejectedApp = {
-        id: 'rejected-app-1',
-        appId: 'com.partner.rejected',
-        name: 'Rejected Partner App',
+    it('rejects deleting a draft that has been submitted before, even for a SuperAdmin', async () => {
+      const submittedApp = {
+        id: 'submitted-app-1',
+        appId: 'com.partner.submitted',
+        name: 'Submitted Partner App',
         ownerId: 'user-partner-999',
-        lifecycleStatus: MiniAppLifecycleStatus.REJECTED,
+        appStatus: 'DRAFT',
+        versionStage: 'PENDING_REVIEW',
       };
-      mockMiniappRepo.findOne.mockResolvedValue(rejectedApp);
+      mockMiniappRepo.findOne.mockResolvedValue(submittedApp);
 
-      await mutationHelper.remove(
-        'rejected-app-1',
-        'admin-user',
-        { sub: 'admin-user', roles: ['SUPER_ADMIN'] },
-        mockLogActivityFn,
-      );
-
-      expect(mockMiniappRepo.delete).toHaveBeenCalledWith('rejected-app-1');
+      await expect(
+        mutationHelper.remove(
+          'submitted-app-1',
+          'admin-user',
+          { sub: 'admin-user', roles: ['SUPER_ADMIN'] },
+          mockLogActivityFn,
+        ),
+      ).rejects.toThrow(BadRequestException);
+      expect(mockMiniappRepo.delete).not.toHaveBeenCalled();
     });
 
     it('forbids non-owner and non-admin from deleting another user mini-app', async () => {
@@ -428,6 +644,7 @@ describe('Phase 3: Lifecycle & Governance State Machine Testing', () => {
         id: 'draft-app-2',
         name: 'Protected App',
         ownerId: 'user-creator-123',
+        appStatus: 'DRAFT',
         lifecycleStatus: MiniAppLifecycleStatus.DRAFT,
       };
       mockMiniappRepo.findOne.mockResolvedValue(draftApp);
@@ -447,6 +664,7 @@ describe('Phase 3: Lifecycle & Governance State Machine Testing', () => {
         id: 'active-app-1',
         name: 'Active Live App',
         ownerId: 'user-creator-123',
+        appStatus: 'LIVE',
         lifecycleStatus: MiniAppLifecycleStatus.ACTIVE,
       };
       mockMiniappRepo.findOne.mockResolvedValue(activeApp);

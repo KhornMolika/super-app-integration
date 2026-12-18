@@ -28,13 +28,9 @@ export function parseBuildType(value: unknown): SuperAppBuildType {
 
 /** Lifecycle stages a build may include (then filtered by buildExclusionReason). */
 const TEST_BUILD_STAGES = [
-  'APPROVED',
-  'APPROVED_FOR_TESTING',
   'BUILDING',
-  'BUILDING_STAGE_1',
   'TESTING',
-  'TEST_PASSED',
-  'BUILDING_STAGE_2',
+  'READY_TO_PUBLISH',
   'ACTIVE',
 ];
 const RELEASE_BUILD_STAGES = ['ACTIVE'];
@@ -50,19 +46,40 @@ export function buildStagesFor(type: SuperAppBuildType): string[] {
  */
 export const BUILD_CANDIDATE_STATUSES = ['DRAFT', 'LIVE', 'SUSPENDED'];
 
+const BUILD_IN_PROGRESS = new Set(['BUILDING', 'RUNNING', 'QUEUED']);
+
+/**
+ * A compiled app approved for testing stays PENDING_REVIEW while its test build
+ * runs (it only moves to TESTING when the build succeeds). The test build must
+ * bundle that app/revision, but only while the build is actually in progress.
+ */
+export function isPendingReviewBuildInProgress(
+  app: { lifecycleStatus?: string | null; buildStatus?: string | null },
+  type: SuperAppBuildType,
+): boolean {
+  return (
+    type === 'debug' &&
+    String(app.lifecycleStatus || '').toUpperCase() === 'PENDING_REVIEW' &&
+    BUILD_IN_PROGRESS.has(String(app.buildStatus || '').toUpperCase())
+  );
+}
+
 /** The app's stage is one this build type takes. */
-export function inBuildStages(app: { lifecycleStatus?: string | null }, type: SuperAppBuildType): boolean {
-  return buildStagesFor(type).includes(String(app.lifecycleStatus || '').toUpperCase());
+export function inBuildStages(
+  app: { lifecycleStatus?: string | null; buildStatus?: string | null },
+  type: SuperAppBuildType,
+): boolean {
+  const stage = String(app.lifecycleStatus || '').toUpperCase();
+  return (
+    buildStagesFor(type).includes(stage) ||
+    isPendingReviewBuildInProgress(app, type)
+  );
 }
 
 /** Approved but not yet tested: only included while its own test build runs. */
 const AWAITING_TEST_BUILD = new Set([
-  'APPROVED',
-  'APPROVED_FOR_TESTING',
   'BUILDING',
-  'BUILDING_STAGE_1',
 ]);
-const BUILD_IN_PROGRESS = new Set(['BUILDING', 'RUNNING', 'QUEUED']);
 
 export interface BuildCandidate {
   lifecycleStatus?: string | null;
@@ -79,7 +96,8 @@ export function buildExclusionReason(
   type: SuperAppBuildType,
 ): string | null {
   const stage = String(app.lifecycleStatus || '').toUpperCase();
-  if (!buildStagesFor(type).includes(stage)) {
+  const approvalBuild = isPendingReviewBuildInProgress(app, type);
+  if (!buildStagesFor(type).includes(stage) && !approvalBuild) {
     return `${stage || 'no'} stage is not part of a ${type === 'release' ? 'release' : 'test'} build`;
   }
 
@@ -92,22 +110,25 @@ export function buildExclusionReason(
     return 'security scan failed';
   }
 
+  if (approvalBuild) return null;
+
+  const build = String(app.buildStatus || '').toUpperCase();
   if (AWAITING_TEST_BUILD.has(stage)) {
-    const build = String(app.buildStatus || '').toUpperCase();
     if (BUILD_IN_PROGRESS.has(build)) return null;
     return build === 'FAILED'
       ? 'its last test build failed (retry the test build for this app)'
       : 'approved, but its test build has not been started';
+  }
+  if (stage === 'TESTING' && build === 'FAILED') {
+    return 'its last test build failed (retry the test build for this app)';
   }
   return null;
 }
 
 const TEST_REVISION_STAGES = new Set([
   'TESTING',
-  'TEST_PASSED',
+  'READY_TO_PUBLISH',
   'BUILDING',
-  'BUILDING_STAGE_1',
-  'BUILDING_STAGE_2',
 ]);
 
 /**
@@ -125,7 +146,8 @@ export function resolveEffectiveDebugApp<T extends Record<string, any>>(
   const revStage = String(rev.revisionStatus || app.versionStage || '').toUpperCase();
   const buildInProgress = BUILD_IN_PROGRESS.has(String(app.buildStatus || '').toUpperCase());
   const stageMatches =
-    TEST_REVISION_STAGES.has(revStage) || (revStage === 'APPROVED' && buildInProgress);
+    TEST_REVISION_STAGES.has(revStage) ||
+    ((revStage === 'APPROVED' || revStage === 'PENDING_REVIEW') && buildInProgress);
   if (!stageMatches || String(rev.validationStatus || '').toUpperCase() === 'FAILED') {
     return app;
   }

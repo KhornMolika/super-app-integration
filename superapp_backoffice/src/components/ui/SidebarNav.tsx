@@ -36,47 +36,10 @@ const mainNavGroups: NavGroup[] = [
     ]
   },
   {
-    label: 'ORGANIZATION',
-    items: [
-      {
-        name: 'Organizations',
-        href: '/organizations',
-        requiredPermission: 'organization:read',
-        icon: (
-          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" /></svg>
-        ),
-      },
-      {
-        name: 'Users',
-        href: '/users',
-        requiredPermission: 'user:read',
-        icon: (
-          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" /></svg>
-        ),
-      },
-      {
-        name: 'Roles',
-        href: '/roles',
-        requiredPermission: 'role:read',
-        icon: (
-          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" /></svg>
-        ),
-      },
-      {
-        name: 'Permissions',
-        href: '/permissions',
-        requiredPermission: 'role:read',
-        icon: (
-          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" /></svg>
-        ),
-      }
-    ]
-  },
-  {
     label: 'ECOSYSTEM',
     items: [
       {
-        name: 'SuperApp & Releases',
+        name: 'SuperApp Releases',
         href: '/releases',
         requiredRole: ['SUPER_ADMIN', 'PLATFORM_ADMIN'],
         icon: (
@@ -134,6 +97,43 @@ const mainNavGroups: NavGroup[] = [
     ]
   },
   {
+    label: 'USER MANAGEMENT',
+    items: [
+      {
+        name: 'Organizations',
+        href: '/organizations',
+        requiredPermission: 'organization:read',
+        icon: (
+          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" /></svg>
+        ),
+      },
+      {
+        name: 'Users',
+        href: '/users',
+        requiredPermission: 'user:read',
+        icon: (
+          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" /></svg>
+        ),
+      },
+      {
+        name: 'Roles',
+        href: '/roles',
+        requiredPermission: 'role:read',
+        icon: (
+          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" /></svg>
+        ),
+      },
+      {
+        name: 'Permissions',
+        href: '/permissions',
+        requiredPermission: 'role:read',
+        icon: (
+          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" /></svg>
+        ),
+      }
+    ]
+  },
+  {
     label: 'SYSTEM',
     items: [
       {
@@ -153,62 +153,9 @@ const mainNavGroups: NavGroup[] = [
       },
       {
         name: 'Settings',
-        href: '/settings/profile',
+        href: '/settings',
         icon: (
           <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
-        ),
-      },
-    ]
-  }
-];
-
-
-const settingsNavGroups: NavGroup[] = [
-  {
-    label: 'SETTINGS',
-    items: [
-      {
-        name: 'Profile & Account',
-        href: '/settings/profile',
-        icon: (
-          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" /></svg>
-        ),
-      },
-      {
-        name: 'Developer Tokens (PAT)',
-        href: '/settings/tokens',
-        icon: (
-          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" /></svg>
-        ),
-      },
-      {
-        name: 'Telegram & Alerts',
-        href: '/settings/telegram',
-        icon: (
-          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" /></svg>
-        ),
-      },
-      {
-        name: 'CI/CD Timing',
-        href: '/settings/cicd',
-        requiredRole: ['SUPER_ADMIN'],
-        icon: (
-          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
-        ),
-      },
-      {
-        name: 'Storage Retention',
-        href: '/settings/retention',
-        requiredRole: ['SUPER_ADMIN'],
-        icon: (
-          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4" /></svg>
-        ),
-      },
-      {
-        name: 'Guide & Rules',
-        href: '/settings/guide',
-        icon: (
-          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" /></svg>
         ),
       },
     ]
@@ -223,7 +170,6 @@ import { useSearchParams } from 'next/navigation';
 
 type NavItemWithTab = NavItem & {
   tabKey?: string;
-  stepNumber?: number;
 };
 
 
@@ -231,166 +177,6 @@ type NavGroupWithTab = {
   label: string;
   items: NavItemWithTab[];
 };
-
-
-const miniAppRegisterNavGroups: NavGroupWithTab[] = [
-  {
-    label: 'REGISTER MINI APP',
-    items: [
-      {
-        name: 'Basics',
-        href: '/miniapps/register?step=1',
-        tabKey: '1',
-        stepNumber: 1,
-        icon: null as any,
-      },
-      {
-        name: 'Terms & privacy',
-        href: '/miniapps/register?step=2',
-        tabKey: '2',
-        stepNumber: 2,
-        icon: null as any,
-      },
-      {
-        name: 'Integration',
-        href: '/miniapps/register?step=3',
-        tabKey: '3',
-        stepNumber: 3,
-        icon: null as any,
-      },
-      {
-        name: 'Capabilities',
-        href: '/miniapps/register?step=4',
-        tabKey: '4',
-        stepNumber: 4,
-        icon: null as any,
-      },
-      {
-        name: 'Security profile',
-        href: '/miniapps/register?step=5',
-        tabKey: '5',
-        stepNumber: 5,
-        icon: null as any,
-      },
-      {
-        name: 'Review & submit',
-        href: '/miniapps/register?step=6',
-        tabKey: '6',
-        stepNumber: 6,
-        icon: null as any,
-      },
-    ],
-  },
-];
-
-
-const getMiniAppNavGroups = (miniAppId: string): NavGroupWithTab[] => [
-  {
-    label: 'CONFIGURATION',
-    items: [
-      {
-        name: 'General Information',
-        href: `/miniapps/${miniAppId}?tab=overview`,
-        tabKey: 'overview',
-        icon: (
-          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-          </svg>
-        ),
-      },
-      {
-        name: 'Legal & Compliance',
-        href: `/miniapps/${miniAppId}?tab=legal`,
-        tabKey: 'legal',
-        icon: (
-          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
-          </svg>
-        ),
-      },
-      {
-        name: 'Developer & Team',
-        href: `/miniapps/${miniAppId}?tab=team`,
-        tabKey: 'team',
-        icon: (
-          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
-          </svg>
-        ),
-      },
-      {
-        name: 'Environment',
-        href: `/miniapps/${miniAppId}?tab=integration`,
-        tabKey: 'integration',
-        icon: (
-          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" />
-          </svg>
-        ),
-      },
-      {
-        name: 'Capabilities & Scopes',
-        href: `/miniapps/${miniAppId}?tab=permissions`,
-        tabKey: 'permissions',
-        icon: (
-          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 11c0 3.517-1.009 6.799-2.753 9.571m-3.44-2.04l.054-.09A13.916 13.916 0 008 11a4 4 0 118 0c0 1.017-.07 2.019-.203 3m-2.118 6.844A21.88 21.88 0 0015.171 17m3.839 1.132c.645-2.266.99-4.659.99-7.132A8 8 0 008 4.07M3 15.364c.64-1.319 1-2.8 1-4.364 0-1.457.39-2.823 1.07-4" />
-          </svg>
-        ),
-      },
-    ],
-  },
-  {
-    label: 'OPERATIONS & RELEASES',
-    items: [
-      {
-        name: 'Version History',
-        href: `/miniapps/${miniAppId}?tab=versions`,
-        tabKey: 'versions',
-        icon: (
-          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
-          </svg>
-        ),
-      },
-      {
-        name: 'Activity History',
-        href: `/miniapps/${miniAppId}?tab=activity`,
-        tabKey: 'activity',
-        icon: (
-          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-          </svg>
-        ),
-      },
-    ],
-  },
-  {
-    label: 'AUDIT WORKSPACES',
-    items: [
-      {
-        name: 'Review & Diff Desk',
-        href: `/miniapps/${miniAppId}/review`,
-        tabKey: 'review',
-        icon: (
-          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
-          </svg>
-        ),
-      },
-      {
-        name: 'Security & Validation',
-        href: `/miniapps/${miniAppId}/security`,
-        tabKey: 'security',
-        icon: (
-          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
-          </svg>
-        ),
-      },
-    ],
-  },
-];
 
 
 const getCapabilityNavGroups = (capabilityId: string, appsLabel = 'Associated MiniApps'): NavGroupWithTab[] => [
@@ -444,89 +230,27 @@ function SidebarNavContent() {
   // Only the platform admin browses every organization; everyone else
   // (organization admins included) gets "My Organization"
   const isSuperOrAdmin = role === 'SUPER_ADMIN' || role === 'PLATFORM_ADMIN';
-  const { isCollapsed: desktopCollapsed, isMobileOpen, closeMobileSidebar, isWizardStepAllowed, completedWizardSteps } = useSidebar();
+  const { isCollapsed: desktopCollapsed, isMobileOpen, closeMobileSidebar } = useSidebar();
   const isCollapsed = desktopCollapsed && !isMobileOpen;
 
 
-  const isSettingsMode = pathname.startsWith('/settings');
-  const isMiniAppRegisterMode = pathname.startsWith('/miniapps/register');
-  const isMiniAppDetailMode =
-    !isMiniAppRegisterMode &&
-    pathname.startsWith('/miniapps/') &&
-    pathname !== '/miniapps';
   const isCapabilityDetailMode =
     pathname.startsWith('/capabilities/') &&
-    pathname !== '/capabilities';
-  const miniAppId = isMiniAppDetailMode ? pathname.split('/')[2] || '' : '';
+    pathname !== '/capabilities' &&
+    !pathname.startsWith('/capabilities/new') &&
+    !pathname.startsWith('/capabilities/requests');
   const capabilityId = isCapabilityDetailMode ? pathname.split('/')[2] || '' : '';
-  const miniAppSubpage = isMiniAppDetailMode ? pathname.split('/')[3] || '' : '';
-  const currentMiniAppTab = miniAppSubpage || searchParams?.get('tab') || 'overview';
   const currentTab = searchParams?.get('tab') || (isCapabilityDetailMode ? 'specs' : 'overview');
-  const currentStep = parseInt(searchParams?.get('step') || '1', 10);
 
 
-  let activeNavGroups: (NavGroup | NavGroupWithTab)[] = mainNavGroups;
-  if (isSettingsMode) {
-    activeNavGroups = settingsNavGroups;
-  } else if (isMiniAppRegisterMode) {
-    activeNavGroups = miniAppRegisterNavGroups;
-  } else if (isMiniAppDetailMode) {
-    activeNavGroups = getMiniAppNavGroups(miniAppId);
-  } else if (isCapabilityDetailMode) {
-    activeNavGroups = getCapabilityNavGroups(capabilityId, capabilityView.text.appsUsingIt);
-  }
+  const activeNavGroups: (NavGroup | NavGroupWithTab)[] =
+    isCapabilityDetailMode
+      ? getCapabilityNavGroups(capabilityId, capabilityView.text.appsUsingIt)
+      : mainNavGroups;
 
 
   return (
     <nav className={`flex-1 ${isCollapsed ? 'px-2' : 'px-4'} mt-4 overflow-y-auto overflow-x-hidden no-scrollbar pb-6 space-y-4 transition-all duration-300`}>
-      {/* Contextual Back Button when inside Settings */}
-      {isSettingsMode && (
-        <div className="mb-2 pb-2 border-b border-brand-900/60 dark:border-slate-800/80">
-          <Link
-            href="/"
-            title={isCollapsed ? 'Back to Main Menu' : undefined}
-            className={`flex items-center ${
-              isCollapsed ? 'justify-center p-2' : 'gap-2.5 px-3 py-2'
-            } rounded-lg text-sm font-semibold text-brand-200 hover:text-white hover:bg-white/10 transition-all duration-200 group`}
-          >
-            <svg
-              className="w-4 h-4 text-brand-400 group-hover:text-white transition-transform duration-200 group-hover:-translate-x-1 shrink-0"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-            >
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-            </svg>
-            {!isCollapsed && <span className="tracking-wide">Back to Main Menu</span>}
-          </Link>
-        </div>
-      )}
-
-
-      {/* Contextual Back Button when inside MiniApp Detail or Register */}
-      {(isMiniAppDetailMode || isMiniAppRegisterMode) && (
-        <div className="mb-2 pb-2 border-b border-brand-900/60 dark:border-slate-800/80">
-          <Link
-            href="/miniapps"
-            title={isCollapsed ? 'Back to MiniApps' : undefined}
-            className={`flex items-center ${
-              isCollapsed ? 'justify-center p-2' : 'gap-2.5 px-3 py-2'
-            } rounded-lg text-sm font-semibold text-brand-200 hover:text-white hover:bg-white/10 transition-all duration-200 group`}
-          >
-            <svg
-              className="w-4 h-4 text-brand-400 group-hover:text-white transition-transform duration-200 group-hover:-translate-x-1 shrink-0"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-            >
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-            </svg>
-            {!isCollapsed && <span className="tracking-wide">Back to MiniApps</span>}
-          </Link>
-        </div>
-      )}
-
-
       {/* Contextual Back Button when inside Capability Detail */}
       {isCapabilityDetailMode && (
         <div className="mb-2 pb-2 border-b border-brand-900/60 dark:border-slate-800/80">
@@ -553,23 +277,6 @@ function SidebarNavContent() {
 
 
 
-
-
-      {/* Registration Progress Summary (Expanded sidebar only) */}
-      {isMiniAppRegisterMode && !isCollapsed && (
-        <div className="mb-3 px-3 py-2.5 rounded-xl bg-brand-900/40 dark:bg-slate-900/60 border border-brand-800/40 dark:border-slate-800">
-          <div className="flex items-center justify-between text-xs mb-1.5">
-            <span className="font-semibold text-brand-200">Wizard Progress</span>
-            <span className="font-mono text-brand-400 font-bold">{Math.round((currentStep / 6) * 100)}%</span>
-          </div>
-          <div className="h-1.5 w-full bg-brand-950 dark:bg-slate-800 rounded-full overflow-hidden">
-            <div
-              className="h-full bg-brand-500 rounded-full transition-all duration-300 ease-out"
-              style={{ width: `${(currentStep / 6) * 100}%` }}
-            />
-          </div>
-        </div>
-      )}
 
 
       {activeNavGroups.map((group) => {
@@ -606,56 +313,10 @@ function SidebarNavContent() {
 
 
                 let isActive = false;
-                let itemIcon = item.icon;
+                const itemIcon = item.icon;
 
 
-                if (isMiniAppRegisterMode) {
-                  const stepNum = item.stepNumber || 1;
-                  isActive = currentStep === stepNum;
-                  const isCompleted = Boolean(completedWizardSteps[stepNum]);
-                  const isAllowed = isWizardStepAllowed(stepNum);
-
-
-                  itemIcon = isActive ? (
-                    <span className="w-5 h-5 flex items-center justify-center rounded-md text-xs font-bold bg-brand-500 text-white shadow-sm border border-brand-400">
-                      {stepNum}
-                    </span>
-                  ) : isCompleted ? (
-                    <span className="w-5 h-5 flex items-center justify-center rounded-md text-xs font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/40">
-                      <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-                      </svg>
-                    </span>
-                  ) : isAllowed ? (
-                    <span className="w-5 h-5 flex items-center justify-center rounded-md text-xs font-medium text-brand-300/80 border border-brand-700/80">
-                      {stepNum}
-                    </span>
-                  ) : (
-                    <span className="w-5 h-5 flex items-center justify-center rounded-md text-xs font-medium text-slate-500 border border-slate-700/50 bg-slate-900/30">
-                      {stepNum}
-                    </span>
-                  );
-
-
-                  if (!isAllowed) {
-                    return (
-                      <div
-                        key={item.href}
-                        title={isCollapsed ? `Step ${stepNum}: Complete required info to unlock` : 'Complete required information to unlock this step'}
-                        className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold opacity-35 cursor-not-allowed select-none text-slate-400"
-                      >
-                        <span className="shrink-0">{itemIcon}</span>
-                        {!isCollapsed && <span className="truncate tracking-wide">{displayName}</span>}
-                      </div>
-                    );
-                  }
-                } else if (isMiniAppDetailMode) {
-                  if (miniAppSubpage) {
-                    isActive = item.tabKey === miniAppSubpage;
-                  } else {
-                    isActive = item.tabKey ? currentMiniAppTab === item.tabKey : false;
-                  }
-                } else if (isCapabilityDetailMode) {
+                if (isCapabilityDetailMode) {
                   isActive = item.tabKey ? currentTab === item.tabKey : false;
                 } else {
                   isActive = pathname === targetHref || (targetHref !== '/' && pathname.startsWith(targetHref));
@@ -667,15 +328,17 @@ function SidebarNavContent() {
                     key={item.href} 
                     href={targetHref} 
                     onClick={closeMobileSidebar}
-                    title={isCollapsed ? (isMiniAppRegisterMode ? `Step ${item.stepNumber}: ${displayName}` : displayName) : undefined}
-                    className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold transition-all duration-200 group relative ${
+                    title={isCollapsed ? displayName : undefined}
+                    className={`flex items-center gap-3 ${
+                      isCollapsed ? 'justify-center px-2.5' : 'px-3'
+                    } py-2.5 rounded-xl text-sm transition-all duration-200 group relative ${
                       isActive 
-                        ? 'bg-brand-500/10 text-white font-bold border-l-2 border-brand-400 pl-[10px]' 
-                        : 'text-brand-100 hover:text-white hover:bg-white/5'
+                        ? 'bg-brand-500/25 text-white font-bold border border-brand-400/50 border-l-[3px] border-l-brand-300 shadow-sm shadow-black/20' 
+                        : 'text-slate-300/85 font-medium border border-transparent hover:text-white hover:bg-white/[0.06]'
                     }`}
                   >
                     <span className={`shrink-0 transition-transform duration-200 group-hover:scale-105 ${
-                      isActive ? 'text-brand-400' : 'text-brand-300 group-hover:text-white'
+                      isActive ? 'text-brand-300' : 'text-slate-400 group-hover:text-white'
                     }`}>
                       {itemIcon}
                     </span>

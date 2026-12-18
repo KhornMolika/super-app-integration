@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { User } from '@/api/users.api';
 import { MiniApp } from '@/api/miniapps.api';
 import { AppLogoAvatar } from '@/components/ui/AppLogoAvatar';
+import { miniAppPath } from '@/lib/miniapp-routes';
 
 export interface UserOverviewTabProps {
   user: User;
@@ -98,7 +99,7 @@ export function UserOverviewTab({
               </div>
 
               <Link
-                href={`/miniapps/${app.id}`}
+                href={miniAppPath(app)}
                 className="text-xs font-semibold text-brand-600 dark:text-brand-400 hover:underline shrink-0 flex items-center gap-1"
               >
                 <span>Inspect</span>

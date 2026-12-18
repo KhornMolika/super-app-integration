@@ -64,6 +64,8 @@ export interface TelegramReassignResult {
   success: boolean;
   updatedCount: number;
   message: string;
+  botLeft?: boolean;
+  remainingReferences?: number;
 }
 
 export interface TelegramAssignAppResult {

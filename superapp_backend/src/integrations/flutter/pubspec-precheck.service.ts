@@ -10,6 +10,10 @@ import * as YAML from 'yaml';
 import { PubspecInjectorService } from './pubspec-injector.service';
 import { PrecheckConflictDto } from './dto/pubspec-injector.dto';
 import { normalizeVersionConstraint } from './miniapp-dependency.util';
+import {
+  parsePubRegistryAuthFailure,
+  type PubRegistryAuthFailure,
+} from '../../common/utils/pub-registry-auth.util';
 
 export interface PrecheckConflictResult {
   compatible: boolean;
@@ -30,11 +34,164 @@ export interface HostDryRunResult {
   executed: boolean;
   compatible: boolean;
   stage?: 'pub_get' | 'analyze';
+  failureKind?:
+    | 'registry_auth'
+    | 'platform_registry'
+    | 'compatibility'
+    | 'compile';
   message: string;
   rawOutput?: string;
+  /** Short, actionable incompatibility lines (why it failed). */
+  conflicts?: string[];
+  /** Dependency/package names involved in the incompatibility. */
+  offendingPackages?: string[];
+  /** Diagnostic lines for non-conflict platform failures. */
+  diagnostics?: string[];
+  registryAuth?: PubRegistryAuthFailure;
+  /** SuperApp host constraints for conflicting packages, e.g. csslib: ^0.14.0 */
+  hostConstraints?: Record<string, string>;
+}
+
+function readDependencyConstraints(node: any): Record<string, string> {
+  const constraints: Record<string, string> = {};
+  if (!node || !Array.isArray(node.items)) return constraints;
+  for (const item of node.items) {
+    const key = String(item?.key?.value ?? item?.key ?? '').trim();
+    if (!key) continue;
+    const raw = item.value as any;
+    const value =
+      raw && typeof raw.toJSON === 'function'
+        ? raw.toJSON()
+        : raw && typeof raw === 'object' && 'value' in raw
+          ? raw.value
+          : raw;
+    if (typeof value === 'string' && value.trim()) {
+      constraints[key] = value.trim();
+    } else if (value && typeof value === 'object') {
+      if (typeof value.version === 'string' && value.version.trim()) {
+        constraints[key] = value.version.trim();
+      } else if (typeof value.path === 'string' && value.path.trim()) {
+        constraints[key] = `path: ${value.path.trim()}`;
+      }
+    }
+  }
+  return constraints;
+}
+
+function extractHostConstraintFromConflicts(
+  rawOutput: string,
+  hostPackageName: string,
+  pkg: string,
+): string | undefined {
+  const escapedPkg = pkg.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const escapedHost = (hostPackageName || 'mobile_super_app').replace(
+    /[.*+?^${}()|[\]\\]/g,
+    '\\$&',
+  );
+  const hostNames = `${escapedHost}|mobile_super_app|super[-_ ]?app|superapp|host`;
+  for (const line of String(rawOutput || '').split(/\r?\n/)) {
+    const match = line.match(
+      new RegExp(
+        `(?:${hostNames})[^\\n]*?(?:depends on|requires)\\s+(?:both\\s+)?${escapedPkg}\\s+([^\\s,;)]+)`,
+        'i',
+      ),
+    );
+    if (match?.[1]) return match[1].trim();
+  }
+  return undefined;
 }
 
 const execFileAsync = promisify(child_process.execFile);
+
+function uniqueLines(lines: string[], max = 5): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of lines) {
+    const line = raw.replace(/\s+/g, ' ').trim();
+    if (!line || seen.has(line)) continue;
+    seen.add(line);
+    out.push(line);
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+function dependencyNamesFrom(text: string, rootPackage: string): string[] {
+  const stop = new Set([
+    'both', 'version', 'solving', 'failed', 'sdk', 'the', 'and', 'because',
+    'depends', 'on', 'requires', 'current', 'constraint', 'dart', 'flutter',
+    'host', 'superapp', 'super', 'app', 'package', 'packages', 'platform',
+  ]);
+  const names = new Set<string>();
+  const add = (name: string) => {
+    const n = String(name || '').trim();
+    if (
+      /^[a-zA-Z][a-zA-Z0-9_]{1,}$/.test(n) &&
+      n !== rootPackage &&
+      !stop.has(n.toLowerCase())
+    ) {
+      names.add(n);
+    }
+  };
+  for (const m of text.matchAll(/(?:depends on|requires)\s+(?:both\s+)?([a-zA-Z][a-zA-Z0-9_]*)/gi)) {
+    add(m[1]);
+  }
+  for (const m of text.matchAll(/hosted\/pub\.dev\/([a-zA-Z0-9_-]+)-([0-9][^/\\\s:]+)/gi)) {
+    add(m[1]);
+  }
+  for (const m of text.matchAll(/\bpackage:([a-zA-Z][a-zA-Z0-9_]*)\//g)) {
+    add(m[1]);
+  }
+  return [...names].slice(0, 8);
+}
+
+/** Pulls the "Because X depends on Y ... version solving failed" lines out of pub output. */
+export function parsePubGetIncompatibility(
+  rawOutput: string,
+  rootPackage = '',
+): { conflicts: string[]; packages: string[] } {
+  const lines = String(rawOutput || '')
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const picked: string[] = [];
+  for (const line of lines) {
+    if (/^Because\s+/i.test(line) ||
+        /^So, because\s+/i.test(line) ||
+        /^And because\s+/i.test(line) ||
+        /^Thus,\s+/i.test(line) ||
+        /requires SDK version/i.test(line) ||
+        /version solving failed/i.test(line) ||
+        /could not find package/i.test(line)) {
+      picked.push(line);
+    } else if (/^pub get failed\s*\(\d+;/i.test(line)) {
+      const inner = line.replace(/^pub get failed\s*\(\d+;\s*/i, '').replace(/\)\s*$/, '');
+      if (/because|failed|requires|version/i.test(inner)) picked.push(inner);
+    }
+  }
+  const conflicts = uniqueLines(picked, 5);
+  return {
+    conflicts,
+    packages: dependencyNamesFrom(conflicts.join('\n'), rootPackage),
+  };
+}
+
+/** Pulls compiler error lines and the packages they come from. */
+export function parseAnalyzeIncompatibility(
+  rawOutput: string,
+  rootPackage = '',
+): { conflicts: string[]; packages: string[] } {
+  const lines = String(rawOutput || '')
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const errorLines = lines.filter(
+    (l) => /\berror\b/i.test(l) && !/^Failed to update packages/i.test(l),
+  );
+  const conflicts = uniqueLines(errorLines, 6);
+  const packages = dependencyNamesFrom([...errorLines, ...lines].join('\n'), rootPackage);
+  return { conflicts, packages };
+}
 
 @Injectable()
 export class PubspecPrecheckService {
@@ -316,7 +473,10 @@ export class PubspecPrecheckService {
   async runHostDryRunForArchive(
     archiveBuffer: Buffer,
     expectedPackageName?: string,
+    options: { pubGetTimeoutMs?: number; bundleTimeoutMs?: number } = {},
   ): Promise<HostDryRunResult> {
+    const pubGetTimeoutMs = options.pubGetTimeoutMs ?? 90000;
+    const bundleTimeoutMs = options.bundleTimeoutMs ?? 90000;
     const hostPubspecPath = this.pubspecService.getPubspecPath();
     if (!hostPubspecPath || !fs.existsSync(hostPubspecPath)) {
       return {
@@ -407,8 +567,60 @@ export class PubspecPrecheckService {
 
       const deps = hostDoc.get('dependencies') as YAML.YAMLMap | null;
       const overrides = hostDoc.get('dependency_overrides') as YAML.YAMLMap | null;
+      const hostPackageName = String(hostDoc.get('name') || 'mobile_super_app');
+      const hostConstraintMap = {
+        ...readDependencyConstraints(deps),
+        ...readDependencyConstraints(overrides),
+      };
       rewritePathDeps(deps);
       rewritePathDeps(overrides);
+
+      // Keep the isolated host copy environment-aware: rewrite hosted package
+      // URLs to the currently configured pub gateway so a stale office IP in a
+      // generated pubspec.yaml cannot break dependency resolution.
+      // On a local/LAN dev environment the backend process can use the local
+      // HTTP Nexus group directly; the HTTPS LAN proxy certificate is trusted
+      // by the Jenkins Flutter container, not necessarily by the host Flutter
+      // SDK running this dry-run.
+      const configuredPubGateway = String(
+        this.configService.get<string>('SUPER_APP_PUB_URL') || '',
+      )
+        .trim()
+        .replace(/\/+$/, '');
+      const nexusPubGroup = String(
+        this.configService.get<string>('NEXUS_PUB_GROUP_URL') || '',
+      )
+        .trim()
+        .replace(/\/+$/, '');
+      const configuredIsLan =
+        /^https?:\/\/(?:localhost|127\.|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/i.test(
+          configuredPubGateway,
+        );
+      const explicitDryRunGateway = String(
+        process.env.HOST_DRY_RUN_PUB_URL || '',
+      )
+        .trim()
+        .replace(/\/+$/, '');
+      const dryRunGateway =
+        explicitDryRunGateway ||
+        (configuredIsLan && nexusPubGroup ? nexusPubGroup : configuredPubGateway);
+      const rewriteHostedUrls = (mapNode: YAML.YAMLMap | null) => {
+        if (!mapNode || !mapNode.items || !dryRunGateway) return;
+        if (!/^https?:\/\/[A-Za-z0-9._:-]+(?:\/[A-Za-z0-9._~%/-]*)?$/.test(dryRunGateway)) {
+          return;
+        }
+        for (const item of mapNode.items) {
+          const val = item.value as any;
+          if (val && typeof val.get === 'function') {
+            const hosted = val.get('hosted');
+            if (hosted && typeof hosted.get === 'function' && typeof hosted.set === 'function') {
+              hosted.set('url', dryRunGateway);
+            }
+          }
+        }
+      };
+      rewriteHostedUrls(deps);
+      rewriteHostedUrls(overrides);
 
       let targetDeps = deps;
       if (!targetDeps) {
@@ -419,31 +631,121 @@ export class PubspecPrecheckService {
 
       fs.writeFileSync(path.join(hostDir, 'pubspec.yaml'), hostDoc.toString(), 'utf-8');
 
-      // 1. Run `flutter pub get` in isolated temp host
+      // 1. Run `flutter pub get` in isolated temp host.
+      // The developer machine / backend process often relies on a saved pub
+      // token that references FSA_PUB_TOKEN. Jenkins exports it from
+      // CALLBACK_TOKEN; the backend host dry-run must provide the same secret
+      // so dependency resolution is not misreported as a host conflict.
+      const pubToken = String(
+        process.env.FSA_PUB_TOKEN ||
+          this.configService.get<string>('RELEASE_CALLBACK_TOKEN') ||
+          '',
+      ).trim();
       try {
         await execFileAsync(flutterBin, ['pub', 'get'], {
           cwd: hostDir,
-          timeout: 90000,
+          timeout: pubGetTimeoutMs,
           maxBuffer: 4 * 1024 * 1024,
           windowsHide: true,
           shell: useShell,
+          env: {
+            ...process.env,
+            ...(pubToken ? { FSA_PUB_TOKEN: pubToken } : {}),
+          },
         });
       } catch (err: any) {
         const rawOut = `${err.stdout || ''}\n${err.stderr || ''}`.trim();
         const snippet = rawOut.split('\n').slice(-8).join(' | ');
-        const isPlatformAuthOrNetwork =
-          /Permission denied|Could not read from remote|timed out|Connection refused/i.test(
+        const registryAuth = parsePubRegistryAuthFailure(rawOut);
+        if (registryAuth) {
+          const registryNote = registryAuth.registryUrl
+            ? ` for "${registryAuth.registryUrl}"`
+            : '';
+          return {
+            executed: true,
+            compatible: false,
+            stage: 'pub_get',
+            failureKind: 'registry_auth',
+            message:
+              `Dependency resolution could not run because the scan runner is missing environment variable "${registryAuth.envVar}"${registryNote}. ` +
+              'This is a scan environment configuration problem, not a dependency conflict or a defect in the MiniApp.',
+            rawOutput: rawOut,
+            conflicts: [],
+            offendingPackages: [],
+            diagnostics: registryAuth.diagnostics,
+            registryAuth,
+          };
+        }
+        const platformRegistryError =
+          /Got TLS error|TLS error|HandshakeException|CERTIFICATE_VERIFY_FAILED|Got socket error|SocketException|Failed host lookup|Connection refused|Connection timed out|timed out|Permission denied \(publickey\)|Could not read from remote/i.test(
             rawOut,
           );
-        const ownerNote = isPlatformAuthOrNetwork
-          ? 'Responsible: SuperApp Platform / CI (host or private registry access failed).'
-          : `Responsible: MiniApp Developer — update "${pkgName}" pubspec.yaml dependency constraints to match the SuperApp host, run "flutter pub get" locally, and re-upload.`;
+        if (platformRegistryError) {
+          const rawLines = rawOut
+            .split(/\r?\n/)
+            .map((line) => line.replace(/\s+/g, ' ').trim())
+            .filter(Boolean);
+          const packageNameMatch = rawOut.match(
+            /(?:trying to find package|package)\s+([A-Za-z][A-Za-z0-9_]*)/i,
+          );
+          const registryMatch = rawOut.match(
+            /(?:at|to)\s+(https?:\/\/[^\s)'"]+)/i,
+          );
+          const affectedPackage = packageNameMatch?.[1] || pkgName;
+          const registryUrl = registryMatch?.[1]?.replace(/[.,;]+$/, '');
+          const reasonLine =
+            rawLines.find((line) =>
+              /TLS error|socket error|Handshake|CERTIFICATE|Permission denied|Could not read|timed out/i.test(
+                line,
+              ),
+            ) ||
+            rawLines[rawLines.length - 1] ||
+            'Registry access failed';
+          const diagnostics = [
+            `The scan runner could not reach the package registry${registryUrl ? ` at ${registryUrl}` : ''} while resolving "${affectedPackage}".`,
+            `Flutter/Dart error: ${reasonLine}`,
+            'No MiniApp dependency conflict was identified. This is a platform/scan-runner registry access or TLS trust problem.',
+          ];
+          return {
+            executed: true,
+            compatible: false,
+            stage: 'pub_get',
+            failureKind: 'platform_registry',
+            message:
+              `Host compatibility check could not run because the scan runner could not access the package registry while resolving "${affectedPackage}".`,
+            rawOutput: rawOut,
+            conflicts: [],
+            offendingPackages: [],
+            diagnostics,
+          };
+        }
+        const parsed = parsePubGetIncompatibility(rawOut, pkgName);
+        const hostConstraints: Record<string, string> = {};
+        for (const dep of parsed.packages) {
+          const target =
+            hostConstraintMap[dep] ||
+            extractHostConstraintFromConflicts(rawOut, hostPackageName, dep);
+          if (target) hostConstraints[dep] = target;
+        }
+        const packageNote = parsed.packages.length
+          ? ` Conflicting packages: ${parsed.packages.join(', ')}.`
+          : '';
+        const reason = parsed.conflicts.length
+          ? parsed.conflicts.join(' | ')
+          : snippet || err.message;
         return {
           executed: true,
           compatible: false,
           stage: 'pub_get',
-          message: `Dependency resolution failed for MiniApp "${pkgName}" when merged with SuperApp host. ${ownerNote} Details: ${snippet || err.message}`,
+          failureKind: 'compatibility',
+          message:
+            `Dependency resolution failed for MiniApp "${pkgName}" when merged with SuperApp host.${packageNote} ` +
+            `Reason: ${reason}`,
           rawOutput: rawOut,
+          conflicts: parsed.conflicts,
+          offendingPackages: parsed.packages,
+          diagnostics: parsed.conflicts.length ? parsed.conflicts : [reason],
+          hostConstraints,
         };
       }
 
@@ -475,20 +777,20 @@ export class PubspecPrecheckService {
       try {
         await execFileAsync(flutterBin, ['build', 'bundle', '--no-pub'], {
           cwd: hostDir,
-          timeout: 90000,
+          timeout: bundleTimeoutMs,
           maxBuffer: 4 * 1024 * 1024,
           windowsHide: true,
           shell: useShell,
         });
       } catch (err: any) {
         const rawOut = `${err.stdout || ''}\n${err.stderr || ''}`.trim();
-        const errorLines = rawOut
-          .split('\n')
-          .filter((l) => /\berror\b/i.test(l))
-          .slice(0, 6)
-          .join('\n');
+        const parsed = parseAnalyzeIncompatibility(rawOut, pkgName);
+        const errorLines = parsed.conflicts.join('\n');
         const pkgMatch = rawOut.match(/hosted\/pub\.dev\/([a-zA-Z0-9_-]+)-([0-9][^/\\]+)/);
         const offendingPkg = pkgMatch ? `${pkgMatch[1]} (${pkgMatch[2]})` : null;
+        const packageNote = parsed.packages.length
+          ? ` Affected packages: ${parsed.packages.join(', ')}.`
+          : '';
         const fixHint = offendingPkg
           ? `Responsible: MiniApp Developer — your package "${pkgName}" pulls in incompatible transitive package "${offendingPkg}". Upgrade or replace "${pkgMatch![1]}" in your pubspec.yaml, verify with "flutter build bundle" locally, and re-upload.`
           : `Responsible: MiniApp Developer — fix the Dart compile errors in "${pkgName}" (or its dependencies), verify with "flutter build bundle" locally, and re-upload.`;
@@ -496,8 +798,11 @@ export class PubspecPrecheckService {
           executed: true,
           compatible: false,
           stage: 'analyze',
-          message: `Compile compatibility check failed for MiniApp "${pkgName}" against SuperApp host. ${fixHint} Details: ${errorLines || rawOut.split('\n').slice(-8).join('\n') || err.message}`,
+          failureKind: 'compile',
+          message: `Compile compatibility check failed for MiniApp "${pkgName}" against SuperApp host.${packageNote} ${fixHint} Errors: ${errorLines || rawOut.split('\n').slice(-8).join('\n') || err.message}`,
           rawOutput: rawOut,
+          conflicts: parsed.conflicts,
+          offendingPackages: parsed.packages,
         };
       }
 

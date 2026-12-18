@@ -16,13 +16,15 @@ interface MenuPosition {
 const MENU_GAP = 4;
 const MENU_MIN_SPACE = 220;
 
-export type ActionMenuItemVariant = 'default' | 'primary' | 'warning' | 'danger';
+export type ActionMenuItemVariant = 'default' | 'primary' | 'info' | 'warning' | 'danger';
 
 export interface ActionMenuItem {
   label: string;
   icon?: ReactNode;
   onClick?: () => void;
   href?: string;
+  /** Tooltip, used e.g. for the server reason of a disabled action. */
+  title?: string;
   variant?: ActionMenuItemVariant;
   disabled?: boolean;
   hidden?: boolean;
@@ -106,12 +108,14 @@ export function ActionMenu({
 
   const getVariantStyles = (variant: ActionMenuItemVariant = 'default', disabled?: boolean) => {
     if (disabled) {
-      return 'opacity-40 cursor-not-allowed pointer-events-none text-slate-400 dark:text-slate-500';
+      return 'opacity-40 cursor-not-allowed text-slate-400 dark:text-slate-500';
     }
 
     switch (variant) {
       case 'primary':
         return 'text-brand-600 dark:text-brand-400 hover:bg-brand-50 dark:hover:bg-brand-950/40';
+      case 'info':
+        return 'text-sky-600 dark:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-950/40';
       case 'warning':
         return 'text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/40';
       case 'danger':
@@ -130,7 +134,10 @@ export function ActionMenu({
 
   const handleItemClick = (e: React.MouseEvent, item: ActionMenuItem) => {
     e.stopPropagation();
-    if (item.disabled) return;
+    if (item.disabled) {
+      e.preventDefault();
+      return;
+    }
     setIsOpen(false);
     item.onClick?.();
   };
@@ -189,6 +196,7 @@ export function ActionMenu({
                   <Link
                     href={item.href}
                     onClick={(e) => handleItemClick(e, item)}
+                    title={item.title}
                     className={`w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium transition-colors text-left ${variantClass}`}
                     role="menuitem"
                   >
@@ -200,6 +208,7 @@ export function ActionMenu({
                     type="button"
                     disabled={item.disabled}
                     onClick={(e) => handleItemClick(e, item)}
+                    title={item.title}
                     className={`w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium transition-colors text-left ${variantClass}`}
                     role="menuitem"
                   >

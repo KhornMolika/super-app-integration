@@ -74,6 +74,7 @@ describe('ReleaseAssemblyVerificationService', () => {
       trackTestBuild: jest.fn().mockReturnValue({
         poll: jest.fn().mockResolvedValue({ available: false, state: 'pending' }),
       }),
+      getJobBuildStatus: jest.fn().mockResolvedValue({ available: false }),
     };
 
     notificationsService = {
@@ -86,6 +87,7 @@ describe('ReleaseAssemblyVerificationService', () => {
     mailService = {
       sendTestBuildReadyEmail: jest.fn().mockResolvedValue(true),
       sendTestBuildFailedEmail: jest.fn().mockResolvedValue(true),
+      sendFailureDiagnosisEmail: jest.fn().mockResolvedValue(true),
       sendReleaseReadyEmail: jest.fn().mockResolvedValue(true),
     } as any;
 
@@ -299,7 +301,7 @@ describe('ReleaseAssemblyVerificationService', () => {
       ]);
     });
 
-    it('moves the apps of the build to TESTING, notifies owner and emits build_completed', async () => {
+    it('moves the apps of the build to TESTING, notifies platform admins and emits build_completed', async () => {
       const res = await service.handleBuildCallback({
         appName: 'superapp',
         releaseVersion: 'v1.0.0',
@@ -311,14 +313,14 @@ describe('ReleaseAssemblyVerificationService', () => {
       // Every app of the build is now under test: the stage goes to its version
       // row (applyLifecycle); the app status is not touched
       expect(mockMiniappRepo.update).not.toHaveBeenCalledWith('app-1', expect.objectContaining({ appStatus: expect.anything() }));
-      expect(notificationsService.createNotification).toHaveBeenCalledWith(
-        'u1',
-        'SuperApp Test Build Ready',
+      expect(notificationsService.createNotification).not.toHaveBeenCalled();
+      expect(notificationsService.notifyAdmins).toHaveBeenCalledWith(
+        '🚀 SuperApp Test Build Ready (v1.0.0)',
         expect.any(String),
         'TEST_BUILD_READY',
-        'app-1',
-        expect.objectContaining({ releaseVersion: 'v1.0.0' }),
-        expect.anything(),
+        undefined,
+        expect.objectContaining({ releaseVersion: 'v1.0.0', miniAppSet: 'test' }),
+        { roles: ['SUPER_ADMIN', 'PLATFORM_ADMIN'] },
       );
       expect(notificationsService.emitBuildCompleted).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -327,6 +329,76 @@ describe('ReleaseAssemblyVerificationService', () => {
         }),
       );
       expect(res).toEqual({ success: true });
+    });
+
+    it('moves a live app revision from PENDING_REVIEW to TESTING only on build success callback', async () => {
+      const candidate: any = {
+        id: 'app-live-rev',
+        name: 'Live Revision App',
+        appStatus: AppStatus.LIVE,
+        availabilityStatus: MiniAppAvailabilityStatus.PRODUCTION,
+        lifecycleStatus: 'ACTIVE',
+        versionStage: 'PENDING_REVIEW',
+        integrationMethod: 'FLUTTER_PACKAGE',
+        versions: [
+          { id: 'v-live', status: 'ACTIVE' },
+          { id: 'v-rev', status: 'PENDING_REVIEW' },
+        ],
+        pendingRevision: {
+          revisionStatus: 'PENDING_REVIEW',
+          validationStatus: 'PASSED',
+          integrationMethod: 'FLUTTER_PACKAGE',
+        },
+        ownerId: 'u1',
+        ownerEmail: 'o@x.com',
+      };
+      mockMiniappRepo.find.mockResolvedValue([candidate]);
+      mockRuns.appIdsWithBuildInProgress.mockResolvedValue(['app-live-rev']);
+
+      await service.handleBuildCallback({
+        appName: 'superapp',
+        releaseVersion: 'v1.6.0',
+        status: 'SUCCESS',
+        buildType: 'debug',
+        miniAppSet: 'test',
+        repoName: 'apk-test-builds',
+        apkUrl: 'http://nexus/apk-test-builds/superapp/v1.6.0/app-debug.apk',
+      });
+
+      expect(candidate.pendingRevision.revisionStatus).toBe('TESTING');
+    });
+
+    it('leaves a PENDING_REVIEW version unchanged when a test build fails', async () => {
+      const candidate: any = {
+        id: 'app-pending-fail',
+        name: 'Pending Build App',
+        appStatus: AppStatus.DRAFT,
+        versionStage: 'PENDING_REVIEW',
+        lifecycleStatus: 'PENDING_REVIEW',
+        integrationMethod: 'NATIVE_SDK',
+        versions: [{ id: 'v-pending', status: 'PENDING_REVIEW' }],
+        ownerId: 'u1',
+        ownerEmail: 'o@x.com',
+      };
+      mockMiniappRepo.find.mockResolvedValue([candidate]);
+      mockRuns.appIdsWithBuildInProgress.mockResolvedValue(['app-pending-fail']);
+
+      await service.handleBuildCallback({
+        appName: 'superapp',
+        releaseVersion: 'v1.6.1',
+        status: 'FAILED',
+        buildType: 'debug',
+        miniAppSet: 'test',
+        repoName: 'apk-test-builds',
+        errorMessage: 'Gradle failed',
+      });
+
+      expect(candidate.versionStage).toBe('PENDING_REVIEW');
+      expect(candidate.lifecycleStatus).toBe('PENDING_REVIEW');
+      expect(mockRuns.recordBuild).toHaveBeenCalledWith(
+        'app-pending-fail',
+        expect.objectContaining({ status: 'FAILED', error: 'Gradle failed' }),
+      );
     });
 
     it('keeps ACTIVE apps as ACTIVE (never downgrades to TESTING) on release build callback', async () => {
@@ -390,8 +462,9 @@ describe('ReleaseAssemblyVerificationService', () => {
         expect.stringContaining('Release Ready'),
         expect.any(String),
         'TEST_BUILD_READY',
-        'app-trust',
+        undefined,
         expect.objectContaining({ miniAppSet: 'release', buildType: 'release' }),
+        { roles: ['SUPER_ADMIN', 'PLATFORM_ADMIN'] },
       );
       expect(mailService.sendTestBuildReadyEmail).not.toHaveBeenCalled();
       // Release builds email platform-level roles only (SUPER_ADMIN / PLATFORM_ADMIN), not app owners or org admins.
@@ -400,14 +473,14 @@ describe('ReleaseAssemblyVerificationService', () => {
         'v1.0.0',
         expect.stringContaining('type=release&version=v1.0.0'),
         expect.arrayContaining(['Flutter Artifact']),
-        expect.stringContaining('/releases'),
+        expect.stringContaining('/releases/internal-builds'),
       );
       expect((mailService as any).sendReleaseReadyEmail).toHaveBeenCalledWith(
         'ops@platform.com',
         'v1.0.0',
         expect.stringContaining('type=release&version=v1.0.0'),
         expect.arrayContaining(['Flutter Artifact']),
-        expect.stringContaining('/releases'),
+        expect.stringContaining('/releases/internal-builds'),
       );
       expect((mailService as any).sendReleaseReadyEmail).not.toHaveBeenCalledWith(
         'o@x.com',
@@ -467,12 +540,13 @@ describe('ReleaseAssemblyVerificationService', () => {
         expect.stringContaining('Test Build Ready'),
         expect.any(String),
         'TEST_BUILD_READY',
-        'app-test-rel-mode',
+        undefined,
         expect.objectContaining({
           miniAppSet: 'test',
           buildType: 'release',
           apkUrl: expect.stringContaining('type=test'),
         }),
+        { roles: ['SUPER_ADMIN', 'PLATFORM_ADMIN'] },
       );
       expect(fs.existsSync(tempManifestPath)).toBe(false);
       expect(res).toEqual({ success: true });
@@ -531,17 +605,17 @@ describe('ReleaseAssemblyVerificationService', () => {
         'app-1',
         expect.objectContaining({ status: 'FAILED', error: 'APK build error' }),
       );
-      expect(notificationsService.createNotification).toHaveBeenCalledWith(
-        'u1',
+      expect(notificationsService.createNotification).not.toHaveBeenCalled();
+      expect(notificationsService.notifyAdmins).toHaveBeenCalledWith(
         expect.stringContaining('SuperApp Build Failed'),
         expect.any(String),
         'BUILD_FAILED',
-        'app-1',
+        undefined,
         expect.objectContaining({
           releaseVersion: 'v1.0.0',
           error: 'APK build error',
         }),
-        true,
+        { roles: ['SUPER_ADMIN', 'PLATFORM_ADMIN'] },
       );
       expect(notificationsService.emitBuildCompleted).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -553,7 +627,92 @@ describe('ReleaseAssemblyVerificationService', () => {
       expect(res).toEqual({ success: true });
     });
 
-    it('never downgrades LIVE or ACTIVE apps on release failure callback, stage update failure, or watchdog failure', async () => {
+    it('emails the app support contact and notifies platform admins on build failure', async () => {
+      const contactApp = {
+        id: 'app-contact',
+        name: 'Contact App',
+        appId: 'contact_app',
+        ownerId: 'u-owner',
+        supportEmail: 'support@contact.test',
+        alertTelegramChatId: 'team-chat-1, team-chat-2',
+        owner: {
+          id: 'u-owner',
+          email: 'owner@contact.test',
+          telegramChatId: 'owner-chat',
+        },
+        integrationConfig: {},
+      };
+      mockRuns.appIdsWithBuildInProgress.mockResolvedValue(['app-contact']);
+      mockMiniappRepo.find.mockResolvedValueOnce([contactApp]);
+
+      await service.handleBuildCallback({
+        appName: 'superapp',
+        releaseVersion: 'v1.0.0',
+        status: 'FAILED',
+        buildType: 'debug',
+        errorMessage: 'Compile APK failed: main.dart syntax error',
+      });
+
+      expect(mailService.sendFailureDiagnosisEmail).toHaveBeenCalledWith(
+        'support@contact.test',
+        'Contact App',
+        'v1.0.0',
+        expect.objectContaining({
+          stage: 'BUILD',
+          title: 'Test build failed',
+          technicalDetails: 'Compile APK failed: main.dart syntax error',
+        }),
+        expect.stringContaining('/miniapps/app-contact'),
+      );
+      expect(notificationsService.createNotification).not.toHaveBeenCalled();
+      expect(notificationsService.notifyAdmins).toHaveBeenCalledWith(
+        expect.stringContaining('SuperApp Build Failed'),
+        expect.any(String),
+        'BUILD_FAILED',
+        undefined,
+        expect.objectContaining({
+          failureDiagnosis: expect.objectContaining({
+            title: 'Test build failed',
+          }),
+        }),
+        { roles: ['SUPER_ADMIN', 'PLATFORM_ADMIN'] },
+      );
+    });
+
+    it('replaces a generic Jenkins failure with the concrete reason from the console log', async () => {
+    (jenkinsService.getJobBuildStatus as jest.Mock).mockResolvedValue({
+      available: true,
+      result: 'FAILURE',
+      consoleText:
+        '[Pipeline] sh\n+ set -e +x\nERROR: debug build skipped mini app for unexpected reason: {"appId":"ma_flutter_trust_regulator","reason":"package registry URL is not valid"}\nERROR: script returned exit code 1\nFinished: FAILURE',
+    });
+    await service.handleBuildCallback({
+      appName: 'superapp',
+      releaseVersion: 'v1.0.0',
+      status: 'FAILED',
+      buildType: 'debug',
+      miniAppSet: 'test',
+      repoName: 'apk-test-builds',
+      errorMessage: '1. Pre-Flight & Source Checkout: script returned exit code 1',
+    });
+    expect(mockRuns.recordBuild).toHaveBeenCalledWith(
+      'app-1',
+      expect.objectContaining({
+        status: 'FAILED',
+        error: expect.stringContaining('package registry URL is not valid'),
+      }),
+    );
+    expect(mockRuns.recordBuild).toHaveBeenCalledWith(
+      'app-1',
+      expect.objectContaining({
+        error: expect.stringContaining('ma_flutter_trust_regulator'),
+      }),
+    );
+    const recordedError = mockRuns.recordBuild.mock.calls.at(-1)[1].error as string;
+    expect(recordedError).not.toContain('script returned exit code');
+  });
+
+  it('never downgrades LIVE or ACTIVE apps on release failure callback, stage update failure, or watchdog failure', async () => {
       const liveApp = {
         id: 'app-live',
         name: 'Flutter Artifact',
@@ -628,6 +787,7 @@ describe('ReleaseAssemblyVerificationService', () => {
           repoName: 'apk-test-builds',
           targetPlatform: 'android',
           miniAppId: 'ma_flutter_trust_regulator',
+          commitSha: 'e'.repeat(40),
           details: 'ok',
         },
         { type: 'body', metatype: BuildCallbackDto },
@@ -638,6 +798,7 @@ describe('ReleaseAssemblyVerificationService', () => {
         repoName: 'apk-test-builds',
         targetPlatform: 'android',
         miniAppId: 'ma_flutter_trust_regulator',
+        commitSha: 'e'.repeat(40),
         details: 'ok',
       });
 
@@ -780,6 +941,33 @@ describe('ReleaseAssemblyVerificationService', () => {
       });
       expect(skippedRes.passed).toBe(false);
       expect(skippedRes.conflicts.some((c) => c.includes('skipped Flutter miniapp'))).toBe(true);
+    });
+
+    it('does not treat a DRAFT app with a stale liveVersionId pointing to a PREVIOUS row as active', async () => {
+      const staleApp = {
+        id: 'app-hr',
+        appId: 'fsa_hr_miniapp',
+        name: 'Flutter Artifact',
+        appStatus: AppStatus.DRAFT,
+        liveVersionId: 'v-previous',
+        integrationMethod: 'FLUTTER_PACKAGE',
+        integrationConfig: { sourceType: 'ARTIFACT', packageName: 'fsa_hr_miniapp' },
+        versions: [
+          { id: 'v-working', status: 'READY_TO_PUBLISH' },
+          { id: 'v-previous', status: 'PREVIOUS' },
+        ],
+      };
+      const { svc } = createAuthoritativeService({
+        dbApps: [staleApp],
+        releasePlan: { packages: [], skipped: [], registryDart: '' },
+      });
+
+      const res = await svc.verifyAndAssembleRelease({
+        releaseVersion: '1.0.0',
+        miniApps: [],
+      });
+      expect(res.passed).toBe(true);
+      expect(res.conflicts).toEqual([]);
     });
 
     it('fails when ARTIFACT version is missing in Nexus (e.g. stale 0.0.2) or Nexus throws, and never queries Nexus for GIT or NATIVE_SDK', async () => {
@@ -930,8 +1118,13 @@ describe('ReleaseAssemblyVerificationService', () => {
       await service.handleBuildCallback({
         appName: 'superapp', releaseVersion: 'v1.5.4', status: 'COMPLETED',
         buildType: 'release', miniAppSet: 'release', repoName: 'apk-releases',
+        commitSha: 'c'.repeat(40),
       } as any);
-      expect(superApp.markOfficialRelease).toHaveBeenCalledWith('v1.5.4');
+      expect(superApp.markOfficialRelease).toHaveBeenCalledWith(
+        'v1.5.4',
+        expect.any(Date),
+        'c'.repeat(40),
+      );
 
       superApp.markOfficialRelease.mockClear();
       await service.handleBuildCallback({

@@ -95,3 +95,9 @@ ef.watch().
 When new patterns, performance improvements, or architectural decisions are made:
 * Update the corresponding skill in .agents/skills/.
 * Update this AGENTS.md file to keep all rules synchronized.
+
+
+---
+
+## 5. Planning Rule
+- **Keep every plan short and precise**: Use 3-5 numbered steps, one or two lines each, name exact files, state the verification step, and end with one decision/default. No code dumps or long explanations.

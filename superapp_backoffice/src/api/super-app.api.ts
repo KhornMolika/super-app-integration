@@ -63,14 +63,48 @@ export const superAppApi = {
       body: { licenseKey },
     }).then((res) => (res?.data !== undefined ? res.data : res)),
 
-  getReleaseHistory: () =>
-    apiClient<any>('/api/super-app/releases/history').then((res) =>
-      res?.data && !Array.isArray(res) ? res.data : res,
+  /** SuperApp version + MiniApp inventory for the Store releases page. */
+  getReleaseInventory: (params?: {
+    scope?: 'official' | 'all';
+    superAppVersion?: string;
+    appStatus?: string;
+    method?: string;
+    q?: string;
+  }) => {
+    const query = new URLSearchParams();
+    if (params?.scope) query.set('scope', params.scope);
+    if (params?.superAppVersion) query.set('superAppVersion', params.superAppVersion);
+    if (params?.appStatus) query.set('appStatus', params.appStatus);
+    if (params?.method) query.set('method', params.method);
+    if (params?.q) query.set('q', params.q);
+    const suffix = query.toString() ? `?${query.toString()}` : '';
+    return apiClient<any>(`/api/super-app/releases/inventory${suffix}`).then(
+      (res) => (res?.data !== undefined ? res.data : res),
+    );
+  },
+
+  /** Super Admin: delete a test build or unused archived official release (Nexus artifacts + record). */
+  deleteReleaseBuild: (version: string) =>
+    apiClient<any>(`/api/super-app/releases/${encodeURIComponent(version)}`, {
+      method: 'DELETE',
+    }).then((res) => (res?.data !== undefined ? res.data : res)),
+
+  /** Store publishing submissions, next build numbers and current Live official release. */
+  getStoreReleases: () =>
+    apiClient<any>('/api/release-assembly/store-releases').then((res) =>
+      res?.data !== undefined ? res.data : res,
     ),
 
-  compareReleases: (base: string, target: string) =>
-    apiClient<any>(
-      `/api/super-app/releases/compare?base=${encodeURIComponent(base)}&target=${encodeURIComponent(target)}`,
-    ).then((res) => (res?.data !== undefined ? res.data : res)),
+  /** Promote the current Live official release to Google Play or App Store / TestFlight. */
+  triggerStorePublish: (payload: {
+    platform: 'ANDROID' | 'IOS';
+    storeVersionName?: string;
+    sourceReleaseVersion?: string;
+    track?: string;
+  }) =>
+    apiClient<any>('/api/release-assembly/store-publish', {
+      method: 'POST',
+      body: payload,
+    }).then((res) => (res?.data !== undefined ? res.data : res)),
 };
 

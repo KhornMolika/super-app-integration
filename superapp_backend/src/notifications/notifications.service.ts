@@ -1,8 +1,16 @@
-import { isPgUuid } from '../common/utils/uuid.util';
-import { Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
-import { Notification } from './entities/notification.entity';
+import { randomUUID } from 'crypto';
+import {
+  Notification,
+  NotificationAudience,
+  NotificationEntityType,
+} from './entities/notification.entity';
+import {
+  AnnouncementTargetType,
+  CreateAnnouncementDto,
+} from './dto/create-announcement.dto';
 import { Identity } from '../identities/entities/identity.entity';
 import { MiniApp } from '../miniapps/entities/miniapp.entity';
 import { NotificationGateway } from './notification.gateway';
@@ -13,6 +21,28 @@ import { PaginatedResult } from '../common/interfaces/paginated-result.interface
 import { createPaginatedResponse } from '../common/utils/pagination.util';
 import { escapeLikeString } from '../common/utils/sql.util';
 import { SortOrder } from '../common/dto/pagination-query.dto';
+
+export const PLATFORM_ADMIN_ROLES = ['SUPER_ADMIN', 'PLATFORM_ADMIN'];
+
+export interface NotificationContext {
+  organizationId?: string | null;
+  entityType?: NotificationEntityType;
+  entityId?: string;
+}
+
+export interface AdminNotificationOptions {
+  roles?: string[];
+  /** Explicit organization scope for org admins (falls back to MiniApp org). */
+  organizationId?: string | null;
+  /** Override the derived audience when a caller has a specific bucket. */
+  audience?: NotificationAudience;
+  /** In-app only: Telegram was already sent for this event. */
+  skipTelegram?: boolean;
+  /** Users already told about this event (e.g. the owner). */
+  excludeUserIds?: Array<string | null | undefined>;
+  entityType?: NotificationEntityType;
+  entityId?: string;
+}
 
 @Injectable()
 export class NotificationsService {
@@ -30,6 +60,12 @@ export class NotificationsService {
     private mailService: MailService,
   ) {}
 
+  /**
+   * Creates one in-app notification for [userId] and, unless skipped, sends the
+   * Telegram card to that user's personal chat only. Team/group chats are
+   * opt-in via `metadata.teamTelegramChatId`; direct user alerts never fan out
+   * to admins or app groups on their own.
+   */
   async createNotification(
     userId: string,
     title: string,
@@ -38,8 +74,8 @@ export class NotificationsService {
     miniAppId?: string,
     metadata?: any,
     skipTelegram = false,
-    /** Which admin levels also get this on Telegram (Super Admins and the app's org admins by default). */
-    telegramAdminRoles: string[] = ['SUPER_ADMIN', 'ORG_ADMIN'],
+    audience: NotificationAudience = 'USER',
+    context?: NotificationContext,
   ) {
     let saved: Notification | null = null;
     try {
@@ -50,6 +86,11 @@ export class NotificationsService {
         type,
         miniAppId,
         metadata,
+        audience,
+        entityType:
+          context?.entityType ?? (miniAppId ? 'MINI_APP' : null),
+        entityId: context?.entityId ?? miniAppId ?? null,
+        organizationId: context?.organizationId ?? null,
       });
       saved = await this.notificationRepository.save(notification);
 
@@ -64,117 +105,28 @@ export class NotificationsService {
       );
     }
 
-    // 2. Dispatch Telegram rich cards to MA Manager, MiniApp Team Group & SA Admins
+    // 2. Telegram mirrors the in-app audience: the target user (plus any
+    // explicitly requested team chat in metadata).
     if (!skipTelegram) {
       try {
         const targetChatIds: string[] = [];
-
-        // Check target user's personal Telegram & team chat
         if (userId) {
           const user = await this.userRepository.findOne({
             where: { id: userId },
-            relations: { staffProfile: { role: true } },
           });
-          if (
-            user?.telegramChatId &&
-            !targetChatIds.includes(user.telegramChatId)
-          ) {
-            targetChatIds.push(user.telegramChatId);
-          }
+          if (user?.telegramChatId) targetChatIds.push(user.telegramChatId);
         }
+        targetChatIds.push(...this.splitChatIds(metadata?.teamTelegramChatId));
 
-        // Check MiniApp team Telegram group & owner's Telegram
-        let miniAppName: string | undefined;
-        let appEntity: MiniApp | null = null;
-        if (miniAppId) {
-          const isUuid =
-            /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-              miniAppId,
-            );
-          appEntity = isUuid
-            ? await this.miniAppRepository.findOne({
-                where: { id: miniAppId },
-                relations: { owner: true },
-              })
-            : await this.miniAppRepository.findOne({
-                where: [
-                  ...(isPgUuid(miniAppId) ? [{ id: miniAppId }] : []),
-                  { appId: miniAppId },
-                ],
-                relations: { owner: true },
-              });
-
-          if (appEntity) {
-            miniAppName = appEntity.name;
-            const groupChatId =
-              appEntity.alertTelegramChatId ||
-              (appEntity as any).teamTelegramChatId ||
-              appEntity.pendingRevision?.teamTelegramChatId;
-            if (groupChatId) {
-              const splitIds = groupChatId
-                .split(',')
-                .map((s) => s.trim())
-                .filter(Boolean);
-              for (const cId of splitIds) {
-                if (!targetChatIds.includes(cId)) {
-                  targetChatIds.push(cId);
-                }
-              }
-            }
-            if (
-              appEntity.owner?.telegramChatId &&
-              !targetChatIds.includes(appEntity.owner.telegramChatId)
-            ) {
-              targetChatIds.push(appEntity.owner.telegramChatId);
-            }
-          }
-        }
-
-        // Check explicit metadata team chat ID
-        if (metadata?.teamTelegramChatId) {
-          const splitMetaIds = String(metadata.teamTelegramChatId)
-            .split(',')
-            .map((s) => s.trim())
-            .filter(Boolean);
-          for (const mId of splitMetaIds) {
-            if (!targetChatIds.includes(mId)) {
-              targetChatIds.push(mId);
-            }
-          }
-        }
-
-        // Check Super Admins & Platform Admins personal Telegram and Ops Group
-        const allUsers = await this.userRepository.find({
-          relations: { staffProfile: { role: true } },
-        });
-        // Super Admins always; organization admins only for their own org's apps
-        const adminUsers = allUsers.filter((u) =>
-          adminReaches(u, telegramAdminRoles, appEntity?.organizationId),
-        );
-
-        for (const admin of adminUsers) {
-          if (
-            admin.telegramChatId &&
-            !targetChatIds.includes(admin.telegramChatId)
-          ) {
-            targetChatIds.push(admin.telegramChatId);
-          }
-        }
-
-        const mergedMeta = {
-          miniAppId,
-          miniAppName,
-          appId: appEntity?.appId,
-          ...(metadata || {}),
-        };
-
-        await this.telegramService.notifyNotificationCreated(
+        const appEntity = await this.resolveMiniAppEntity(miniAppId);
+        await this.dispatchTelegramAlert(
           title,
           message,
           type,
-          miniAppName,
+          miniAppId,
+          metadata,
           targetChatIds,
-          mergedMeta,
+          appEntity,
         );
       } catch (err: any) {
         this.logger.warn(`Failed to deliver Telegram alert: ${err.message}`);
@@ -185,8 +137,11 @@ export class NotificationsService {
   }
 
   /**
-   * Broadcasts an administrative alert to all Super Admins & Admins
-   * (In-App DB, Live WebSockets, and Telegram Channels)
+   * Broadcasts an administrative alert to the selected admin roles.
+   * In-app rows and Telegram both go only to those admin recipients:
+   * - platform-only role lists get `PLATFORM_ADMINS` visibility
+   * - default / mixed role lists get `APP_ADMINS` visibility (org-scoped)
+   * There is no fallback recipient when no admin matches.
    */
   async notifyAdmins(
     title: string,
@@ -194,52 +149,70 @@ export class NotificationsService {
     type: string,
     miniAppId?: string,
     metadata?: any,
-    options?: {
-      roles?: string[];
-      /** In-app only: Telegram was already sent for this event (e.g. via the owner's notification). */
-      skipTelegram?: boolean;
-      /** Users already told about this event (e.g. the owner). */
-      excludeUserIds?: Array<string | null | undefined>;
-    },
+    options?: AdminNotificationOptions,
   ) {
     try {
-      const roleNames = options?.roles ?? ['SUPER_ADMIN', 'ORG_ADMIN'];
-      const excluded = new Set((options?.excludeUserIds || []).filter(Boolean) as string[]);
+      const roleNames = (
+        options?.roles ?? ['SUPER_ADMIN', 'ORG_ADMIN']
+      )
+        .map((role) => String(role || '').toUpperCase())
+        .filter(Boolean);
+      const excluded = new Set(
+        (options?.excludeUserIds || []).filter(Boolean) as string[],
+      );
       const allUsers = await this.userRepository.find({
         relations: { staffProfile: { role: true } },
       });
-      // Organization admins hear only about their own organization's apps
-      const appOrgId = miniAppId
-        ? (
-            await this.miniAppRepository.findOne({
-              where: isPgUuid(miniAppId) ? { id: miniAppId } : { appId: miniAppId },
-            })
-          )?.organizationId
-        : undefined;
+      const appEntity = await this.resolveMiniAppEntity(miniAppId);
+      // Organization admins hear only about their own organization's entities
+      const organizationId =
+        options?.organizationId !== undefined
+          ? options.organizationId
+          : appEntity?.organizationId ?? null;
       const admins = allUsers.filter(
-        (u) => !excluded.has(u.id) && adminReaches(u, roleNames, appOrgId),
+        (u) =>
+          !excluded.has(u.id) && adminReaches(u, roleNames, organizationId),
       );
+      const audience: NotificationAudience =
+        options?.audience ??
+        (isPlatformOnlyRoleList(roleNames)
+          ? 'PLATFORM_ADMINS'
+          : miniAppId
+            ? 'APP_ADMINS'
+            : 'ORG_ADMINS');
+      const context: NotificationContext = {
+        organizationId: organizationId ?? null,
+        entityType:
+          options?.entityType ?? (miniAppId ? 'MINI_APP' : undefined),
+        entityId: options?.entityId ?? miniAppId,
+      };
 
-      // An explicit role filter reaches only those roles; nobody else is
-      // told instead.
-      const targets =
-        admins.length > 0 || options?.roles
-          ? admins
-          : allUsers.length > 0
-            ? [allUsers[0]]
-            : [];
-
-      for (let i = 0; i < targets.length; i++) {
+      for (const admin of admins) {
         await this.createNotification(
-          targets[i].id,
+          admin.id,
           title,
           message,
           type,
           miniAppId,
           metadata,
-          // One Telegram fan-out for the whole broadcast, limited to these roles
-          Boolean(options?.skipTelegram) || i > 0,
-          roleNames,
+          true,
+          audience,
+          context,
+        );
+      }
+
+      if (!options?.skipTelegram && admins.length > 0) {
+        const targetChatIds = admins
+          .map((admin) => admin.telegramChatId)
+          .filter((chat): chat is string => Boolean(chat));
+        await this.dispatchTelegramAlert(
+          title,
+          message,
+          type,
+          miniAppId,
+          metadata,
+          targetChatIds,
+          appEntity,
         );
       }
     } catch (err: any) {
@@ -247,6 +220,173 @@ export class NotificationsService {
         `Failed to dispatch admin notification: ${err.message}`,
       );
     }
+  }
+
+  /**
+   * Publishes one platform announcement to the selected audience. Each target
+   * gets a per-user row (so read/unread state is personal) with entity
+   * PLATFORM_NEWS and an audience bucket matching the target type.
+   */
+  async publishAnnouncement(dto: CreateAnnouncementDto, actor?: any) {
+    const title = String(dto.title || '').trim();
+    const message = String(dto.message || '').trim();
+    if (!title || !message) {
+      throw new BadRequestException('Title and message are required.');
+    }
+
+    const targetType = dto.targetType || AnnouncementTargetType.ALL_STAFF;
+    const roleNames = (dto.roles || [])
+      .map((role) => String(role || '').trim().toUpperCase())
+      .filter(Boolean);
+
+    if (
+      targetType === AnnouncementTargetType.ROLE &&
+      roleNames.length === 0
+    ) {
+      throw new BadRequestException(
+        'At least one role is required when targeting a role.',
+      );
+    }
+
+    let organizationId: string | null = null;
+    if (targetType === AnnouncementTargetType.ORGANIZATION) {
+      organizationId = dto.organizationId?.trim() || null;
+      if (!organizationId) {
+        throw new BadRequestException(
+          'organizationId is required when targeting an organization.',
+        );
+      }
+    }
+
+    const users = await this.userRepository.find({
+      relations: { staffProfile: { role: true } },
+    });
+    const targets = users.filter((user: any) => {
+      if (String(user?.status || '').toUpperCase() !== 'ACTIVE') return false;
+      const staffProfile = user.staffProfile;
+      if (!staffProfile) return false;
+      const roleName = String(staffProfile.role?.name || '').toUpperCase();
+      if (targetType === AnnouncementTargetType.ALL_STAFF) return true;
+      if (targetType === AnnouncementTargetType.ROLE) {
+        return roleNames.includes(roleName);
+      }
+      return Boolean(
+        organizationId && staffProfile.organizationId === organizationId,
+      );
+    });
+
+    const announcementId = randomUUID();
+    const publishedAt = new Date().toISOString();
+    const link = dto.link?.trim();
+    const metadata = {
+      announcementId,
+      targetType,
+      ...(roleNames.length ? { roles: roleNames } : {}),
+      ...(organizationId ? { organizationId } : {}),
+      ...(link ? { link, url: link } : {}),
+      publishedBy: actor?.name || actor?.email || 'Platform Admin',
+      publishedAt,
+    };
+    const audience: NotificationAudience =
+      targetType === AnnouncementTargetType.ALL_STAFF
+        ? 'ALL_STAFF'
+        : targetType === AnnouncementTargetType.ROLE
+          ? 'ROLE'
+          : 'ORGANIZATION';
+
+    for (const target of targets) {
+      await this.createNotification(
+        target.id,
+        title,
+        message,
+        'PLATFORM_ANNOUNCEMENT',
+        undefined,
+        metadata,
+        true,
+        audience,
+        {
+          entityType: 'PLATFORM_NEWS',
+          entityId: announcementId,
+          organizationId,
+        },
+      );
+    }
+
+    return {
+      success: true,
+      id: announcementId,
+      recipients: targets.length,
+      targetType,
+    };
+  }
+
+  private async resolveMiniAppEntity(
+    miniAppId?: string,
+  ): Promise<MiniApp | null> {
+    if (!miniAppId) return null;
+    const isUuid =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        miniAppId,
+      );
+    return isUuid
+      ? await this.miniAppRepository.findOne({
+          where: { id: miniAppId },
+          relations: { owner: true },
+        })
+      : await this.miniAppRepository.findOne({
+          where: { appId: miniAppId },
+          relations: { owner: true },
+        });
+  }
+
+  private splitChatIds(value: unknown): string[] {
+    if (!value) return [];
+    return String(value)
+      .split(',')
+      .map((chatId) => chatId.trim())
+      .filter(Boolean);
+  }
+
+  private async dispatchTelegramAlert(
+    title: string,
+    message: string,
+    type: string,
+    miniAppId: string | undefined,
+    metadata: any,
+    targetChatIds: string[],
+    appEntity: MiniApp | null,
+  ) {
+    const chatIds = [
+      ...new Set(
+        targetChatIds.map((chatId) => String(chatId).trim()).filter(Boolean),
+      ),
+    ];
+    if (chatIds.length === 0) return;
+
+    const mergedMeta = {
+      miniAppId,
+      miniAppName: appEntity?.name,
+      appId: appEntity?.appId,
+      ...(metadata || {}),
+    };
+
+    await this.telegramService.notifyNotificationCreated(
+      title,
+      message,
+      type,
+      appEntity?.name,
+      chatIds,
+      mergedMeta,
+    );
+  }
+
+  private async isPlatformAdminUser(userId: string): Promise<boolean> {
+    const user = await this.userRepository.findOne({
+      where: { id: userId },
+      relations: { staffProfile: { role: true } },
+    });
+    if (!user) return false;
+    return adminReaches(user, PLATFORM_ADMIN_ROLES, undefined);
   }
 
   async findByUserId(
@@ -259,13 +399,18 @@ export class NotificationsService {
         : [];
     }
 
+    const canSeePlatformAlerts = await this.isPlatformAdminUser(userId);
+
     if (!query) {
-      return this.notificationRepository.find({
+      const rows = await this.notificationRepository.find({
         where: { userId },
         relations: { miniApp: true },
         order: { createdAt: 'DESC' },
         take: 100,
       });
+      return canSeePlatformAlerts
+        ? rows
+        : rows.filter((r) => r.audience !== 'PLATFORM_ADMINS');
     }
 
     const {
@@ -282,6 +427,12 @@ export class NotificationsService {
       .createQueryBuilder('notification')
       .leftJoinAndSelect('notification.miniApp', 'miniApp')
       .where('notification.userId = :userId', { userId });
+
+    if (!canSeePlatformAlerts) {
+      qb.andWhere('notification.audience <> :platformAudience', {
+        platformAudience: 'PLATFORM_ADMINS',
+      });
+    }
 
     if (isRead !== undefined) {
       qb.andWhere('notification.isRead = :isRead', { isRead });
@@ -314,10 +465,18 @@ export class NotificationsService {
   }
 
   async findById(id: string, userId?: string): Promise<Notification | null> {
-    return this.notificationRepository.findOne({
+    const notification = await this.notificationRepository.findOne({
       where: userId ? { id, userId } : { id },
       relations: { miniApp: true },
     });
+    if (
+      notification?.audience === 'PLATFORM_ADMINS' &&
+      userId &&
+      !(await this.isPlatformAdminUser(userId))
+    ) {
+      return null;
+    }
+    return notification;
   }
 
   async markAsRead(id: string, userId?: string): Promise<{ success: boolean }> {
@@ -371,7 +530,18 @@ export class NotificationsService {
     return { success: true, deletedCount: result.affected || 0 };
   }
 
-  async findAnnouncements(): Promise<Notification[]> {
+  async findAnnouncements(userId?: string): Promise<Notification[]> {
+    if (userId) {
+      return this.notificationRepository.find({
+        where: [
+          { userId, type: 'ANNOUNCEMENT' },
+          { userId, type: 'PLATFORM_ANNOUNCEMENT' },
+          { userId, type: 'SYSTEM_UPDATE' },
+        ],
+        order: { createdAt: 'DESC' },
+        take: 50,
+      });
+    }
     return this.notificationRepository.find({
       where: [
         { type: 'ANNOUNCEMENT' },
@@ -393,6 +563,7 @@ export class NotificationsService {
       where: [
         { type: 'ANNOUNCEMENT', isRead: false, userId },
         { type: 'PLATFORM_ANNOUNCEMENT', isRead: false, userId },
+        { type: 'SYSTEM_UPDATE', isRead: false, userId },
       ],
       order: { createdAt: 'DESC' },
       take: 10,
@@ -419,6 +590,15 @@ export class NotificationsService {
   emitSuperAppWebUpdated(data: any) {
     this.notificationGateway.emitSuperAppWebUpdated(data);
   }
+}
+
+function isPlatformOnlyRoleList(roleNames: string[]): boolean {
+  return (
+    roleNames.length > 0 &&
+    roleNames.every((role) =>
+      PLATFORM_ADMIN_ROLES.includes(String(role || '').toUpperCase()),
+    )
+  );
 }
 
 /**

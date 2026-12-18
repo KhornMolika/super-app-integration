@@ -64,9 +64,9 @@ describe('MiniappsService.findAll list query', () => {
     expect(clause?.sql).toContain('NOT EXISTS');
   });
 
-  it('BUILDING and BUILD_FAILED are the APPROVED stage (the build run says the rest)', async () => {
+  it('BUILDING and BUILD_FAILED map to the TESTING stage (the build run says the rest)', async () => {
     const { wheres } = await run({ status: 'BUILD_FAILED' });
-    expect(wheres.find((w) => w.params?.reqStage)?.params).toEqual({ reqStage: 'APPROVED' });
+    expect(wheres.find((w) => w.params?.reqStage)?.params).toEqual({ reqStage: 'TESTING' });
   });
 
   it('ACTIVE = released, also while suspended', async () => {

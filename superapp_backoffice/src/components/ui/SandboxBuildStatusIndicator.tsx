@@ -24,8 +24,7 @@ export default function SandboxBuildStatusIndicator() {
   const isSuperAdmin = hasRole('SUPER_ADMIN');
   const canViewSandboxBuild =
     hasRole('SUPER_ADMIN') ||
-    hasRole('PLATFORM_ADMIN') ||
-    hasRole('APP_REVIEWER');
+    hasRole('PLATFORM_ADMIN');
 
   const [mounted, setMounted] = useState(false);
   const [status, setStatus] = useState<SandboxBuildStatus | null>(null);

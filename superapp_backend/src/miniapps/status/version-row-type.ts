@@ -6,6 +6,6 @@
 export function versionRowType(status: unknown): 'PRODUCTION' | 'TEST' | 'DRAFT' {
   const s = typeof status === 'string' ? status.toUpperCase() : '';
   if (s === 'ACTIVE' || s === 'PREVIOUS' || s === 'DEPRECATED') return 'PRODUCTION';
-  if (s === 'TESTING' || s === 'TEST_PASSED') return 'TEST';
+  if (s === 'TESTING' || s === 'READY_TO_PUBLISH') return 'TEST';
   return 'DRAFT';
 }

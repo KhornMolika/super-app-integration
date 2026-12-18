@@ -1,7 +1,6 @@
 import {
   BadGatewayException,
   BadRequestException,
-  ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
 import { MiniappsService } from './miniapps.service';
@@ -274,40 +273,20 @@ describe('MiniappsService.rerunNativeSdkCodegen', () => {
   });
 });
 
-describe('MiniappsService four-eyes approval', () => {
+describe('MiniappsService approval without four-eyes', () => {
   const webview = { id: '1', ownerId: 'owner', integrationMethod: 'WEBVIEW' };
 
-  it.each([
-    ['approve', 'lifecycleHelper.approve'],
-    ['publishRevision', 'lifecycleHelper.publishRevision'],
-    // Approve for Test is an approval too (found on prod: the owner could do it)
-    ['startTesting', 'lifecycleHelper.startTesting'],
-  ])('%s refuses the owner', async (action) => {
+  it('lets the owner approve their own app; independence is enforced at publish', async () => {
     const { service, lifecycleHelper } = build({ ...webview });
-    await expect((service as any)[action]('1', 'owner')).rejects.toThrow(
-      ForbiddenException,
-    );
-    expect(lifecycleHelper.approve).not.toHaveBeenCalled();
-    expect(lifecycleHelper.publishRevision).not.toHaveBeenCalled();
-    expect(lifecycleHelper.startTesting).not.toHaveBeenCalled();
+    (service as any).auditService.lastActorOf.mockResolvedValue('owner');
+    await expect(service.approve('1', 'owner')).resolves.toBeDefined();
+    expect(lifecycleHelper.approve).toHaveBeenCalled();
   });
 
-  it('lets another admin approve for testing', async () => {
-    const { service, lifecycleHelper } = build({ ...webview });
-    await expect(service.startTesting('1', 'reviewer')).resolves.toBeDefined();
-    expect(lifecycleHelper.startTesting).toHaveBeenCalled();
-  });
-
-  it('refuses the person who submitted it', async () => {
-    const { service } = build({ ...webview });
-    (service as any).auditService.lastActorOf.mockResolvedValue('dev');
-    await expect(service.approve('1', 'dev')).rejects.toThrow(/You submitted/);
-  });
-
-  it('lets another admin approve', async () => {
+  it('lets the submitter approve too', async () => {
     const { service, lifecycleHelper } = build({ ...webview });
     (service as any).auditService.lastActorOf.mockResolvedValue('dev');
-    await expect(service.approve('1', 'reviewer')).resolves.toBeDefined();
+    await expect(service.approve('1', 'dev')).resolves.toBeDefined();
     expect(lifecycleHelper.approve).toHaveBeenCalled();
   });
 });

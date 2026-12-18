@@ -37,7 +37,9 @@ param(
 )
 
 Set-StrictMode -Version Latest
-$ErrorActionPreference = 'Stop'
+# Native commands (pnpm / docker) write warnings and test logs to stderr;
+# keep running and check $LASTEXITCODE explicitly instead of aborting on stderr.
+$ErrorActionPreference = 'Continue'
 
 # Normalize target aliases to core components
 switch ($Target.ToLower()) {

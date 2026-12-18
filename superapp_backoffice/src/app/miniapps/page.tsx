@@ -1,25 +1,18 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useMemo, useRef, Suspense } from 'react';
-import { createPortal } from 'react-dom';
+import React, { useState, useEffect, useCallback, useMemo, Suspense } from 'react';
 import Link from 'next/link';
 import { useRouter, usePathname, useSearchParams } from 'next/navigation';
 import { RegisterMiniAppButton } from '@/components/ui/RegisterMiniAppButton';
-import { ArrowRightIcon, DevicePhoneIcon } from '@/components/ui/Icons';
-import DownloadApkModal from '@/components/ui/DownloadApkModal';
+import { ArrowRightIcon } from '@/components/ui/Icons';
 import PreviewModal from '@/components/ui/PreviewModal';
 import ReasonPromptModal, { ARCHIVE_QUICK_REASONS } from '@/components/ui/ReasonPromptModal';
+import StructuredReviewDecisionModal, {
+  type StructuredReviewDecisionPayload,
+} from '@/components/ui/StructuredReviewDecisionModal';
+import SubmissionModal, { type SubmissionModalState } from '@/components/ui/SubmissionModal';
 import { useConfirm } from '@/components/ui/ConfirmationProvider';
-import {
-  Eye,
-  Smartphone,
-  Pencil,
-  Trash2,
-  PauseCircle,
-  PlayCircle,
-  Archive,
-  RotateCcw,
-} from 'lucide-react';
+
 import { AppLogoAvatar } from '@/components/ui/AppLogoAvatar';
 import {
   miniappsApi,
@@ -31,15 +24,26 @@ import {
   unwrapMeta,
   PaginationMeta,
 } from '@/api';
-import { canPreviewSandbox, getMiniAppPhase } from '@/components/miniapp-detail/miniappActions';
-import { AppStatusBadge, VersionStageBadge } from '@/components/miniapp-detail/MiniAppStatusBadges';
+import { getMiniAppPhase } from '@/components/miniapp-detail/miniappActions';
+import {
+  EXTRA_NAV_ICONS,
+  MINIAPP_ACTION_META,
+  hasAllowedActionsPayload,
+  listedActionEntries,
+} from '@/components/miniapp-actions/miniAppActionCatalog';
+import {
+  AppStatusBadge,
+  RunActivityBadge,
+  VersionStageBadge,
+} from '@/components/miniapp-detail/MiniAppStatusBadges';
+import { miniAppVersionLines } from '@/lib/miniapp-version-display';
 import { useAuth } from '@/lib/auth';
 import { toast } from '@/components/ui/Toast';
-import ActionMenu from '@/components/ui/ActionMenu';
+import ActionMenu, { type ActionMenuItem } from '@/components/ui/ActionMenu';
 import { PaginationProps } from '@/components/ui/Pagination';
 import { DataTable, DataTableColumn, SortDirection } from '@/components/ui/DataTable';
-import { getAvatarColor } from '@/components/forms/team/team.utils';
-import { MINIAPP_TOPICS, useLiveRefresh } from '@/lib/realtime';
+import { MINIAPP_TOPICS, forMiniApp, useLiveRefresh } from '@/lib/realtime';
+import { miniAppPath } from '@/lib/miniapp-routes';
 
 /**
  * MiniApp catalog. Search, filters, sorting and paging all run on the API and
@@ -53,18 +57,39 @@ const METHOD_LABEL: Record<string, string> = {
   DEEP_LINK: 'Deep link',
 };
 
+const METHOD_BADGE: Record<string, { badge: string; dot: string }> = {
+  WEBVIEW: {
+    badge: 'bg-sky-50 text-sky-700 dark:bg-sky-500/10 dark:text-sky-400 border-sky-200 dark:border-sky-500/30',
+    dot: 'bg-sky-500',
+  },
+  FLUTTER_PACKAGE: {
+    badge: 'bg-indigo-50 text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-400 border-indigo-200 dark:border-indigo-500/30',
+    dot: 'bg-indigo-500',
+  },
+  NATIVE_SDK: {
+    badge: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/30',
+    dot: 'bg-emerald-500',
+  },
+  DEEP_LINK: {
+    badge: 'bg-amber-50 text-amber-800 dark:bg-amber-500/10 dark:text-amber-300 border-amber-200 dark:border-amber-500/30',
+    dot: 'bg-amber-500',
+  },
+};
+
+const DEFAULT_METHOD_BADGE = {
+  badge: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border-slate-200/80 dark:border-slate-700/80',
+  dot: 'bg-slate-400',
+};
+
 /** Stage of an unreleased app's version (the `status` query); Released = has a live version. */
 const LIFECYCLE_OPTIONS = [
   { value: 'ALL', label: 'Any stage' },
   { value: 'DRAFT', label: 'Draft' },
-  { value: 'SUBMITTED', label: 'Submitted' },
-  { value: 'IN_REVIEW', label: 'In review' },
+  { value: 'PENDING_REVIEW', label: 'Pending review' },
   { value: 'CHANGES_REQUESTED', label: 'Changes requested' },
-  { value: 'APPROVED', label: 'Approved' },
   { value: 'TESTING', label: 'Testing' },
-  { value: 'TEST_PASSED', label: 'Test passed' },
-  { value: 'REJECTED', label: 'Rejected' },
-  { value: 'ACTIVE', label: 'Released' },
+  { value: 'READY_TO_PUBLISH', label: 'Ready to publish' },
+  { value: 'ACTIVE', label: 'Active' },
 ];
 
 /** mini_apps.status (the `availability` query). */
@@ -87,7 +112,103 @@ const METHOD_OPTIONS = [
 /** Columns the API can sort by (sortBy keys of GET /mini-apps). */
 const SORTABLE = ['name', 'organization', 'availability', 'updatedAt'] as const;
 const DEFAULT_SORT = { key: 'updatedAt', dir: 'desc' as SortDirection };
-const DEFAULT_LIMIT = 5;
+const DEFAULT_LIMIT = 10;
+
+type ConfirmedActionKey =
+  | 'submit'
+  | 'approve'
+  | 'revertToDraft'
+  | 'passTesting'
+  | 'failTesting'
+  | 'rebuildTestBuild'
+  | 'publishRevision'
+  | 'activate'
+  | 'resume'
+  | 'restore';
+
+const CONFIRMED_ACTIONS: Record<
+  ConfirmedActionKey,
+  {
+    route: string;
+    title: string;
+    message: string;
+    confirmText: string;
+    success: string;
+    variant?: 'primary' | 'danger' | 'warning';
+  }
+> = {
+  submit: {
+    route: 'submit',
+    title: 'Submit for Review',
+    message: 'Submit this draft version for review? It will be locked for editing until review finishes.',
+    confirmText: 'Submit for Review',
+    success: 'submitted for review',
+  },
+  approve: {
+    route: 'approve',
+    title: 'Approve MiniApp',
+    message: 'Approve the pending version? Approval finishes review and moves it to testing or ready to publish.',
+    confirmText: 'Approve',
+    success: 'approved',
+  },
+  revertToDraft: {
+    route: 'revert-to-draft',
+    title: 'Revert to Draft',
+    message: 'Revert this version to DRAFT? Its content and review feedback are kept.',
+    confirmText: 'Revert to Draft',
+    success: 'reverted to draft',
+  },
+  passTesting: {
+    route: 'pass-testing',
+    title: 'Pass Testing',
+    message: 'Confirm the test build works? The MiniApp can then be prepared for release.',
+    confirmText: 'Pass Testing',
+    success: 'marked testing as passed',
+  },
+  failTesting: {
+    route: 'fail-testing',
+    title: 'Fail Testing',
+    message: 'Mark testing as failed and return this version to DRAFT so you can fix it and submit again?',
+    confirmText: 'Fail Testing',
+    success: 'marked testing as failed and returned to draft',
+    variant: 'warning',
+  },
+  rebuildTestBuild: {
+    route: 'start-testing',
+    title: 'Rebuild Test Build',
+    message: 'Trigger a new SuperApp test build for this MiniApp?',
+    confirmText: 'Rebuild Test Build',
+    success: 'test build triggered',
+  },
+  publishRevision: {
+    route: 'publish-revision',
+    title: 'Publish Revision',
+    message: 'Publish the staged revision to production? The live MiniApp updates immediately.',
+    confirmText: 'Publish Revision',
+    success: 'revision published',
+  },
+  activate: {
+    route: 'activate',
+    title: 'Activate MiniApp',
+    message: 'Activate this MiniApp? This makes the approved version available to users.',
+    confirmText: 'Activate',
+    success: 'activated',
+  },
+  resume: {
+    route: 'resume',
+    title: 'Resume MiniApp',
+    message: 'Resume this MiniApp and make it available to users again?',
+    confirmText: 'Resume',
+    success: 'resumed',
+  },
+  restore: {
+    route: 'restore',
+    title: 'Restore MiniApp',
+    message: 'Restore this MiniApp as a draft? It must be submitted for review again.',
+    confirmText: 'Restore',
+    success: 'restored as a draft',
+  },
+};
 
 type Scope = 'all' | 'mine';
 
@@ -139,14 +260,14 @@ function writeState(s: ListState, defaultScope: Scope): string {
   return p.toString();
 }
 
-/** "3h ago", "2d ago", then a date. The full timestamp is in the title. */
+/** "5mn ago", "3h ago", "2d ago", then a date. The full timestamp is in the title. */
 function relativeTime(iso?: string): string {
   if (!iso) return '-';
   const d = new Date(iso);
   if (isNaN(d.getTime())) return '-';
   const mins = Math.round((Date.now() - d.getTime()) / 60000);
   if (mins < 1) return 'just now';
-  if (mins < 60) return `${mins}m ago`;
+  if (mins < 60) return `${mins}mn ago`;
   const hours = Math.round(mins / 60);
   if (hours < 24) return `${hours}h ago`;
   const days = Math.round(hours / 24);
@@ -154,142 +275,16 @@ function relativeTime(iso?: string): string {
   return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
-type Dot = 'ok' | 'bad' | 'busy' | 'none';
-const DOT_CLASS: Record<Dot, string> = {
-  ok: 'bg-brand-500',
-  bad: 'bg-rose-500',
-  busy: 'bg-sky-500 animate-pulse',
-  none: 'bg-slate-300 dark:bg-slate-600',
-};
-
-function scanState(app: MiniApp): { dot: Dot; label: string } {
-  const v = String((app as any).validationStatus || '').toUpperCase();
-  if (v === 'PASSED') return { dot: 'ok', label: 'Scan passed' };
-  if (v === 'FAILED') return { dot: 'bad', label: 'Scan failed' };
-  if (v === 'RUNNING' || v === 'PENDING' || v === 'QUEUED') return { dot: 'busy', label: 'Scanning' };
-  return { dot: 'none', label: 'Not scanned' };
-}
-
-function buildState(app: MiniApp): { dot: Dot; label: string } {
-  const b = String((app as any).buildStatus || '').toUpperCase();
-  if (b === 'FAILED') return { dot: 'bad', label: 'Build failed' };
-  if (b === 'BUILDING' || b === 'RUNNING' || b === 'QUEUED') return { dot: 'busy', label: 'Building' };
-  if (b === 'COMPLETED' || b === 'SUCCESS' || b === 'PASSED') return { dot: 'ok', label: 'Build ok' };
-  return { dot: 'none', label: 'No build' };
-}
-
-function openIssues(app: MiniApp): { count: number; severe: boolean } {
-  const open = ((app as any).issues || []).filter(
-    (i: any) => !['RESOLVED', 'CLOSED', 'DISMISSED'].includes(String(i?.status || '').toUpperCase()),
-  );
-  return {
-    count: open.length,
-    severe: open.some((i: any) => ['CRITICAL', 'HIGH'].includes(String(i?.severity || '').toUpperCase())),
-  };
-}
-
-function AppOwnerCell({ name, email }: { name: string; email: string }) {
-  const [tooltipPos, setTooltipPos] = useState<{ x: number; y: number } | null>(null);
-  const containerRef = useRef<HTMLDivElement>(null);
-
-  if (!name && !email) {
-    return <span className="text-xs text-slate-400 dark:text-slate-500">-</span>;
-  }
-
-  const displayName = name || email;
-  const initials = displayName
-    .split(' ')
-    .map((n: string) => n[0])
-    .slice(0, 2)
-    .join('')
-    .toUpperCase();
-
-  const handleMouseEnter = () => {
-    if (!containerRef.current) return;
-    const rect = containerRef.current.getBoundingClientRect();
-    setTooltipPos({
-      x: rect.left,
-      y: rect.top,
-    });
-  };
-
-  const handleMouseLeave = () => {
-    setTooltipPos(null);
-  };
-
-  return (
-    <div
-      ref={containerRef}
-      onMouseEnter={handleMouseEnter}
-      onMouseLeave={handleMouseLeave}
-      className="flex items-center gap-2 min-w-0 max-w-full cursor-default py-0.5 group"
-    >
-      <div
-        aria-hidden="true"
-        className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold shrink-0 shadow-2xs ${getAvatarColor(
-          displayName,
-        )}`}
-      >
-        {initials}
-      </div>
-      <span className="text-xs font-medium text-slate-800 dark:text-slate-200 truncate min-w-0">
-        {displayName}
-      </span>
-
-      {tooltipPos && typeof document !== 'undefined' && createPortal(
-        <div
-          style={{
-            position: 'fixed',
-            left: `${tooltipPos.x}px`,
-            top: `${tooltipPos.y - 8}px`,
-            transform: 'translateY(-100%)',
-          }}
-          className="z-[9999] pointer-events-none px-3 py-2 rounded-xl bg-slate-900/95 dark:bg-slate-800/95 text-white shadow-xl backdrop-blur-md border border-slate-700/60 dark:border-slate-600/60 text-xs animate-in fade-in zoom-in-95 duration-150 min-w-[150px] max-w-[260px]"
-        >
-          <div className="flex items-center gap-2 mb-1 pb-1 border-b border-slate-700/60 dark:border-slate-700/80">
-            <div
-              className={`w-4 h-4 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${getAvatarColor(
-                displayName,
-              )}`}
-            >
-              {initials}
-            </div>
-            <span className="font-semibold text-white truncate text-xs">
-              {name || 'Owner'}
-            </span>
-          </div>
-          {email && (
-            <span className="block text-xs text-slate-300 dark:text-slate-300 font-mono truncate select-all">
-              {email}
-            </span>
-          )}
-          <div className="absolute top-full left-4 -mt-px w-0 h-0 border-x-4 border-x-transparent border-t-4 border-t-slate-900/95 dark:border-t-slate-800/95" />
-        </div>,
-        document.body,
-      )}
-    </div>
-  );
-}
-
-function StateLine({ dot, label }: { dot: Dot; label: string }) {
-  return (
-    <span className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300 min-w-0" title={label}>
-      <span aria-hidden="true" className={`w-1.5 h-1.5 rounded-full shrink-0 ${DOT_CLASS[dot]}`} />
-      <span className="truncate">{label}</span>
-    </span>
-  );
-}
-
 function MiniAppsContent() {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const { role, hasRole, can } = useAuth();
+  const { role, hasRole } = useAuth();
   const confirm = useConfirm();
 
   // Admins choose between every app in their reach and their own; everyone
   // else always sees the apps they own or collaborate on.
-  const isPlatformAdmin = hasRole('SUPER_ADMIN');
+  const isPlatformAdmin = hasRole('SUPER_ADMIN') || hasRole('PLATFORM_ADMIN');
   const isAdmin = isPlatformAdmin || hasRole('ORG_ADMIN');
   const defaultScope: Scope = isAdmin ? 'all' : 'mine';
 
@@ -302,13 +297,21 @@ function MiniAppsContent() {
   const [isLoading, setIsLoading] = useState(true);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [orgOptions, setOrgOptions] = useState<{ value: string; label: string }[]>([]);
-  const [apkVersion, setApkVersion] = useState<string | null>(null);
   const [previewApp, setPreviewApp] = useState<MiniApp | null>(null);
   const [reasonModal, setReasonModal] = useState<{
     app: MiniApp;
     action: 'suspend' | 'archive' | 'request-archive' | 'delete-permanently';
   } | null>(null);
+  const [reviewDecisionModal, setReviewDecisionModal] = useState<{
+    app: MiniApp;
+    mode: 'request-changes' | 'reject' | 'fail-testing';
+  } | null>(null);
   const [isActionSubmitting, setIsActionSubmitting] = useState(false);
+  const [scanModal, setScanModal] = useState<SubmissionModalState>({
+    isOpen: false,
+    status: 'loading',
+  });
+  const [watchingScanId, setWatchingScanId] = useState<string | null>(null);
 
   // Any change other than paging returns to page 1
   const update = useCallback((patch: Partial<ListState>) => {
@@ -396,17 +399,79 @@ function MiniAppsContent() {
     fetchApps();
   }, [fetchApps, role]);
 
-  const handleDeleteMiniApp = useCallback(
-    async (app: MiniApp) => {
-      if (getMiniAppPhase(app as any) === 'archived') {
-        setReasonModal({ app, action: 'delete-permanently' });
+  // Submit for review starts a security scan: keep the progress modal open
+  // until the scan settles, then show its result.
+  const checkScanProgress = useCallback(async () => {
+    if (!watchingScanId) return;
+    try {
+      const appData = await miniappsApi.getById(watchingScanId);
+      if (!appData) return;
+      setScanModal((prev) => ({
+        ...prev,
+        stages: appData.validationStages ?? prev.stages,
+        securityChecks: appData.securityChecks ?? prev.securityChecks,
+        integrationMethod: appData.integrationMethod ?? prev.integrationMethod,
+      }));
+
+      const statusUpper = String(appData.status || '').toUpperCase();
+      const valStatusUpper = String(appData.validationStatus || '').toUpperCase();
+      if (
+        statusUpper === 'PROCESSING' ||
+        ['RUNNING', 'QUEUED', 'PENDING'].includes(valStatusUpper)
+      ) {
         return;
       }
 
+      const hasValidationErrors =
+        valStatusUpper === 'FAILED' ||
+        (appData.validationErrors && Object.keys(appData.validationErrors).length > 0) ||
+        (Array.isArray(appData.issues) && appData.issues.length > 0);
+
+      setWatchingScanId(null);
+      setScanModal((prev) => ({
+        ...prev,
+        isOpen: true,
+        status: valStatusUpper === 'FAILED' || hasValidationErrors ? 'error' : 'success',
+        message:
+          valStatusUpper === 'FAILED' || hasValidationErrors
+            ? 'Security audit identified blocking issues. Please review and resolve the flagged violations.'
+            : undefined,
+        errors: appData.validationErrors,
+        stages: appData.validationStages ?? prev.stages,
+        securityChecks: appData.securityChecks ?? prev.securityChecks,
+      }));
+      fetchApps(true);
+    } catch {
+      // Keep waiting; the next live event or timeout tries again.
+    }
+  }, [watchingScanId, fetchApps]);
+
+  useLiveRefresh(forMiniApp([watchingScanId], ['miniapp', 'scan', 'issue']), checkScanProgress, {
+    enabled: Boolean(watchingScanId),
+    debounceMs: 250,
+  });
+
+  useEffect(() => {
+    if (!watchingScanId) return;
+    void checkScanProgress();
+    const limit = setTimeout(() => {
+      setWatchingScanId(null);
+      setScanModal((prev) => ({
+        ...prev,
+        isOpen: true,
+        status: 'error',
+        message: 'Validation timed out.',
+      }));
+    }, 300000);
+    return () => clearTimeout(limit);
+  }, [watchingScanId, checkScanProgress]);
+
+  const handleDeleteMiniApp = useCallback(
+    async (app: MiniApp) => {
       const confirmed = await confirm({
         title: 'Delete MiniApp',
-        message: `Are you sure you want to permanently delete "${app.name}"? This action cannot be undone.`,
-        confirmText: 'Delete MiniApp',
+        message: `Are you sure you want to delete "${app.name}"? This action cannot be undone.`,
+        confirmText: 'Delete App',
         cancelText: 'Cancel',
         confirmVariant: 'danger',
       });
@@ -423,31 +488,26 @@ function MiniAppsContent() {
     [confirm, fetchApps],
   );
 
-  const handleConfirmLifecycle = useCallback(
-    async (app: MiniApp, action: 'resume' | 'restore') => {
-      const isResume = action === 'resume';
+  const handleDeleteRevision = useCallback(
+    async (app: MiniApp) => {
       const confirmed = await confirm({
-        title: isResume ? 'Resume MiniApp' : 'Restore MiniApp',
-        message: isResume
-          ? `Resume "${app.name}"? It will become available in the SuperApp again.`
-          : `Restore "${app.name}" from Archive back to Draft?`,
-        confirmText: isResume ? 'Resume' : 'Restore to Draft',
+        title: 'Delete revision',
+        message: `Delete the pending DRAFT revision of "${app.name}"? Its changes are removed; the live version stays active.`,
+        confirmText: 'Delete revision',
         cancelText: 'Cancel',
-        confirmVariant: 'primary',
+        confirmVariant: 'danger',
       });
       if (!confirmed) return;
 
+      setIsActionSubmitting(true);
       try {
-        await miniappsApi.triggerAction(app.id, action);
-        toast.success(
-          isResume
-            ? `MiniApp "${app.name}" resumed`
-            : `MiniApp "${app.name}" restored to Draft`,
-          'Updated',
-        );
+        await miniappsApi.triggerAction(app.id, 'delete-revision');
+        toast.success(`Pending revision of "${app.name}" deleted.`, 'Deleted');
         fetchApps();
       } catch (err: any) {
-        toast.error(err?.message || `Failed to ${action} MiniApp`, 'Action Failed');
+        toast.error(err?.message || 'Failed to delete revision', 'Delete failed');
+      } finally {
+        setIsActionSubmitting(false);
       }
     },
     [confirm, fetchApps],
@@ -503,292 +563,325 @@ function MiniAppsContent() {
     [reasonModal, fetchApps],
   );
 
-  const getActionItems = useCallback(
-    (app: MiniApp) => {
-      const phase = getMiniAppPhase(app as any);
-      const status = (app.status || '').toUpperCase();
-      const availability = (app.availabilityStatus || '').toUpperCase();
-      const canUpdate = can('miniapp:update') && status !== 'ARCHIVED';
-      const canSuspend = can('miniapp:suspend');
-      const canSuspendApp =
-        canSuspend &&
-        (phase === 'live' ||
-          phase === 'testing' ||
-          phase === 'test-passed' ||
-          (phase === 'approved' && status === 'APPROVED') ||
-          (phase === 'review' && availability === 'PRODUCTION'));
-      const canResumeApp = canSuspend && phase === 'suspended';
-      const canArchiveApp =
-        isPlatformAdmin && phase !== 'archived' && !['DRAFT', 'REJECTED'].includes(status);
-      const canRequestArchive =
-        !isPlatformAdmin && canSuspend && phase === 'suspended' && !(app as any).archiveRequest;
-      const canRestoreApp = isPlatformAdmin && phase === 'archived';
-      const isDeletable =
-        can('miniapp:delete') &&
-        (['DRAFT', 'REJECTED'].includes(status) || (phase === 'archived' && isPlatformAdmin));
-
-      return [
-        {
-          label: 'View',
-          href: `/miniapps/${app.id}`,
-          icon: <Eye className="w-4 h-4 text-slate-400" />,
-        },
-        {
-          label: 'Sandbox Preview',
-          hidden: !canPreviewSandbox(app as any, phase),
-          icon: <Smartphone className="w-4 h-4 text-slate-400" />,
-          onClick: () => setPreviewApp(app),
-        },
-        {
-          label: 'Download test build',
-          hidden: !['testing', 'test-passed', 'live'].includes(phase),
-          icon: <DevicePhoneIcon className="w-4 h-4 text-slate-400" />,
-          onClick: () =>
-            setApkVersion(
-              (app as any).activeTestVersion ||
-                app.integrationConfig?.superAppTestVersion ||
-                'v0.2.0',
-            ),
-        },
-        {
-          label: 'Edit info',
-          href: `/miniapps/${app.id}/edit`,
-          icon: <Pencil className="w-4 h-4 text-slate-400" />,
-          divider: true,
-          hidden: !canUpdate,
-        },
-        {
-          label:
-            phase === 'live'
-              ? (app as any).pendingRevision
-                ? 'Edit pending version'
-                : 'Update environment'
-              : 'Edit configuration',
-          href: `/miniapps/${app.id}/environment`,
-          icon: <Pencil className="w-4 h-4 text-slate-400" />,
-          hidden: !canUpdate,
-        },
-        {
-          label: 'Suspend MiniApp',
-          variant: 'warning' as const,
-          icon: <PauseCircle className="w-4 h-4 text-amber-500" />,
-          divider: !canUpdate,
-          hidden: !canSuspendApp,
-          onClick: () => setReasonModal({ app, action: 'suspend' }),
-        },
-        {
-          label: 'Resume MiniApp',
-          variant: 'primary' as const,
-          icon: <PlayCircle className="w-4 h-4 text-brand-500" />,
-          divider: !canUpdate,
-          hidden: !canResumeApp,
-          onClick: () => handleConfirmLifecycle(app, 'resume'),
-        },
-        {
-          label: 'Ask Super Admin to Archive',
-          variant: 'warning' as const,
-          icon: <Archive className="w-4 h-4 text-amber-500" />,
-          hidden: !canRequestArchive,
-          onClick: () => setReasonModal({ app, action: 'request-archive' }),
-        },
-        {
-          label: 'Archive MiniApp',
-          variant: 'danger' as const,
-          icon: <Archive className="w-4 h-4 text-rose-500" />,
-          divider: !canUpdate && !canSuspendApp && !canResumeApp,
-          hidden: !canArchiveApp,
-          onClick: () => setReasonModal({ app, action: 'archive' }),
-        },
-        {
-          label: 'Restore to Draft',
-          variant: 'primary' as const,
-          icon: <RotateCcw className="w-4 h-4 text-brand-500" />,
-          divider: true,
-          hidden: !canRestoreApp,
-          onClick: () => handleConfirmLifecycle(app, 'restore'),
-        },
-        {
-          label: 'Delete MiniApp',
-          variant: 'danger' as const,
-          icon: <Trash2 className="w-4 h-4 text-rose-500" />,
-          hidden: !isDeletable,
-          onClick: () => handleDeleteMiniApp(app),
-        },
-      ];
+  const handleStructuredReviewSubmit = useCallback(
+    async (payload: StructuredReviewDecisionPayload) => {
+      if (!reviewDecisionModal) return;
+      const { app, mode } = reviewDecisionModal;
+      setIsActionSubmitting(true);
+      try {
+        const res = await miniappsApi.triggerAction(
+          app.id,
+          mode,
+          payload as unknown as Record<string, unknown>,
+        );
+        toast.success(
+          res?.message ||
+            (mode === 'reject'
+              ? `MiniApp "${app.name}" rejected.`
+              : mode === 'fail-testing'
+                ? `Testing marked as failed for MiniApp "${app.name}".`
+                : `Changes requested for MiniApp "${app.name}".`),
+          'Review Updated',
+        );
+        setReviewDecisionModal(null);
+        fetchApps();
+      } catch (err: any) {
+        toast.error(err?.message || 'Failed to submit review decision.', 'Action Failed');
+      } finally {
+        setIsActionSubmitting(false);
+      }
     },
-    [can, isPlatformAdmin, handleDeleteMiniApp, handleConfirmLifecycle],
+    [reviewDecisionModal, fetchApps],
+  );
+
+  const runConfirmedAction = useCallback(
+    async (app: MiniApp, key: ConfirmedActionKey) => {
+      const config = CONFIRMED_ACTIONS[key];
+      const confirmed = await confirm({
+        title: config.title,
+        message: config.message,
+        confirmText: config.confirmText,
+        cancelText: 'Cancel',
+        confirmVariant: config.variant || 'primary',
+      });
+      if (!confirmed) return;
+      setIsActionSubmitting(true);
+      try {
+        await miniappsApi.triggerAction(app.id, config.route);
+        if (key === 'submit') {
+          setScanModal({
+            isOpen: true,
+            status: 'loading',
+            createdId: app.id,
+            integrationMethod: app.integrationMethod,
+            securityChecks: app.securityChecks,
+            stages: app.validationStages,
+          });
+          setWatchingScanId(app.id);
+        } else {
+          toast.success(`MiniApp "${app.name}" ${config.success}.`, 'Updated');
+        }
+        fetchApps();
+      } catch (err: any) {
+        toast.error(err?.message || `Failed to ${config.confirmText.toLowerCase()} MiniApp`, 'Action Failed');
+      } finally {
+        setIsActionSubmitting(false);
+      }
+    },
+    [confirm, fetchApps],
+  );
+
+  /**
+   * Row actions come from the server payload only. This function decides
+   * labels, ordering and which handler opens, never whether an action exists.
+   */
+  const getActionItems = useCallback(
+    (app: MiniApp): ActionMenuItem[] => {
+      const path = miniAppPath(app);
+      if (!hasAllowedActionsPayload(app)) {
+        const ViewIcon = MINIAPP_ACTION_META.view.icon;
+        return [{ label: 'View', href: path, icon: <ViewIcon className="h-4 w-4" /> }];
+      }
+
+      const items: ActionMenuItem[] = [];
+      let previousGroup = '';
+      let extrasAdded = false;
+      const addContextItems = () => {
+        if (extrasAdded) return;
+        extrasAdded = true;
+        const phase = String(app.allowedActions?.phase || '').toUpperCase();
+        if (phase === 'CHANGES-REQUESTED') {
+          const Icon = EXTRA_NAV_ICONS.feedback;
+          items.push({
+            label: 'View feedback',
+            href: miniAppPath(app, '/remediation'),
+            icon: <Icon className="h-4 w-4" />,
+            variant: 'warning',
+          });
+        }
+      };
+      for (const { key, enabled, reason } of listedActionEntries(app)) {
+        const meta = MINIAPP_ACTION_META[key];
+        const Icon = meta.icon;
+        const divider =
+          Boolean(previousGroup) &&
+          previousGroup !== meta.group &&
+          (meta.group === 'manage' || meta.group === 'danger');
+        previousGroup = meta.group;
+        const item: ActionMenuItem = {
+          label: meta.label,
+          icon: <Icon className="h-4 w-4" />,
+          title: reason,
+          variant: meta.tone,
+          divider,
+          disabled: !enabled,
+        };
+
+        if (enabled) {
+          if (key === 'view') {
+            item.href = path;
+          } else if (key === 'edit') {
+            const requestNewVersion = app.allowedActions?.edit?.config === 'new-version';
+            if (requestNewVersion) {
+              item.label = 'Request new version';
+            }
+            item.href = `/miniapps/register?draftId=${encodeURIComponent(app.id)}`;
+          } else if (key === 'sandbox' || key === 'downloadTestApk') {
+            item.onClick = () => setPreviewApp(app);
+          } else if (key === 'deleteRevision') {
+            item.onClick = () => handleDeleteRevision(app);
+          } else if (key === 'requestChanges') {
+            item.onClick = () =>
+              setReviewDecisionModal({ app, mode: 'request-changes' });
+          } else if (key === 'failTesting') {
+            item.onClick = isPlatformAdmin
+              ? () => setReviewDecisionModal({ app, mode: 'fail-testing' })
+              : () => runConfirmedAction(app, 'failTesting');
+          } else if (key === 'decideArchive') {
+            item.href = path;
+          } else if (
+            key === 'requestRollback' ||
+            key === 'cancelRollbackRequest' ||
+            key === 'decideRollback' ||
+            key === 'rollback'
+          ) {
+            item.href = miniAppPath(app, '?tab=versions');
+          } else if (key === 'suspend') {
+            item.onClick = () => setReasonModal({ app, action: 'suspend' });
+          } else if (key === 'requestArchive') {
+            item.onClick = () => setReasonModal({ app, action: 'request-archive' });
+          } else if (key === 'archive') {
+            item.onClick = () => setReasonModal({ app, action: 'archive' });
+          } else if (key === 'purge') {
+            item.onClick = () => setReasonModal({ app, action: 'delete-permanently' });
+          } else if (key === 'deleteApp') {
+            item.onClick = () => handleDeleteMiniApp(app);
+          } else if (key in CONFIRMED_ACTIONS) {
+            item.onClick = () => runConfirmedAction(app, key as ConfirmedActionKey);
+          } else {
+            item.href = path;
+          }
+        }
+
+        items.push(item);
+        if (key === 'view') addContextItems();
+      }
+      addContextItems();
+
+      return items;
+    },
+    [handleDeleteMiniApp, handleDeleteRevision, isPlatformAdmin, runConfirmedAction],
   );
 
   const columns: DataTableColumn<MiniApp>[] = useMemo(
     () => [
       {
         key: 'name',
-        header: 'App',
-        width: 'w-[24%]',
-        sortable: true,
-        cell: (app) => {
-          const methodLabel = METHOD_LABEL[app.integrationMethod || ''] || app.integrationMethod;
-          return (
-            <div className="flex items-center gap-3 min-w-0">
-              <AppLogoAvatar logo={app.logo} name={app.name} size="md" />
-              <div className="min-w-0 flex-1">
-                <span className="block font-semibold text-slate-900 dark:text-slate-100 truncate">
-                  {app.name || '-'}
-                </span>
-                <div className="flex items-center gap-1.5 mt-0.5 min-w-0">
-                  <span className="text-xs font-mono text-slate-500 dark:text-slate-400 truncate">
-                    {app.appId}
-                  </span>
-                  {methodLabel && (
-                    <span className="shrink-0 inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700/80">
-                      {methodLabel}
-                    </span>
-                  )}
-                </div>
+        header: 'MiniApp Name',
+        width: isPlatformAdmin ? 'w-[22%]' : 'w-[28%]',
+        cell: (app) => (
+          <div className="flex items-center gap-3 min-w-0">
+            <AppLogoAvatar logo={app.logo} name={app.name} size="md" />
+            <div className="min-w-0">
+              <div className="font-semibold text-slate-900 dark:text-slate-100 truncate">
+                {app.name || '-'}
+              </div>
+              <div className="text-xs font-mono text-slate-500 dark:text-slate-400 truncate" title={app.appId}>
+                {app.appId || '-'}
               </div>
             </div>
-          );
-        },
-      },
-      {
-        key: 'organization',
-        header: 'Org',
-        width: 'w-[6%]',
-        headerClassName: 'hidden md:table-cell',
-        className: 'hidden md:table-cell whitespace-nowrap',
-        sortable: true,
-        cell: (app) => (
-          <span
-            title={getOrganizationFullName(app.organization)}
-            className="text-xs font-semibold text-slate-700 dark:text-slate-300"
-          >
-            {app.organizationCode || getOrganizationCode(app.organization)}
-          </span>
+          </div>
         ),
       },
       {
-        key: 'owner',
-        header: 'App Owner',
-        width: 'w-[13%]',
+        key: 'integrationMethod',
+        header: 'Integration Type',
+        width: 'w-[12%]',
         headerClassName: 'hidden sm:table-cell',
-        className: 'hidden sm:table-cell',
-        sortable: true,
+        className: 'hidden sm:table-cell whitespace-nowrap',
         cell: (app) => {
-          const ownerObj = app.owner;
-          const name = ownerObj?.name || app.ownerName || '';
-          const email = ownerObj?.email || app.ownerEmail || '';
-          return <AppOwnerCell name={name} email={email} />;
+          const methodKey = (app.integrationMethod || '').toUpperCase();
+          const methodLabel = METHOD_LABEL[methodKey] || app.integrationMethod;
+          if (!methodLabel) return <span className="text-xs text-slate-400">-</span>;
+          const theme = METHOD_BADGE[methodKey] || DEFAULT_METHOD_BADGE;
+          return (
+            <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs font-semibold border ${theme.badge}`}>
+              <span className={`w-1.5 h-1.5 rounded-full ${theme.dot}`} />
+              <span>{methodLabel}</span>
+            </span>
+          );
         },
       },
+      ...(isPlatformAdmin
+        ? [
+            {
+              key: 'organization',
+              header: 'Organization',
+              width: 'w-[18%]',
+              headerClassName: 'hidden md:table-cell',
+              className: 'hidden md:table-cell',
+              cell: (app: MiniApp) => {
+                const fullName = getOrganizationFullName(app.organization);
+                return (
+                  <span
+                    title={fullName}
+                    className="text-xs font-medium text-slate-700 dark:text-slate-300 truncate block max-w-[210px]"
+                  >
+                    {fullName || '-'}
+                  </span>
+                );
+              },
+            } as DataTableColumn<MiniApp>,
+          ]
+        : []),
       {
         key: 'availability',
         header: 'Status',
-        width: 'w-[9%]',
+        width: 'w-[10%]',
         className: 'whitespace-nowrap',
-        sortable: true,
         cell: (app) => <AppStatusBadge app={app} />,
       },
       {
         key: 'stage',
         header: 'Stage',
-        width: 'w-[13%]',
+        width: 'w-[15%]',
         className: 'whitespace-nowrap',
-        sortable: false,
         cell: (app) => (
-          <VersionStageBadge
-            app={app}
-            empty={<span className="text-xs text-slate-400">-</span>}
-          />
-        ),
-      },
-      {
-        key: 'checks',
-        header: 'Checks',
-        width: 'w-[12%]',
-        headerClassName: 'hidden lg:table-cell',
-        className: 'hidden lg:table-cell',
-        sortable: false,
-        cell: (app) => (
-          <div className="space-y-1 min-w-0">
-            <StateLine {...scanState(app)} />
-            <StateLine {...buildState(app)} />
+          <div className="flex flex-wrap items-center gap-1.5">
+            <VersionStageBadge
+              app={app}
+              empty={<span className="text-xs text-slate-400">-</span>}
+            />
+            <RunActivityBadge app={app} includeBuild={isPlatformAdmin} />
           </div>
         ),
       },
       {
-        key: 'issues',
-        header: 'Issues',
-        width: 'w-[7%]',
-        headerClassName: 'hidden lg:table-cell',
-        className: 'hidden lg:table-cell whitespace-nowrap',
-        sortable: false,
-        cell: (app) => {
-          const { count, severe } = openIssues(app);
-          if (count === 0) return <span className="text-xs text-slate-400">None</span>;
-          return (
-            <Link
-              href={`/issues?appId=${app.id}`}
-              onClick={(e) => e.stopPropagation()}
-              className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-semibold whitespace-nowrap transition-colors hover:opacity-85 ${
-                severe
-                  ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20'
-                  : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20'
-              }`}
-            >
-              <span aria-hidden="true" className={`w-1.5 h-1.5 rounded-full ${severe ? 'bg-rose-500' : 'bg-amber-500'}`} />
-              {count} open
-            </Link>
-          );
-        },
-      },
-      {
         key: 'version',
         header: 'Version',
-        width: 'w-[8%]',
+        width: 'w-[9%]',
         headerClassName: 'hidden xl:table-cell',
         className: 'hidden xl:table-cell',
-        sortable: false,
         cell: (app) => {
-          const live = app.currentReleaseVersion;
-          const test = (app as any).activeTestVersion;
-          if (!live && !test) return <span className="text-xs text-slate-400">-</span>;
+          const lines = miniAppVersionLines(app);
+          if (lines.length === 0) {
+            return <span className="text-xs text-slate-400">-</span>;
+          }
           return (
-            <div className="text-xs font-mono text-slate-600 dark:text-slate-300 space-y-0.5">
-              {live && <div title="Live version">{live}</div>}
-              {test && test !== live && (
-                <div className="text-slate-400" title="Version under test">
-                  test {test}
+            <div className="space-y-1">
+              {lines.map((line) => (
+                <div
+                  key={`${line.role}-${line.version}`}
+                  className="flex items-center gap-1.5 text-xs whitespace-nowrap"
+                  title={
+                    line.role === 'live'
+                      ? 'Version currently released to users'
+                      : line.role === 'next'
+                        ? 'Next or working version'
+                        : 'Working version'
+                  }
+                >
+                  <span
+                    className={`text-[10px] font-medium uppercase tracking-wide ${
+                      line.role === 'live'
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-slate-400'
+                    }`}
+                  >
+                    {line.label}
+                  </span>
+                  <span
+                    className={`font-mono ${
+                      line.role === 'live'
+                        ? 'font-semibold text-slate-700 dark:text-slate-200'
+                        : 'text-slate-500 dark:text-slate-400'
+                    }`}
+                  >
+                    {line.version}
+                  </span>
                 </div>
-              )}
+              ))}
             </div>
           );
         },
       },
       {
         key: 'updatedAt',
-        header: 'Updated',
-        width: 'w-[6%]',
-        headerClassName: 'hidden md:table-cell',
-        className: 'hidden md:table-cell',
-        sortable: true,
+        header: 'Last Updated',
+        width: 'w-[11%]',
+        headerClassName: 'hidden lg:table-cell',
+        className: 'hidden lg:table-cell whitespace-nowrap text-xs text-slate-500 dark:text-slate-400',
         cell: (app) => {
           const iso = app.updatedAt || app.createdAt;
-          return (
-            <span
-              className="text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap"
-              title={iso ? new Date(iso).toLocaleString() : undefined}
-            >
-              {relativeTime(iso)}
-            </span>
-          );
+          return <span title={iso ? new Date(iso).toLocaleString() : undefined}>{relativeTime(iso)}</span>;
         },
       },
       {
         key: 'actions',
-        header: <span className="sr-only">Actions</span>,
-        width: 'w-12',
+        header: 'Actions',
+        width: 'w-[7%]',
+        headerClassName: 'text-right',
         className: 'text-right',
-        sortable: false,
         cell: (app) => (
           <div onClick={(e) => e.stopPropagation()} className="flex justify-end">
             <ActionMenu
@@ -799,26 +892,10 @@ function MiniAppsContent() {
         ),
       },
     ],
-    [getActionItems],
+    [getActionItems, isPlatformAdmin],
   );
 
   const filters = [
-    {
-      id: 'stage',
-      label: 'Version stage',
-      value: state.stage,
-      options: LIFECYCLE_OPTIONS,
-      onChange: (v: string) => update({ stage: v }),
-      dropdownWidth: 'w-52',
-    },
-    {
-      id: 'availability',
-      label: 'Status',
-      value: state.availability,
-      options: AVAILABILITY_OPTIONS,
-      onChange: (v: string) => update({ availability: v }),
-      dropdownWidth: 'w-48',
-    },
     {
       id: 'method',
       label: 'Integration',
@@ -839,6 +916,22 @@ function MiniAppsContent() {
           },
         ]
       : []),
+    {
+      id: 'availability',
+      label: 'Status',
+      value: state.availability,
+      options: AVAILABILITY_OPTIONS,
+      onChange: (v: string) => update({ availability: v }),
+      dropdownWidth: 'w-48',
+    },
+    {
+      id: 'stage',
+      label: 'Version stage',
+      value: state.stage,
+      options: LIFECYCLE_OPTIONS,
+      onChange: (v: string) => update({ stage: v }),
+      dropdownWidth: 'w-52',
+    },
   ];
 
   const isFiltered =
@@ -932,7 +1025,9 @@ function MiniAppsContent() {
           emptyMessage={isFiltered ? 'No MiniApps match these filters' : 'No MiniApps yet'}
           emptySubMessage={isFiltered ? 'Change or reset the filters.' : 'Register a MiniApp to get started.'}
           paginationProps={pagination}
-          onRowClick={(app) => router.push(`/miniapps/${app.id}`)}
+          onRowClick={(app) => {
+            router.push(miniAppPath(app));
+          }}
           rowClassName="group cursor-pointer"
           renderMobileCard={(app) => {
             const phase = getMiniAppPhase(app as any);
@@ -973,6 +1068,7 @@ function MiniAppsContent() {
                       </span>
                     }
                   />
+                  <RunActivityBadge app={app} includeBuild={isPlatformAdmin} />
                   {app.organization && (
                     <span className="text-xs font-semibold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
                       {app.organizationCode || getOrganizationCode(app.organization)}
@@ -988,11 +1084,21 @@ function MiniAppsContent() {
         />
       )}
 
-      <DownloadApkModal
-        isOpen={apkVersion !== null}
-        onClose={() => setApkVersion(null)}
-        defaultVersion={apkVersion || 'v0.2.0'}
-      />
+      {reviewDecisionModal && (
+        <StructuredReviewDecisionModal
+          isOpen={true}
+          mode={reviewDecisionModal.mode}
+          appName={
+            reviewDecisionModal.app.name ||
+            reviewDecisionModal.app.appId ||
+            'MiniApp'
+          }
+          appId={reviewDecisionModal.app.appId || reviewDecisionModal.app.id}
+          isLoading={isActionSubmitting}
+          onClose={() => setReviewDecisionModal(null)}
+          onSubmit={handleStructuredReviewSubmit}
+        />
+      )}
 
       {reasonModal && (
         <ReasonPromptModal
@@ -1067,6 +1173,29 @@ function MiniAppsContent() {
         />
       )}
 
+      <SubmissionModal
+        state={scanModal}
+        mode="manage"
+        securityChecks={scanModal.securityChecks}
+        integrationMethod={scanModal.integrationMethod}
+        onClose={() => {
+          const targetId = scanModal.createdId;
+          setScanModal((prev) => ({ ...prev, isOpen: false }));
+          if (targetId) router.push(`/miniapps/${encodeURIComponent(targetId)}`);
+        }}
+        onRunInBackground={() => {
+          const targetId = scanModal.createdId;
+          setScanModal((prev) => ({ ...prev, isOpen: false }));
+          if (targetId) router.push(`/miniapps/${encodeURIComponent(targetId)}`);
+        }}
+        onSuccessContinue={() => {
+          const targetId = scanModal.createdId;
+          setScanModal((prev) => ({ ...prev, isOpen: false }));
+          if (targetId) router.push(`/miniapps/${encodeURIComponent(targetId)}`);
+          else fetchApps();
+        }}
+      />
+
       {previewApp && (
         <PreviewModal
           isOpen={!!previewApp}
@@ -1096,6 +1225,8 @@ function MiniAppsContent() {
           apkUrl={`/api/download-apk?type=test&version=${encodeURIComponent((previewApp as any).activeTestVersion || previewApp.integrationConfig?.superAppTestVersion || 'v0.0.1')}`}
           appId={previewApp.appId || previewApp.id}
           status={previewApp.status}
+          integrationMethod={previewApp.integrationMethod}
+          canDownloadApk={Boolean(previewApp.allowedActions?.actions?.downloadTestApk)}
           buildCompletedAt={
             (previewApp as any).validationReport?.completedAt ||
             (previewApp as any).validationStages?.RELEASE_ASSEMBLY?.completedAt ||
@@ -1108,7 +1239,6 @@ function MiniAppsContent() {
             (previewApp as any).integrationConfig?.packageName ||
             previewApp.name
           }
-          integrationMethod={previewApp.integrationMethod}
         />
       )}
     </div>

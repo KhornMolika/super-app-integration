@@ -57,6 +57,7 @@ const ALLOWED_ROUTES = [
   'roles',
   'organizations',
   'super-app',
+  'super-app-builds',
   'audit-logs',
   'integrations',
   'release-assembly',
@@ -181,7 +182,12 @@ async function handleProxy(request: Request, { params }: { params: Promise<{ pro
       }
     }
 
-    // Forward the request to the backend with timeout
+    // Forward the request to the backend with an appropriate timeout
+    const isLongRunningRequest =
+      contentType?.includes('multipart/form-data') ||
+      /^(integrations|pubspec|miniapps\/[^/]+\/(build|scan|upload)|builds|scans)\b/i.test(path);
+    const timeoutMs = isLongRunningRequest ? 120_000 : 30_000;
+
     let res: Response;
     try {
       res = await fetch(`${BACKEND_URL}/${path}${searchParams}`, {
@@ -189,9 +195,23 @@ async function handleProxy(request: Request, { params }: { params: Promise<{ pro
         headers,
         body,
         cache: 'no-store',
-        signal: AbortSignal.timeout(10000),
+        signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (fetchErr: any) {
+      const isTimeout =
+        fetchErr?.name === 'TimeoutError' ||
+        fetchErr?.name === 'AbortError' ||
+        String(fetchErr?.message || '').toLowerCase().includes('timeout');
+      if (isTimeout) {
+        return NextResponse.json(
+          {
+            statusCode: 504,
+            code: 'GATEWAY_TIMEOUT',
+            message: `Request timed out after ${Math.round(timeoutMs / 1000)}s while waiting for the backend.`,
+          },
+          { status: 504 },
+        );
+      }
       return NextResponse.json(
         {
           statusCode: 503,

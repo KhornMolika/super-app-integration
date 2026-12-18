@@ -95,8 +95,9 @@ export function resolveMiniAppAccess(
   if (isSuperAdmin(user)) return MiniAppAccess.ADMIN;
 
   const names = roleNames(user);
-  // Platform App Reviewer can inspect diff deck, approve, and reject
-  if (names.includes('APP_REVIEWER') || names.includes('REVIEWER')) {
+  // Platform admins work across organizations: review, suspend, resume.
+  // Publishing and rollback stay behind miniapp:publish / miniapp:rollback.
+  if (names.includes('PLATFORM_ADMIN')) {
     return MiniAppAccess.ADMIN;
   }
 
@@ -131,8 +132,7 @@ export function scopeMiniAppQuery<T extends ObjectLiteral>(
   const names = roleNames(user);
   if (
     isSuperAdmin(user) ||
-    names.includes('PLATFORM_ADMIN') ||
-    names.includes('APP_REVIEWER')
+    names.includes('PLATFORM_ADMIN')
   ) {
     return true;
   }

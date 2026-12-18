@@ -14,6 +14,13 @@ import {
   formatNotificationRelativeTime,
 } from '@/lib/notification-target.helper';
 import { copyText } from '@/lib/clipboard';
+import { miniAppPath } from '@/lib/miniapp-routes';
+import FailureDiagnosisCard, {
+  isFailureDiagnosis,
+} from '@/components/notifications/FailureDiagnosisCard';
+import IssueNotificationCard, {
+  isIssueNotificationModel,
+} from '@/components/notifications/IssueNotificationCard';
 
 export default function NotificationDetailPage() {
   const router = useRouter();
@@ -206,6 +213,12 @@ export default function NotificationDetailPage() {
   const hasMetadata = Object.keys(metadata).length > 0;
   const apkUrl = metadata.apkUrl || metadata.downloadUrl || metadata.nexusUrl;
   const errorDetails = metadata.error || metadata.errorMessage;
+  const failureDiagnosis = isFailureDiagnosis(metadata.failureDiagnosis)
+    ? metadata.failureDiagnosis
+    : null;
+  const issueNotification = isIssueNotificationModel(metadata.issueNotification)
+    ? metadata.issueNotification
+    : null;
   const formattedDate = notification.createdAt
     ? new Date(notification.createdAt).toLocaleString(undefined, {
         dateStyle: 'full',
@@ -345,11 +358,17 @@ export default function NotificationDetailPage() {
               </div>
             </div>
 
-            <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 border-l-4 border-brand-500 dark:border-brand-400 border-y border-r border-slate-200/70 dark:border-slate-700/60">
-              <p className="text-sm text-slate-800 dark:text-slate-200 leading-relaxed whitespace-pre-line font-medium">
-                {notification.message}
-              </p>
-            </div>
+            {issueNotification ? (
+              <IssueNotificationCard model={issueNotification} />
+            ) : failureDiagnosis ? (
+              <FailureDiagnosisCard diagnosis={failureDiagnosis} />
+            ) : (
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 border-l-4 border-brand-500 dark:border-brand-400 border-y border-r border-slate-200/70 dark:border-slate-700/60">
+                <p className="text-sm text-slate-800 dark:text-slate-200 leading-relaxed whitespace-pre-line font-medium">
+                  {notification.message}
+                </p>
+              </div>
+            )}
 
             {/* Action Destination Callout Banner */}
             {showTargetButton && (
@@ -452,7 +471,7 @@ export default function NotificationDetailPage() {
                   href={
                     notification.miniApp.id === 'superapp'
                       ? '/miniapps'
-                      : `/miniapps/${notification.miniApp.id}`
+                      : miniAppPath(notification.miniApp)
                   }
                   className="text-xs font-semibold text-brand-600 dark:text-brand-400 hover:underline inline-flex items-center gap-1 cursor-pointer"
                 >

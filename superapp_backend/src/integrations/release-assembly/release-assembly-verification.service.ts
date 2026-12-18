@@ -13,9 +13,26 @@ import {
   MiniApp,
   MiniAppAvailabilityStatus,
 } from '../../miniapps/entities/miniapp.entity';
+import { MiniAppVersion, MiniAppVersionStatus } from '../../miniapps/entities/miniapp-version.entity';
 import { Identity } from '../../identities/entities/identity.entity';
 import { SuperAppCapability } from '../../super-app/entities/super-app-capability.entity';
+import { MiniAppIssue } from '../../miniapps/entities/miniapp-issue.entity';
+import {
+  buildFailureDiagnosis,
+  failureNotificationMetadata,
+  formatFailureMessage,
+  type FailureDiagnosis,
+} from '../../notifications/helpers/failure-diagnosis.helper';
+import {
+  OPERATIONAL_ISSUE_TYPES,
+  resolveOperationalIssues,
+  upsertOperationalIssue,
+} from '../../miniapps/helpers/operational-issue.helper';
 import { JenkinsService } from '../jenkins/jenkins.service';
+import {
+  extractJenkinsFailureReason,
+  isGenericJenkinsBuildError,
+} from '../jenkins/jenkins-failure.util';
 import { latestCodegenMrIid } from '../../miniapps/helpers/native-sdk-config.helper';
 import { NexusIntegrationService } from '../nexus/nexus-integration.service';
 import { NotificationsService, MailService } from '../../notifications';
@@ -33,7 +50,11 @@ import {
   BuildStageUpdateDto,
   BuildCallbackDto,
 } from './dto/release-assembly-verification.dto';
-import { applyLifecycle } from '../../miniapps/versions/miniapp-versions.service';
+import {
+  applyLifecycle,
+  persistAppVersions,
+} from '../../miniapps/versions/miniapp-versions.service';
+import { isPendingReviewVersion } from '../../miniapps/status/app-status';
 import { SuperAppWebService } from '../../superapp-web/superapp-web.service';
 import { SuperAppService } from '../../super-app/super-app.service';
 
@@ -78,6 +99,9 @@ export class ReleaseAssemblyVerificationService {
     private readonly nativeSdkCodegen?: NativeSdkCodegenService,
     @Optional()
     private readonly superAppService?: SuperAppService,
+    @Optional()
+    @InjectRepository(MiniAppIssue)
+    private readonly issueRepository?: Repository<MiniAppIssue>,
   ) {}
 
   private releaseManifestPath(): string {
@@ -89,9 +113,10 @@ export class ReleaseAssemblyVerificationService {
 
   private isProtectedActiveApp(app: Partial<MiniApp> | null | undefined): boolean {
     if (!app) return false;
+    // Ignore a stale liveVersionId that no longer points to an ACTIVE version
+    // row; the release planner only bundles apps whose lifecycle is ACTIVE.
     return (
       app.appStatus === AppStatus.LIVE ||
-      Boolean(app.liveVersionId) ||
       String(app.versionStage || '').toUpperCase() === 'ACTIVE' ||
       String(app.lifecycleStatus || '').toUpperCase() === 'ACTIVE' ||
       (Array.isArray(app.versions) && app.versions.some((v) => v?.status === 'ACTIVE'))
@@ -602,23 +627,6 @@ export class ReleaseAssemblyVerificationService {
           });
           if (appRecord) releaseAppRecords.push(appRecord);
           releaseConfigs.push(appRecord?.integrationConfig);
-
-          if (appRecord?.ownerId) {
-            await this.notificationsService.createNotification(
-              appRecord.ownerId,
-              'SuperApp Release Build in Progress',
-              `SuperApp official release build (${dto.releaseVersion}) has been triggered on Jenkins for MiniApp "${appRecord.name}". Artifacts will be available upon assembly completion.`,
-              'BUILD_STARTED',
-              appRecord.id,
-              {
-                releaseVersion: dto.releaseVersion,
-                version: dto.releaseVersion,
-                buildType: 'release',
-                miniAppSet: 'release',
-              },
-              true, // skipTelegram = true: send a single platform Telegram card below instead of one per app
-            );
-          }
         } catch (_) {}
       }
 
@@ -634,7 +642,7 @@ export class ReleaseAssemblyVerificationService {
           'SuperApp Release Build in Progress',
           `SuperApp official release build (${dto.releaseVersion}) has been triggered on Jenkins (${appSummary}).`,
           'BUILD_STARTED',
-          primary?.id,
+          undefined,
           {
             appName: appSummary,
             releaseVersion: dto.releaseVersion,
@@ -644,6 +652,7 @@ export class ReleaseAssemblyVerificationService {
             teamTelegramChatId:
               primary?.alertTelegramChatId || (primary as any)?.teamTelegramChatId,
           },
+          { roles: ['SUPER_ADMIN', 'PLATFORM_ADMIN'] },
         );
       }
 
@@ -749,8 +758,9 @@ export class ReleaseAssemblyVerificationService {
       };
       app.buildStages = { ...currentStages };
       const isProtected = isReleaseBuild || this.isProtectedActiveApp(app);
+      const pendingReview = isPendingReviewVersion(app);
       if (body.status === 'FAILED') {
-        if (!isProtected) app.lifecycleStatus = 'BUILD_FAILED';
+        if (!isProtected && !pendingReview) app.lifecycleStatus = 'BUILD_FAILED';
         app.buildStatus = 'FAILED';
         app.buildError =
           body.details ||
@@ -760,9 +770,13 @@ export class ReleaseAssemblyVerificationService {
         body.stageId === 'publish' &&
         (body.status === 'COMPLETED' || body.status === 'SUCCESS')
       ) {
-        if (!isProtected) app.lifecycleStatus = 'TESTING';
-        app.buildStatus = 'COMPLETED';
-        app.buildError = undefined;
+        // An approval-triggered build moves to TESTING only on the successful
+        // build callback, not when an intermediate stage reports completion.
+        if (!isProtected && !pendingReview) app.lifecycleStatus = 'TESTING';
+        if (!pendingReview) {
+          app.buildStatus = 'COMPLETED';
+          app.buildError = undefined;
+        }
       }
       if (!isProtected) {
         await this.miniappRepository.save(app);
@@ -913,7 +927,7 @@ export class ReleaseAssemblyVerificationService {
 
     for (const email of emails) {
       try {
-        await this.mailService.sendReleaseReadyEmail(email, normVersion, apkUrl, appNames, `${backofficeBase}/releases`);
+        await this.mailService.sendReleaseReadyEmail(email, normVersion, apkUrl, appNames, `${backofficeBase}/releases/internal-builds`);
       } catch (err: any) {
         this.logger.warn(`Failed to send release email to ${email}: ${err?.message || err}`);
       }
@@ -950,7 +964,11 @@ export class ReleaseAssemblyVerificationService {
       const releasedApps: MiniApp[] = [];
       if (isReleaseBuild && body.releaseVersion) {
         // The release history and the live version come from here (the JSON file below is kept for older readers)
-        await this.superAppService?.markOfficialRelease(body.releaseVersion);
+        await this.superAppService?.markOfficialRelease(
+          body.releaseVersion,
+          new Date(),
+          body.commitSha,
+        );
       }
       if (isReleaseBuild) {
         if (body.releaseVersion) {
@@ -972,24 +990,53 @@ export class ReleaseAssemblyVerificationService {
         }
         const candidates = await this.miniappRepository.find({
           where: {
-            appStatus: In([AppStatus.DRAFT, AppStatus.LIVE]),
+            appStatus: In([AppStatus.DRAFT, AppStatus.LIVE, AppStatus.SUSPENDED]),
             integrationMethod: In(['FLUTTER_PACKAGE', 'NATIVE_SDK']),
           },
           relations: { versions: true, owner: true },
         });
         for (const candidate of candidates) {
+          const activeRow = Array.isArray(candidate.versions)
+            ? candidate.versions.find((v) => v.status === MiniAppVersionStatus.ACTIVE)
+            : undefined;
+          const liveId = candidate.liveVersionId ?? activeRow?.id ?? null;
           const hasActiveVersion =
             candidate.appStatus === AppStatus.LIVE ||
-            Boolean(candidate.liveVersionId) ||
-            (Array.isArray(candidate.versions) &&
-              candidate.versions.some((v) => v.status === 'ACTIVE'));
+            Boolean(liveId) ||
+            Boolean(activeRow);
           if (!hasActiveVersion) continue;
-          candidate.appStatus = AppStatus.LIVE;
-          candidate.availabilityStatus = MiniAppAvailabilityStatus.PRODUCTION;
+
+          // Record the shipped release on the ACTIVE version row: the resume
+          // gate for compiled apps requires it after a suspension.
+          const versionRepo = (this.miniappRepository as any)?.manager?.getRepository?.(
+            MiniAppVersion,
+          );
+          if (versionRepo && body.releaseVersion) {
+            if (liveId) {
+              await versionRepo.update(
+                { id: liveId },
+                { shippedReleaseVersion: body.releaseVersion },
+              );
+            } else {
+              await versionRepo.update(
+                { miniAppId: candidate.id, status: MiniAppVersionStatus.ACTIVE },
+                { shippedReleaseVersion: body.releaseVersion },
+              );
+            }
+          }
+
+          const isSuspended =
+            String(candidate.appStatus || '').toUpperCase() === AppStatus.SUSPENDED;
           candidate.integrationConfig = {
             ...(candidate.integrationConfig || {}),
             superAppReleaseVersion: body.releaseVersion,
           };
+          // A suspended app stays hidden until Resume; the release only ships
+          // its ACTIVE version.
+          if (!isSuspended) {
+            candidate.appStatus = AppStatus.LIVE;
+            candidate.availabilityStatus = MiniAppAvailabilityStatus.PRODUCTION;
+          }
           await this.miniappRepository.save(candidate);
           releasedApps.push(candidate);
         }
@@ -1018,7 +1065,6 @@ export class ReleaseAssemblyVerificationService {
         body.filename ||
         (isReleaseBuild ? 'app-release.apk' : 'app-debug.apk');
 
-      const appOwnerMap = new Map<string, MiniApp[]>();
       let sharedFinalApkUrl = '';
       let sharedNexusUrl = '';
       let sharedEffectiveVersion = body.releaseVersion || 'v0.2.1';
@@ -1100,6 +1146,18 @@ export class ReleaseAssemblyVerificationService {
           await this.runs?.syncBuildFromApp(app, {
             buildType: 'release',
           });
+          try {
+            await resolveOperationalIssues(
+              this.issueRepository,
+              app.id,
+              [OPERATIONAL_ISSUE_TYPES.build],
+              'build-completed',
+            );
+          } catch (issueErr: any) {
+            this.logger.warn(
+              `Could not resolve build failure issues for ${app.id}: ${issueErr?.message || issueErr}`,
+            );
+          }
 
           this.notificationsService.emitBuildCompleted({
             miniAppId: app.id,
@@ -1116,11 +1174,31 @@ export class ReleaseAssemblyVerificationService {
         app.buildStatus = 'COMPLETED';
         app.buildStages = allCompletedStages;
         app.buildError = null as any;
+        if (app.pendingRevision && typeof app.pendingRevision === 'object') {
+          // A live/suspended app's revision enters TESTING only after its build passed.
+          app.pendingRevision = {
+            ...app.pendingRevision,
+            revisionStatus: 'TESTING',
+          };
+        }
         await applyLifecycle(this.miniappRepository, app.id, 'TESTING');
         await this.miniappRepository.save(app);
+        await persistAppVersions(this.miniappRepository, app);
         await this.runs?.syncBuildFromApp(app, {
           buildType: body.buildType === 'release' ? 'release' : 'debug',
         });
+        try {
+          await resolveOperationalIssues(
+            this.issueRepository,
+            app.id,
+            [OPERATIONAL_ISSUE_TYPES.build],
+            'build-completed',
+          );
+        } catch (issueErr: any) {
+          this.logger.warn(
+            `Could not resolve build failure issues for ${app.id}: ${issueErr?.message || issueErr}`,
+          );
+        }
 
         this.notificationsService.emitBuildCompleted({
           miniAppId: app.id,
@@ -1144,12 +1222,6 @@ export class ReleaseAssemblyVerificationService {
             targetOwnerId = ownerUser.id;
             if (!targetEmail) targetEmail = ownerUser.email;
           }
-        }
-
-        if (targetOwnerId) {
-          const list = appOwnerMap.get(targetOwnerId) || [];
-          list.push(app);
-          appOwnerMap.set(targetOwnerId, list);
         }
 
         if (!isReleaseBuild) {
@@ -1216,37 +1288,7 @@ export class ReleaseAssemblyVerificationService {
         }
       }
 
-      // Deliver single in-app notification per owner (skipTelegram = true so Telegram is not spammed)
-      for (const [ownerId, appsForOwner] of appOwnerMap.entries()) {
-        const primaryApp = appsForOwner[0];
-        const normVer = sharedEffectiveVersion.startsWith('v') ? sharedEffectiveVersion : `v${sharedEffectiveVersion}`;
-        const appNames = appsForOwner.map((a) => a.name).filter(Boolean).join(', ');
-        const ownerMsg = appsForOwner.length > 1
-          ? `SuperApp test build (${sharedEffectiveVersion}) is ready! Download the test APK (superapp-test-${normVer}.apk) or launch the Web Sandbox to verify ${appsForOwner.length} apps: ${appNames}.`
-          : `SuperApp test build (${sharedEffectiveVersion}) is ready! Download the test APK (superapp-test-${normVer}.apk) or launch the Web Sandbox to verify "${primaryApp.name}".`;
-
-        await this.notificationsService.createNotification(
-          ownerId,
-          'SuperApp Test Build Ready',
-          ownerMsg,
-          'TEST_BUILD_READY',
-          primaryApp.id,
-          {
-            appName: primaryApp.name || body.appName || 'superapp',
-            miniAppId: primaryApp.id,
-            releaseVersion: sharedEffectiveVersion,
-            version: sharedEffectiveVersion,
-            apkUrl: sharedFinalApkUrl,
-            nexusApkUrl: sharedNexusUrl,
-            buildType: body.buildType || 'debug',
-            teamTelegramChatId:
-              primaryApp.alertTelegramChatId || (primaryApp as any).teamTelegramChatId,
-          },
-          true, // skipTelegram = true: platform Telegram broadcast dispatched below once
-        );
-      }
-
-      // Broadcast single platform-level Telegram card & APK binary
+      // Broadcast one platform-level in-app + Telegram alert to platform admins
       if (buildingApps.length > 0) {
         const primaryApp = buildingApps[0];
         const aggregatedNames = buildingApps.map((a) => a.name).filter(Boolean).join(', ');
@@ -1263,7 +1305,7 @@ export class ReleaseAssemblyVerificationService {
           broadcastTitle,
           broadcastMsg,
           'TEST_BUILD_READY',
-          primaryApp?.id,
+          undefined,
           {
             appName: primaryApp?.name || body.appName || 'superapp',
             miniAppId: primaryApp?.id,
@@ -1277,6 +1319,7 @@ export class ReleaseAssemblyVerificationService {
               primaryApp?.alertTelegramChatId ||
               (primaryApp as any)?.teamTelegramChatId,
           },
+          { roles: ['SUPER_ADMIN', 'PLATFORM_ADMIN'] },
         );
       } else {
         const effectiveVersion = body.releaseVersion || 'v0.2.1';
@@ -1313,7 +1356,7 @@ export class ReleaseAssemblyVerificationService {
             ? `SuperApp official release (${effectiveVersion}) is published to Sonatype Nexus and ready for download.`
             : `SuperApp test build (${effectiveVersion}, ${body.buildType || 'debug'}) is published to Sonatype Nexus and ready for download.`,
           'TEST_BUILD_READY',
-          fallbackApp?.id,
+          undefined,
           {
             appName: body.appName || fallbackApp?.name || 'superapp',
             miniAppId: fallbackApp?.id,
@@ -1326,6 +1369,7 @@ export class ReleaseAssemblyVerificationService {
               fallbackApp?.alertTelegramChatId ||
               (fallbackApp as any)?.teamTelegramChatId,
           },
+          { roles: ['SUPER_ADMIN', 'PLATFORM_ADMIN'] },
         );
       }
     } else {
@@ -1339,6 +1383,42 @@ export class ReleaseAssemblyVerificationService {
    * A non-COMPLETED/SUCCESS callback (e.g. FAILED) must not leave apps stuck in
    * BUILDING. We update apps to BUILD_FAILED and notify both admins and app owners.
    */
+  private async resolveBuildFailureMessage(
+    body: BuildCallbackDto,
+    isReleaseBuild: boolean,
+  ): Promise<string> {
+    const raw = String(
+      body.errorMessage || body.error || (body as any).details || '',
+    ).trim();
+    if (raw && !isGenericJenkinsBuildError(raw)) return raw;
+
+    const jobName = isReleaseBuild
+      ? this.configService.get<string>('JENKINS_RELEASE_BUILD_JOB') ||
+        process.env.JENKINS_RELEASE_BUILD_JOB ||
+        'superapp-release-build'
+      : this.configService.get<string>('JENKINS_TEST_BUILD_JOB') ||
+        process.env.JENKINS_TEST_BUILD_JOB ||
+        'superapp-test-build';
+    try {
+      const status = await this.jenkinsService?.getJobBuildStatus?.(jobName);
+      if (status?.available && status.consoleText) {
+        const extracted = extractJenkinsFailureReason(status.consoleText, raw);
+        if (extracted && !isGenericJenkinsBuildError(extracted)) {
+          return extracted;
+        }
+      }
+    } catch (err: any) {
+      this.logger.debug(
+        `Could not read Jenkins console for ${jobName}: ${err?.message || err}`,
+      );
+    }
+
+    return (
+      raw ||
+      'SuperApp Fastlane CI build pipeline failed. Inspect Jenkins console logs for details.'
+    );
+  }
+
   private async handleFailedBuild(body: BuildCallbackDto) {
     const buildingApps = await this.resolveBuildingApps(body);
     const isReleaseBuild =
@@ -1348,11 +1428,10 @@ export class ReleaseAssemblyVerificationService {
         body.repoName !== 'apk-test-builds' &&
         body.miniAppSet !== 'test');
 
-    const errorMessage =
-      body.errorMessage ||
-      body.error ||
-      (body as any).details ||
-      'SuperApp Fastlane CI build pipeline failed. Inspect Jenkins console logs for details.';
+    const errorMessage = await this.resolveBuildFailureMessage(
+      body,
+      isReleaseBuild,
+    );
 
     const effectiveVersion =
       body.releaseVersion ||
@@ -1365,6 +1444,7 @@ export class ReleaseAssemblyVerificationService {
         this.configService.get<string>('WEBAPP_URL'),
     );
 
+    let cohortDiagnosis: FailureDiagnosis | undefined;
     for (const app of buildingApps) {
       const currentStages = { ...(app.buildStages || {}) };
       let hadRunningStage = false;
@@ -1389,7 +1469,7 @@ export class ReleaseAssemblyVerificationService {
       }
 
       const isProtected = isReleaseBuild || this.isProtectedActiveApp(app);
-      if (!isProtected) {
+      if (!isProtected && !isPendingReviewVersion(app)) {
         await applyLifecycle(this.miniappRepository, app.id, 'BUILD_FAILED');
       }
       await this.runs?.recordBuild(app.id, {
@@ -1423,42 +1503,58 @@ export class ReleaseAssemblyVerificationService {
         }
       }
 
-      if (targetOwnerId) {
-        await this.notificationsService.createNotification(
-          targetOwnerId,
-          `🚨 SuperApp Build Failed: ${app.name || app.appId}`,
-          isReleaseBuild
-            ? `SuperApp release build (${effectiveVersion}) failed on Jenkins for MiniApp "${app.name}": ${errorMessage}. Please review the failure diagnostics and retry the release.`
-            : `SuperApp test build (${effectiveVersion}) failed on Jenkins for MiniApp "${app.name}": ${errorMessage}. Please review the failure diagnostics and retry the build.`,
-          'BUILD_FAILED',
-          app.id,
-          {
-            appName: app.name || body.appName || 'superapp',
-            miniAppId: app.id,
-            releaseVersion: effectiveVersion,
-            version: effectiveVersion,
-            buildType,
-            ...(isReleaseBuild ? { miniAppSet: 'release' } : {}),
-            error: errorMessage,
-            failedAt: new Date().toISOString(),
-            teamTelegramChatId:
-              app.alertTelegramChatId || (app as any).teamTelegramChatId,
-          },
-          true, // skipTelegram = true: single platform Telegram broadcast is dispatched below
+      const detailsUrl = `${backofficeBase}/miniapps/${app.id}`;
+      const diagnosis = buildFailureDiagnosis({
+        stage: 'BUILD',
+        appName: app.name || app.appId || body.appName || 'MiniApp',
+        version: effectiveVersion,
+        buildType,
+        errorMessage,
+        detailsUrl,
+      });
+      cohortDiagnosis ||= diagnosis;
+
+      try {
+        await upsertOperationalIssue(this.issueRepository, {
+          miniAppId: app.id,
+          type: OPERATIONAL_ISSUE_TYPES.build,
+          diagnosis,
+          sourceKey: `build:${buildType}`,
+          version: effectiveVersion,
+          buildType,
+          detailsUrl,
+        });
+      } catch (issueErr: any) {
+        this.logger.warn(
+          `Could not persist build failure issue for ${app.id}: ${issueErr?.message || issueErr}`,
         );
       }
 
-      if (targetEmail && !isReleaseBuild) {
-        const detailsUrl = `${backofficeBase}/miniapps/${app.id}`;
-        await this.mailService.sendTestBuildFailedEmail(
-          targetEmail,
-          app.name || app.appId || 'MiniApp',
-          effectiveVersion,
-          errorMessage,
-          detailsUrl,
-        );
+      if (targetEmail) {
+        try {
+          await this.mailService.sendFailureDiagnosisEmail(
+            targetEmail,
+            app.name || app.appId || 'MiniApp',
+            effectiveVersion,
+            diagnosis,
+            detailsUrl,
+          );
+        } catch (mailErr: any) {
+          this.logger.warn(
+            `Failed to send build failure diagnosis email for ${app.id}: ${mailErr?.message || mailErr}`,
+          );
+        }
       }
     }
+
+    cohortDiagnosis ||= buildFailureDiagnosis({
+      stage: 'BUILD',
+      appName,
+      version: effectiveVersion,
+      buildType,
+      errorMessage,
+      detailsUrl: `${backofficeBase}/miniapps`,
+    });
 
     // Always emit WebSocket build completed failure event for active UI subscribers
     this.notificationsService.emitBuildCompleted({
@@ -1470,24 +1566,26 @@ export class ReleaseAssemblyVerificationService {
       error: errorMessage,
     } as any);
 
-    // ALWAYS broadcast failure notification to all Super Admins, Back Office Notification Bell, and Telegram Ops Groups
+    // Broadcast failure notification to Platform Admins only (SUPER_ADMIN & PLATFORM_ADMIN)
     await this.notificationsService.notifyAdmins(
-      `🚨 SuperApp Build Failed (${effectiveVersion})`,
-      `SuperApp Fastlane CI build pipeline (${appName} ${effectiveVersion}, ${buildType}) failed: ${errorMessage}`,
+      `SuperApp Build Failed: ${cohortDiagnosis.title} (${effectiveVersion})`,
+      formatFailureMessage(cohortDiagnosis),
       'BUILD_FAILED',
-      buildingApps[0]?.id,
-      {
+      undefined,
+      failureNotificationMetadata(cohortDiagnosis, {
         appName,
         releaseVersion: effectiveVersion,
         version: effectiveVersion,
         buildType,
         error: errorMessage,
         failedAt: new Date().toISOString(),
-      },
+        detailsUrl: cohortDiagnosis.action?.url,
+      }),
+      { roles: ['SUPER_ADMIN', 'PLATFORM_ADMIN'] },
     );
 
     this.logger.warn(
-      `Build ${effectiveVersion} reported ${body.status}: notified admins, owners, and ${buildingApps.length} app(s) transitioned to BUILD_FAILED (${errorMessage})`,
+      `Build ${effectiveVersion} reported ${body.status}: notified platform admins, and ${buildingApps.length} app(s) transitioned to BUILD_FAILED (${errorMessage})`,
     );
   }
 
@@ -1533,7 +1631,12 @@ export class ReleaseAssemblyVerificationService {
       const protectedIds = new Set(
         apps.filter((a) => this.isProtectedActiveApp(a)).map((a) => a.id),
       );
-      const downgradableIds = rowIds.filter((id) => !protectedIds.has(id));
+      const pendingReviewIds = new Set(
+        apps.filter((a) => isPendingReviewVersion(a)).map((a) => a.id),
+      );
+      const downgradableIds = rowIds.filter(
+        (id) => !protectedIds.has(id) && !pendingReviewIds.has(id),
+      );
       if (downgradableIds.length > 0) {
         await applyLifecycle(this.miniappRepository, downgradableIds, 'BUILD_FAILED');
       }
@@ -1596,21 +1699,10 @@ export class ReleaseAssemblyVerificationService {
         if (jStatus.available && jStatus.state === 'finished') {
           clearInterval(interval);
           if (jStatus.result === 'FAILURE' || jStatus.result === 'ABORTED') {
-            const errorLine =
-              jStatus.consoleText
-                ?.split('\n')
-                .map((l) => l.trim())
-                .filter(
-                  (l) =>
-                    l.includes('FAILURE') ||
-                    l.includes('ERROR') ||
-                    l.includes('Exception') ||
-                    l.includes('failed') ||
-                    l.includes('unexpected char'),
-                )
-                .slice(-3)
-                .join(' | ') ||
-              `Jenkins pipeline build ended with ${jStatus.result || 'FAILURE'}.`;
+            const errorLine = extractJenkinsFailureReason(
+              jStatus.consoleText,
+              `Jenkins pipeline build ended with ${jStatus.result || 'FAILURE'}.`,
+            );
 
             this.logger.warn(
               `Jenkins release build #${jStatus.buildNumber ?? '?'} failure detected by watchdog for apps [${miniAppIds.join(', ')}]: ${errorLine}`,
@@ -1689,22 +1781,9 @@ export class ReleaseAssemblyVerificationService {
         stage: stages.preflight,
         stages,
       });
-
-      if (app.ownerId) {
-        await this.notificationsService.createNotification(
-          app.ownerId,
-          'SuperApp Build Failed',
-          `SuperApp release build (${releaseVersion}) failed: ${errorMessage}`,
-          'BUILD_FAILED',
-          app.id,
-          { releaseVersion, buildType: 'release', miniAppSet: 'release', error: errorMessage },
-          true, // skipTelegram = true: send one summary Telegram alert below
-        );
-      }
     }
 
     if (failedApps.length > 0 || miniAppIds.length > 0) {
-      const primary = failedApps[0];
       const appNames = failedApps.map((a) => a.name || a.appId).filter(Boolean);
       const appSummary =
         appNames.length > 1
@@ -1714,7 +1793,7 @@ export class ReleaseAssemblyVerificationService {
         `🚨 SuperApp Build Failed (${releaseVersion})`,
         `SuperApp release build (${releaseVersion}) failed: ${errorMessage}`,
         'BUILD_FAILED',
-        primary?.id,
+        undefined,
         {
           appName: appSummary,
           releaseVersion,
@@ -1724,6 +1803,7 @@ export class ReleaseAssemblyVerificationService {
           error: errorMessage,
           failedAt: new Date().toISOString(),
         },
+        { roles: ['SUPER_ADMIN', 'PLATFORM_ADMIN'] },
       );
     }
   }

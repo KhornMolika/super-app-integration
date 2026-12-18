@@ -8,6 +8,7 @@ export interface FlutterArchiveUploaderProps {
   isUploading: boolean;
   archiveUploadSuccess: any;
   archiveUploadError: string | null;
+  error?: string;
   onFileSelected: (e: React.ChangeEvent<HTMLInputElement>) => void;
   isEditable?: boolean;
   existingFilename?: string;
@@ -63,6 +64,7 @@ export default function FlutterArchiveUploader({
   isUploading,
   archiveUploadSuccess,
   archiveUploadError,
+  error,
   onFileSelected,
   isEditable = true,
   existingFilename,
@@ -89,8 +91,16 @@ export default function FlutterArchiveUploader({
     checkClientDartSdkCompatibility(archiveUploadSuccess?.pubspec?.environment?.sdk) ||
     propSdkWarning;
 
+  const displayError = archiveUploadError || error;
+
   return (
-    <section className="rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 space-y-3">
+    <section
+      className={`rounded-2xl border bg-white dark:bg-slate-900/40 p-5 space-y-3 transition-colors ${
+        !isUploading && displayError
+          ? "border-rose-400 dark:border-rose-700 ring-1 ring-rose-500/20"
+          : "border-slate-200/80 dark:border-slate-800"
+      }`}
+    >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
@@ -109,15 +119,15 @@ export default function FlutterArchiveUploader({
           </p>
         </div>
         <label
-          className={`h-9 px-4 rounded-xl text-sm font-semibold inline-flex items-center ${
+          className={`h-9 px-4 rounded-xl text-sm font-semibold inline-flex items-center gap-2 ${
             isUploading || !isEditable
-              ? "bg-slate-200 dark:bg-slate-800 text-slate-500 cursor-not-allowed"
+              ? "bg-slate-100 dark:bg-slate-800/80 text-slate-400 dark:text-slate-500 border border-slate-200 dark:border-slate-700/80 cursor-not-allowed"
               : hasArchive
                 ? "border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
                 : "bg-brand-600 hover:bg-brand-700 text-white cursor-pointer"
           }`}
         >
-          {isUploading ? "Checking file..." : hasArchive ? "Replace file" : "Choose file"}
+          {isUploading ? "Checking..." : hasArchive ? "Replace file" : "Choose file"}
           <input
             type="file"
             accept=".zip,.tar.gz,.tgz,.tar"
@@ -127,6 +137,32 @@ export default function FlutterArchiveUploader({
           />
         </label>
       </div>
+
+      {isUploading && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="pt-2 space-y-2 animate-in fade-in duration-150"
+        >
+          <div className="flex items-center gap-2.5">
+            <svg className="w-4 h-4 animate-spin text-brand-500 shrink-0" fill="none" viewBox="0 0 24 24" aria-hidden="true">
+              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
+            </svg>
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
+                Inspecting package archive...
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Verifying pubspec.yaml, computing SHA-256 checksum, and scanning declared capabilities.
+              </p>
+            </div>
+          </div>
+          <div className="h-1 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+            <div className="h-full w-full rounded-full bg-brand-500/70 animate-pulse" />
+          </div>
+        </div>
+      )}
 
       {showHelp && (
         <div className="space-y-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 p-3">
@@ -138,25 +174,27 @@ export default function FlutterArchiveUploader({
         </div>
       )}
 
-      {archiveUploadError && <p className="text-sm text-rose-600 dark:text-rose-400">{archiveUploadError}</p>}
+      {!isUploading && displayError && (
+        <p className="mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400">
+          {displayError}
+        </p>
+      )}
 
-      {hasArchive && (
+      {!isUploading && hasArchive && (
         <div className="rounded-xl bg-slate-50 dark:bg-slate-900/60 p-3 space-y-2">
           <p className="flex items-center gap-1.5 text-sm font-medium text-slate-900 dark:text-slate-100 min-w-0">
             <CheckIcon className="w-4 h-4 text-brand-600 dark:text-brand-400 shrink-0" />
             <span className="font-mono truncate">{filename}</span>
           </p>
-          <dl className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+          <dl className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs">
             {[
-              ["Package", archiveUploadSuccess?.pubspec?.name],
-              ["Version", archiveUploadSuccess?.pubspec?.version],
               ["Size", size ? `${(size / 1024).toFixed(1)} KB` : ""],
               ["SHA-256", sha ? `${sha}...` : ""],
             ]
               .filter(([, v]) => v)
               .map(([k, v]) => (
-                <div key={k} className="min-w-0">
-                  <dt className="text-slate-500 dark:text-slate-400">{k}</dt>
+                <div key={k} className="flex items-center gap-1.5 min-w-0">
+                  <dt className="text-slate-500 dark:text-slate-400">{k}:</dt>
                   <dd className="font-mono text-slate-800 dark:text-slate-200 truncate">{v}</dd>
                 </div>
               ))}

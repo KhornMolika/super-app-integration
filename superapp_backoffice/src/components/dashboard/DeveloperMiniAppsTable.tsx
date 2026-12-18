@@ -5,11 +5,17 @@ import Link from 'next/link';
 import { DeveloperMiniAppsTableProps } from './types';
 import {
   AppStatusBadge,
+  RunActivityBadge,
   VersionStageBadge,
+  releaseVersionOf,
   versionStageOf,
 } from '@/components/miniapp-detail/MiniAppStatusBadges';
+import { miniAppPath } from '@/lib/miniapp-routes';
+import { useAuth } from '@/lib/auth';
 
 export default function DeveloperMiniAppsTable({ miniAppsList }: DeveloperMiniAppsTableProps) {
+  const { hasRole } = useAuth();
+  const isPlatformAdmin = hasRole('SUPER_ADMIN') || hasRole('PLATFORM_ADMIN');
   return (
     <div className="bg-white dark:bg-slate-800 rounded-2xl p-6 shadow-sm border border-slate-200 dark:border-slate-700">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-100 dark:border-slate-700/60">
@@ -77,11 +83,11 @@ export default function DeveloperMiniAppsTable({ miniAppsList }: DeveloperMiniAp
                   </td>
                   <td className="py-3.5 px-4">
                     <span className="px-2 py-0.5 rounded text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
-                      {app.type || 'FLUTTER_PACKAGE'}
+                      {(app.integrationMethod || app.type || 'FLUTTER_PACKAGE').replace(/_/g, ' ')}
                     </span>
                   </td>
                   <td className="py-3.5 px-4 font-mono font-semibold text-slate-700 dark:text-slate-300">
-                    {app.version || 'v1.0.0'}
+                    {releaseVersionOf(app) || app.version || '-'}
                   </td>
                   <td className="py-3.5 px-4">
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -89,11 +95,12 @@ export default function DeveloperMiniAppsTable({ miniAppsList }: DeveloperMiniAp
                       {versionStageOf(app) && versionStageOf(app) !== 'DRAFT' && (
                         <VersionStageBadge app={app} />
                       )}
+                      <RunActivityBadge app={app} includeBuild={isPlatformAdmin} />
                     </div>
                   </td>
                   <td className="py-3.5 px-4 text-right">
                     <Link
-                      href={`/miniapps/${app.id}`}
+                      href={miniAppPath(app)}
                       className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors inline-block"
                     >
                       Manage

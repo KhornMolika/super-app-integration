@@ -7,9 +7,15 @@ import {
   HttpCode,
   HttpStatus,
   UseGuards,
+  Req,
 } from '@nestjs/common';
 import { ReleaseAssemblyVerificationService } from './release-assembly-verification.service';
+import { StorePublishService } from './store-publish.service';
 import { ApkBuildManagerService } from '../flutter/apk-build-manager.service';
+import {
+  StorePublishCallbackDto,
+  TriggerStorePublishDto,
+} from './dto/store-publish.dto';
 import {
   VerifyAndAssembleReleaseDto,
   ReleaseAssemblyAuditResult,
@@ -27,6 +33,7 @@ import { LocalBuildsGuard } from '../../common/guards/local-builds.guard';
 export class ReleaseAssemblyVerificationController {
   constructor(
     private readonly releaseService: ReleaseAssemblyVerificationService,
+    private readonly storePublishService: StorePublishService,
     private readonly apkBuildManager: ApkBuildManagerService,
   ) {}
 
@@ -89,5 +96,32 @@ export class ReleaseAssemblyVerificationController {
   @RequirePermissions('super_app:read')
   getApkStatus() {
     return this.apkBuildManager.getStatus();
+  }
+
+  @Get('store-releases')
+  @UseGuards(JwtAuthGuard, RbacGuard)
+  @RequirePermissions('super_app:read')
+  getStoreReleases() {
+    return this.storePublishService.getOverview();
+  }
+
+  @Post('store-publish')
+  @UseGuards(JwtAuthGuard, RbacGuard)
+  @RequirePermissions('super_app:manage')
+  @HttpCode(HttpStatus.OK)
+  async triggerStorePublish(
+    @Body() dto: TriggerStorePublishDto,
+    @Req() req: any,
+  ) {
+    const actor =
+      req?.user?.email || req?.user?.name || req?.user?.sub || undefined;
+    return this.storePublishService.triggerStorePublish(dto, actor);
+  }
+
+  @Post('store-publish-callback')
+  @UseGuards(CallbackTokenGuard)
+  @HttpCode(HttpStatus.OK)
+  async storePublishCallback(@Body() dto: StorePublishCallbackDto) {
+    return this.storePublishService.handleStorePublishCallback(dto);
   }
 }
