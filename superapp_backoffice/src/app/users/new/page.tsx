@@ -7,7 +7,7 @@ import { ArrowLeft, Building2, Eye, EyeOff, ShieldCheck } from 'lucide-react';
 import { usersApi, organizationsApi, rolesApi, unwrapData, Organization } from '@/api';
 import { useAuth } from '@/lib/auth';
 import { isPlatformOwnerOrgCode, PLATFORM_OWNER_ORG_CODE } from '@/lib/config';
-import { formatPhoneNumber } from '@/lib/phone';
+import { formatPhoneNumber, isValidPhoneNumber } from '@/lib/phone';
 import { OrganizationSelect } from '@/components/organizations/OrganizationSelect';
 import { CleanDropdown } from '@/components/ui/CleanDropdown';
 import { toast } from '@/components/ui/Toast';
@@ -60,7 +60,6 @@ const ROLE_ORDER: RoleKey[] = [
 ];
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const PHONE = /^\+?[0-9 ()-]{6,30}$/;
 const NEW_USER_DRAFT_KEY = 'fsa_new_user_draft';
 
 interface FormState {
@@ -330,11 +329,18 @@ export default function NewUserPage() {
     const name = form.name.trim();
     const email = form.email.trim().toLowerCase();
     if (!name) e.name = 'Enter the full name.';
+    else if (name.length < 2) e.name = 'At least 2 characters.';
     else if (name.length > 120) e.name = 'At most 120 characters.';
     if (!email) e.email = 'Enter an email address.';
+    else if (email.length > 254) e.email = 'At most 254 characters.';
     else if (!EMAIL.test(email)) e.email = 'Enter a valid email address.';
     else if (taken.email === email) e.email = 'This email is already used by another account.';
-    if (form.setPassword && form.password.trim().length < 6) e.password = 'At least 6 characters.';
+    if (form.setPassword) {
+      const pw = form.password.trim();
+      if (!pw) e.password = 'Enter a temporary password.';
+      else if (pw.length < 6) e.password = 'At least 6 characters.';
+      else if (pw.length > 128) e.password = 'At most 128 characters.';
+    }
     if (!isConsumer) {
       if (!form.organizationId) e.organizationId = 'Choose an organization.';
       if (!form.role) e.role = 'Choose a role.';
@@ -344,8 +350,9 @@ export default function NewUserPage() {
         e.staffId = 'Already used in this organization.';
       if (form.position.trim().length > 100) e.position = 'At most 100 characters.';
     }
-    if (form.phoneNumber.trim() && !PHONE.test(form.phoneNumber.trim()))
-      e.phoneNumber = 'Digits, spaces, ( ) and -, with an optional leading +.';
+    if (form.phoneNumber.trim() && !isValidPhoneNumber(form.phoneNumber)) {
+      e.phoneNumber = 'Enter a valid phone number (e.g. 096 123 4567).';
+    }
     return e;
   }, [form, taken, isConsumer]);
 
@@ -676,10 +683,11 @@ export default function NewUserPage() {
                     id="phoneNumber"
                     type="tel"
                     autoComplete="off"
-                    placeholder="+855 12 345 678"
+                    placeholder="096 123 4567"
                     value={form.phoneNumber}
                     onChange={(e) => set('phoneNumber', formatPhoneNumber(e.target.value))}
                     onBlur={() => touch('phoneNumber')}
+                    aria-invalid={Boolean(shown('phoneNumber'))}
                     className={inputClass(shown('phoneNumber'))}
                   />
                 </Field>
@@ -703,6 +711,7 @@ export default function NewUserPage() {
                     value={form.staffId}
                     onChange={(e) => set('staffId', e.target.value)}
                     onBlur={() => touch('staffId')}
+                    aria-invalid={Boolean(shown('staffId'))}
                     className={inputClass(shown('staffId'))}
                   />
                 </Field>
@@ -713,6 +722,7 @@ export default function NewUserPage() {
                     value={form.position}
                     onChange={(e) => set('position', e.target.value)}
                     onBlur={() => touch('position')}
+                    aria-invalid={Boolean(shown('position'))}
                     className={inputClass(shown('position'))}
                   />
                 </Field>
@@ -721,10 +731,11 @@ export default function NewUserPage() {
                     id="phoneNumber"
                     type="tel"
                     autoComplete="off"
-                    placeholder="+855 12 345 678"
+                    placeholder="096 123 4567"
                     value={form.phoneNumber}
                     onChange={(e) => set('phoneNumber', formatPhoneNumber(e.target.value))}
                     onBlur={() => touch('phoneNumber')}
+                    aria-invalid={Boolean(shown('phoneNumber'))}
                     className={inputClass(shown('phoneNumber'))}
                   />
                 </Field>

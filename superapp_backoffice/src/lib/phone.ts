@@ -1,8 +1,6 @@
 /**
- * Formats a phone number cleanly while preserving international prefixes.
- * - Cambodian +855 numbers: `+855 12 345 678` / `+855 96 123 4567` (strips trunk `0` after +855)
- * - Local 0xx numbers: `012 345 678` / `096 123 4567`
- * - Other international numbers: `+CC ...` with collapsed whitespace
+ * Standardizes Cambodian phone numbers to `0XX XXX XXXX` (e.g. `096 123 4567` / `012 345 678`).
+ * Converts `+855` / `855` prefixes to leading `0` once national digits are present.
  */
 export function formatPhoneNumber(raw: string): string {
   const trimmed = raw.trim();
@@ -12,35 +10,47 @@ export function formatPhoneNumber(raw: string): string {
   const digits = trimmed.replace(/\D/g, '');
   if (!digits) return hasPlus ? '+' : '';
 
-  const groupLocal = (rest: string) => {
-    const p1 = rest.slice(0, 2);
-    const p2 = rest.slice(2, 5);
-    const p3 = rest.slice(5, 9);
-    const extra = rest.slice(9, 13);
+  const groupLocal = (localDigits: string) => {
+    const p1 = localDigits.slice(0, 3);
+    const p2 = localDigits.slice(3, 6);
+    const p3 = localDigits.slice(6, 10);
+    const extra = localDigits.slice(10, 14);
     return [p1, p2, p3, extra].filter(Boolean).join(' ');
   };
 
-  // +855 ... (Cambodia international)
-  if ((hasPlus && digits.startsWith('855')) || (!hasPlus && digits.startsWith('855') && digits.length >= 11)) {
+  // Convert +855 / 855 + national digits into standard 0XX XXX XXXX
+  if (digits.startsWith('855') && digits.length > 3) {
     let national = digits.slice(3);
     if (national.startsWith('0')) national = national.slice(1);
-    const grouped = groupLocal(national);
-    return grouped ? `+855 ${grouped}` : '+855';
+    return groupLocal(`0${national}`);
   }
 
-  // 0... (Cambodia local)
+  // Local 0... format
   if (!hasPlus && digits.startsWith('0')) {
-    const p1 = digits.slice(0, 3);
-    const p2 = digits.slice(3, 6);
-    const p3 = digits.slice(6, 10);
-    const extra = digits.slice(10, 14);
-    return [p1, p2, p3, extra].filter(Boolean).join(' ');
+    return groupLocal(digits);
   }
 
-  // Other international numbers: keep + and group in 3s/4s only lightly by collapsing spaces
+  // Allow typing +855 prefix before national digits arrive
   if (hasPlus) {
     return `+${digits.replace(/(\d{1,3})(\d{2,3})(\d{3})(\d+)/, '$1 $2 $3 $4')}`;
   }
 
-  return trimmed.replace(/\s+/g, ' ');
+  return groupLocal(digits);
+}
+
+/**
+ * Validates formatted/raw phone numbers:
+ * - Empty is valid (field is optional)
+ * - Local Cambodian numbers: 9–10 digits starting with 0 (e.g. 012 345 678, 096 123 4567)
+ * - International numbers: + followed by 7–15 digits
+ */
+export function isValidPhoneNumber(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) return true;
+  const formatted = formatPhoneNumber(trimmed);
+  const digits = formatted.replace(/\D/g, '');
+  if (formatted.startsWith('+')) {
+    return digits.length >= 7 && digits.length <= 15;
+  }
+  return /^0[1-9]\d{7,8}$/.test(digits);
 }

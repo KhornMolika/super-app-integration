@@ -8,6 +8,7 @@ import { Organization, isRootOrganization } from '@/api/organizations.api';
 import { BackButton } from '@/components/ui/BackButton';
 import { ActionMenu, ActionMenuItem } from '@/components/ui/ActionMenu';
 import { AlertTriangleIcon } from '@/components/ui/Icons';
+import { Pencil } from 'lucide-react';
 
 export interface OrganizationDetailHeaderProps {
   organization: Organization;
@@ -135,31 +136,30 @@ export function OrganizationDetailHeader({
             </div>
 
             {/* Organization Name */}
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 truncate">
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 break-words">
               {organization.name}
             </h1>
           </div>
         </div>
 
-        {/* Management Actions Menu: Super Admin (all) or own-org admin (edit only) */}
+        {/* Management Actions: direct Edit button when only 1 action, ActionMenu when multiple */}
         {canEditProfile && (
           <div className="shrink-0">
-            <ActionMenu
-              items={actionItems}
-              ariaLabel={`Actions for ${organization.name}`}
-              trigger={
-                <div className="p-2 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 shadow-xs transition-colors flex items-center justify-center cursor-pointer">
-                  <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth="2"
-                      d="M5 12h.01M12 12h.01M19 12h.01M6 12a1 1 0 11-2 0 1 1 0 012 0zm7 0a1 1 0 11-2 0 1 1 0 012 0zm7 0a1 1 0 11-2 0 1 1 0 012 0z"
-                    />
-                  </svg>
-                </div>
-              }
-            />
+            {actionItems.length === 1 ? (
+              <button
+                type="button"
+                onClick={onEdit}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
+              >
+                <Pencil className="w-3.5 h-3.5 text-slate-400" />
+                <span>Edit</span>
+              </button>
+            ) : (
+              <ActionMenu
+                items={actionItems}
+                ariaLabel={`Actions for ${organization.name}`}
+              />
+            )}
           </div>
         )}
       </div>
