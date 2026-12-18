@@ -580,12 +580,22 @@ export function InternalBuildsWorkspace() {
             <button
               type="button"
               onClick={handleRunGate2}
-              disabled={isAssembling}
-              title="Verify MiniApps and build the official release used for Store Releases"
+              disabled={isAssembling || releaseBuildStatus === 'BUILDING'}
+              title={
+                releaseBuildStatus === 'BUILDING'
+                  ? 'An official release build is already in progress'
+                  : 'Verify MiniApps and build the official release used for Store Releases'
+              }
               className="inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-brand-600 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <ShieldCheckIcon className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{isAssembling ? 'Verifying...' : 'Verify & build official release'}</span>
+              <span>
+                {isAssembling
+                  ? 'Verifying...'
+                  : releaseBuildStatus === 'BUILDING'
+                    ? 'Building...'
+                    : 'Verify & build official release'}
+              </span>
             </button>
           </div>
           {isPlatformAdmin && <SuperAppRebuildPanel />}

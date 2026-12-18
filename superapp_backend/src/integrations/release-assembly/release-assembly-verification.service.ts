@@ -1,7 +1,7 @@
 import { MiniAppRunsService } from '../../miniapps/miniapp-runs.service';
 import { testApkBuildMode } from '../../common/utils/build-mode.util';
 import { isPgUuid } from '../../common/utils/uuid.util';
-import { BadRequestException, Injectable, Logger, Optional } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as crypto from 'crypto';
 import * as fs from 'fs';
@@ -74,6 +74,8 @@ const stripLeadingV = (v?: string | null): string =>
 @Injectable()
 export class ReleaseAssemblyVerificationService {
   private readonly logger = new Logger(ReleaseAssemblyVerificationService.name);
+  /** Same-version verification requests currently executing in this process. */
+  private readonly releaseVerificationsInFlight = new Set<string>();
 
   constructor(
     private readonly nexusService: NexusIntegrationService,
@@ -144,6 +146,29 @@ export class ReleaseAssemblyVerificationService {
   async verifyAndAssembleRelease(
     dto: VerifyAndAssembleReleaseDto,
   ): Promise<ReleaseAssemblyAuditResult> {
+    const formatted = String(dto.releaseVersion || '')
+      .trim()
+      .replace(/^(?!v)/, 'v');
+    const lockKey = formatted.toLowerCase();
+    if (this.releaseVerificationsInFlight.has(lockKey)) {
+      throw new ConflictException(
+        `Official release build ${formatted} is already in progress.`,
+      );
+    }
+    this.releaseVerificationsInFlight.add(lockKey);
+    try {
+      return await this.runVerifyAndAssembleRelease(dto);
+    } finally {
+      this.releaseVerificationsInFlight.delete(lockKey);
+    }
+  }
+
+  private async runVerifyAndAssembleRelease(
+    dto: VerifyAndAssembleReleaseDto,
+  ): Promise<ReleaseAssemblyAuditResult> {
+    const formatted = String(dto.releaseVersion || '')
+      .trim()
+      .replace(/^(?!v)/, 'v');
     this.logger.log(
       `Executing Release Assembly Verification for SuperApp release ${dto.releaseVersion}...`,
     );
@@ -153,6 +178,14 @@ export class ReleaseAssemblyVerificationService {
     const versionProblem = await this.superAppService?.releaseVersionProblem(dto.releaseVersion);
     if (versionProblem) {
       throw new BadRequestException(versionProblem);
+    }
+
+    // A second click/tab while the Jenkins build is still running must not
+    // trigger another build for the same version.
+    if (await this.runs?.hasBuildInProgressForVersion?.(formatted, 'release')) {
+      throw new ConflictException(
+        `Official release build ${formatted} is already in progress.`,
+      );
     }
 
     const timestamp = new Date().toISOString();
