@@ -557,6 +557,28 @@ export class MiniAppRunsService {
     return rows.map((r) => r.miniAppId);
   }
 
+  /** True while any build run for [version] (optionally of [buildType]) is still active. */
+  async hasBuildInProgressForVersion(
+    version: string,
+    buildType?: 'debug' | 'release',
+  ): Promise<boolean> {
+    const raw = String(version || '').trim();
+    if (!raw) return false;
+    const vPrefixed = raw.startsWith('v') ? raw : `v${raw}`;
+    const unPrefixed = raw.startsWith('v') ? raw.slice(1) : raw;
+    const versions = Array.from(new Set([raw, vPrefixed, unPrefixed]));
+    const qb = this.builds
+      .createQueryBuilder('b')
+      .where('b.version IN (:...versions)', { versions })
+      .andWhere('UPPER(b.buildStatus) IN (:...statuses)', {
+        statuses: ['QUEUED', 'BUILDING', 'RUNNING'],
+      });
+    if (buildType) {
+      qb.andWhere('b.buildType = :buildType', { buildType });
+    }
+    return (await qb.getCount()) > 0;
+  }
+
   /**
    * Sets one pipeline stage on every build in progress, one atomic UPDATE per
    * row (jsonb_set), so concurrent stage callbacks cannot lose each other's

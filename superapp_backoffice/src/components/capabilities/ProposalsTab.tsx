@@ -124,7 +124,6 @@ const time = (p: PermissionProposal) => (p.createdAt ? new Date(p.createdAt).get
 
 export function ProposalsTab({
   proposals = [],
-  proposalSubFilter,
   setProposalSubFilter,
   canReview,
   onSelectProposal,
@@ -141,10 +140,11 @@ export function ProposalsTab({
 
   const validFilters: FilterKey[] = ['ALL', 'pending', 'accepted', 'code_ready', 'needs_work', 'code_failed', 'rejected'];
   const initialSearch = searchParams?.get('q') || '';
-  const initialFilterFromUrl = searchParams?.get('filter') as FilterKey;
+  const filterParam = String(searchParams?.get('filter') || '').trim().toLowerCase();
+  const initialFilterFromUrl = (filterParam === 'all' ? 'ALL' : filterParam) as FilterKey;
   const resolvedFilter: FilterKey = validFilters.includes(initialFilterFromUrl)
     ? initialFilterFromUrl
-    : isDecider && proposalSubFilter === 'PENDING' ? 'pending' : 'ALL';
+    : 'ALL';
   const initialPage = Math.max(1, parseInt(searchParams?.get('page') || '1', 10));
   const initialLimit = Math.max(5, parseInt(searchParams?.get('limit') || '10', 10));
 
@@ -202,9 +202,10 @@ export function ProposalsTab({
       const q = params.get('q') || '';
       setSearchInput(q);
       setSearchQuery(q);
-      const f = params.get('filter') as FilterKey;
+      const rawFilter = String(params.get('filter') || '').trim().toLowerCase();
+      const f = (rawFilter === 'all' ? 'ALL' : rawFilter) as FilterKey;
       const allowedFilters: FilterKey[] = ['ALL', 'pending', 'accepted', 'code_ready', 'needs_work', 'code_failed', 'rejected'];
-      if (allowedFilters.includes(f)) setFilter(f);
+      setFilter(allowedFilters.includes(f) ? f : 'ALL');
       setCurrentPage(Math.max(1, parseInt(params.get('page') || '1', 10)));
       setPageSize(Math.max(5, parseInt(params.get('limit') || '10', 10)));
     };

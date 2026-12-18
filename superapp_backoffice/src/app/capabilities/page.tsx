@@ -36,7 +36,7 @@ function CapabilitiesContent() {
   const parseTab = (t: string | null | undefined): 'CAPABILITIES' | 'PROPOSALS' =>
     t === 'proposals' ? 'PROPOSALS' : 'CAPABILITIES';
   const parseFilter = (f: string | null | undefined): 'PENDING' | 'ALL' =>
-    f === 'all' ? 'ALL' : 'PENDING';
+    String(f || '').toLowerCase() === 'pending' ? 'PENDING' : 'ALL';
 
   const { user } = useAuth();
   // What this person may do here, and the words used for them
@@ -85,8 +85,10 @@ function CapabilitiesContent() {
         params.delete('method');
         params.delete('allowlist');
         params.delete('view');
-        if (proposalSubFilter !== 'PENDING') {
-          params.set('filter', proposalSubFilter.toLowerCase());
+        if (proposalSubFilter === 'PENDING') {
+          params.set('filter', 'pending');
+        } else {
+          params.delete('filter');
         }
       } else {
         params.delete('tab');
@@ -103,8 +105,8 @@ function CapabilitiesContent() {
     setProposalSubFilter(filter);
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
-      if (filter === 'ALL') {
-        params.set('filter', 'all');
+      if (filter === 'PENDING') {
+        params.set('filter', 'pending');
       } else {
         params.delete('filter');
       }

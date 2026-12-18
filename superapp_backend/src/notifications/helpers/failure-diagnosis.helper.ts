@@ -55,7 +55,10 @@ function truncate(value: string, max = MAX_TECHNICAL_DETAILS): string {
 }
 
 function appLabel(input: Pick<FailureDiagnosisInput, 'appName'>): string {
-  return input.appName ? `"${input.appName}"` : 'this MiniApp';
+  const raw = String(input.appName || '').trim();
+  if (!raw) return 'this MiniApp';
+  const display = raw.toLowerCase() === 'superapp' ? 'FSA SuperApp' : raw;
+  return `"${display}"`;
 }
 
 function versionLabel(input: Pick<FailureDiagnosisInput, 'version'>): string {

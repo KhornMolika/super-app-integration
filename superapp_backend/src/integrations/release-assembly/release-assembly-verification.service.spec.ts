@@ -107,6 +107,7 @@ describe('ReleaseAssemblyVerificationService', () => {
       recordBuild: jest.fn().mockResolvedValue(null),
       syncBuildFromApp: jest.fn().mockResolvedValue(null),
       appIdsWithBuildInProgress: jest.fn().mockResolvedValue([]),
+      hasBuildInProgressForVersion: jest.fn().mockResolvedValue(false),
       setStageOnBuildsInProgress: jest.fn().mockResolvedValue([]),
       attach: jest.fn(async (x: any) => x),
     };
@@ -200,6 +201,29 @@ describe('ReleaseAssemblyVerificationService', () => {
         }),
       }),
     );
+  });
+
+  it('rejects a second official release build while the same version is already building', async () => {
+    mockRuns.hasBuildInProgressForVersion.mockResolvedValue(true);
+    await expect(
+      service.verifyAndAssembleRelease({
+        releaseVersion: 'v1.0.1',
+        miniApps: [
+          {
+            id: 'app-1',
+            name: 'Banking MiniApp',
+            packageName: 'ma_flutter_banking',
+            version: '1.0.0',
+          },
+        ],
+      }),
+    ).rejects.toThrow('Official release build v1.0.1 is already in progress.');
+    expect(mockRuns.hasBuildInProgressForVersion).toHaveBeenCalledWith(
+      'v1.0.1',
+      'release',
+    );
+    expect(jenkinsService.triggerSuperAppBuild).not.toHaveBeenCalled();
+    expect(mockRuns.recordBuild).not.toHaveBeenCalled();
   });
 
   describe('codegen MR iid passed to Jenkins', () => {

@@ -112,7 +112,7 @@ def syncMiniApps() {
             SELF=$(cat /etc/hostname)
             if docker inspect "$SELF" >/dev/null 2>&1; then MOUNT="--volumes-from $SELF"
             else MOUNT="-v $WORKSPACE:$WORKSPACE"; fi
-            docker run --rm $MOUNT -w "$WORKSPACE" -e WORKSPACE -e MOBILE_DIR -e STRICT_FLAG -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
+            docker run --rm --network host $MOUNT -w "$WORKSPACE" -e WORKSPACE -e MOBILE_DIR -e STRICT_FLAG -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
                 "$FLUTTER_IMAGE" bash -ec '
                     trap "chown -R $HOST_UID:$HOST_GID $MOBILE_DIR 2>/dev/null || true" EXIT
                     dart run "$MOBILE_DIR/tool/sync_miniapps.dart" $STRICT_FLAG "$WORKSPACE/build-miniapps.json" "$MOBILE_DIR"
@@ -455,7 +455,7 @@ pipeline {
                                 rm -f "$RC_FILE"
                                 (
                                     set +e
-                                    docker run --rm $MOUNT -w "$WORKSPACE/$MOBILE_DIR" \
+                                    docker run --rm --network host $MOUNT -w "$WORKSPACE/$MOBILE_DIR" \
                                     --memory 6g --cpus 2 \
                                     -e PUB_CACHE="$CACHE_DIR/pub" -e GRADLE_USER_HOME="$CACHE_DIR/gradle" \
                                     -e GRADLE_OPTS="-Dorg.gradle.daemon=false -Dorg.gradle.jvmargs=-Xmx3g -Djava.net.preferIPv4Stack=true" \

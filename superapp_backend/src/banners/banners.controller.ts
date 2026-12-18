@@ -15,6 +15,8 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RbacGuard } from '../access-control/guards/rbac.guard';
+import { RequirePermissions } from '../access-control/decorators/require-permissions.decorator';
 import { BannersService } from './banners.service';
 import { CreateBannerDto } from './dto/create-banner.dto';
 import { UpdateBannerDto } from './dto/update-banner.dto';
@@ -40,7 +42,8 @@ export class BannersController {
    * Admin: List all banners
    */
   @Get()
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RbacGuard)
+  @RequirePermissions('settings:manage')
   async findAll(
     @Query('search') search?: string,
     @Query('isActive') isActive?: string,
@@ -59,7 +62,8 @@ export class BannersController {
    * Admin: Get single banner by ID
    */
   @Get(':id')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RbacGuard)
+  @RequirePermissions('settings:manage')
   async findOne(@Param('id', ParseUUIDPipe) id: string) {
     return this.bannersService.findOne(id);
   }
@@ -68,7 +72,8 @@ export class BannersController {
    * Admin: Create a new banner (supports JSON or multipart/form-data)
    */
   @Post()
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RbacGuard)
+  @RequirePermissions('settings:manage')
   @UseInterceptors(
     FileInterceptor('image', {
       limits: { fileSize: 5 * 1024 * 1024 }, // 5 MB max
@@ -93,7 +98,8 @@ export class BannersController {
    */
   @Put(':id')
   @Patch(':id')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RbacGuard)
+  @RequirePermissions('settings:manage')
   @UseInterceptors(
     FileInterceptor('image', {
       limits: { fileSize: 5 * 1024 * 1024 },
@@ -118,7 +124,8 @@ export class BannersController {
    * Admin: Delete a banner
    */
   @Delete(':id')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RbacGuard)
+  @RequirePermissions('settings:manage')
   async remove(@Param('id', ParseUUIDPipe) id: string) {
     await this.bannersService.remove(id);
     return { success: true };
@@ -128,7 +135,8 @@ export class BannersController {
    * Admin: Reorder banners
    */
   @Patch('reorder')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RbacGuard)
+  @RequirePermissions('settings:manage')
   async reorder(
     @Body() body: { items: Array<{ id: string; displayOrder: number }> },
   ) {

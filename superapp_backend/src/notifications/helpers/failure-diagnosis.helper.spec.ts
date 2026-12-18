@@ -67,6 +67,32 @@ describe('failure diagnosis', () => {
     expect(diagnosis.fixes[0].text).toMatch(/Align the listed package versions/i);
   });
 
+  it('labels the platform app as FSA SuperApp in failure cards and summaries', () => {
+    const diagnosis = buildFailureDiagnosis({
+      stage: 'BUILD',
+      appName: 'superapp',
+      version: 'v1.0.1',
+      buildType: 'release',
+      errorMessage:
+        'Got socket error trying to find package nfc_manager at https://pub.dev.',
+    });
+    expect(diagnosis.summary).toContain('"FSA SuperApp"');
+
+    const card = TelegramCardHelper.buildRichCard(
+      'Build failed',
+      formatFailureMessage(diagnosis),
+      'BUILD_FAILED',
+      undefined,
+      failureNotificationMetadata(diagnosis, {
+        appName: 'superapp',
+        version: 'v1.0.1',
+      }),
+      'http://localhost:3002',
+    );
+    expect(card.text).toContain('App:</b> FSA SuperApp');
+    expect(card.text).not.toContain('App:</b> superapp');
+  });
+
   it('renders the same diagnosis for Telegram and email without raw-only cards', () => {
     const diagnosis = buildFailureDiagnosis({
       stage: 'BUILD',
