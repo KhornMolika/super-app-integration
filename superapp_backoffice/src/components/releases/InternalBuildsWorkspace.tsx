@@ -499,7 +499,7 @@ export function InternalBuildsWorkspace() {
 
   if (isLoading) {
     return (
-      <div className="mx-auto w-full max-w-[1440px] space-y-4">
+      <div className="w-full space-y-4">
         <div className="h-8 w-48 animate-pulse rounded-lg bg-slate-200/70 dark:bg-slate-800" />
         <div className="h-24 animate-pulse rounded-2xl border border-slate-200 bg-white/60 dark:border-slate-800 dark:bg-slate-900/40" />
         <div className="h-72 animate-pulse rounded-2xl border border-slate-200 bg-white/60 dark:border-slate-800 dark:bg-slate-900/40" />
@@ -514,7 +514,7 @@ export function InternalBuildsWorkspace() {
     releaseVersionFilter !== 'ALL';
 
   return (
-    <div className="mx-auto w-full min-w-0 max-w-[1440px] space-y-5">
+    <div className="w-full min-w-0 space-y-5">
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2.5">

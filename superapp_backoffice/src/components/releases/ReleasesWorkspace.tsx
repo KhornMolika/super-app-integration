@@ -6,6 +6,7 @@ import { ArrowUpDown, Layers } from 'lucide-react';
 import { superAppApi } from '@/api';
 import { CleanDropdown } from '@/components/ui/CleanDropdown';
 import { Pagination } from '@/components/ui/Pagination';
+import { toast } from '@/components/ui/Toast';
 import { useAuth } from '@/lib/auth';
 import { useLiveRefresh } from '@/lib/realtime';
 import { miniAppPath } from '@/lib/miniapp-routes';
@@ -212,6 +213,7 @@ export function ReleasesWorkspace() {
   const [inventory, setInventory] = useState<ReleaseInventory | null>(null);
   const [storeOverview, setStoreOverview] = useState<StoreOverview | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const [publishOpen, setPublishOpen] = useState(false);
 
   const [selectedVersion, setSelectedVersion] = useState('');
@@ -231,7 +233,8 @@ export function ReleasesWorkspace() {
   const [submissionPage, setSubmissionPage] = useState(1);
   const [submissionPageSize, setSubmissionPageSize] = useState(10);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (opts?: { notify?: boolean }) => {
+    if (opts?.notify) setIsRefreshing(true);
     try {
       const [inventoryData, overviewData] = await Promise.all([
         superAppApi.getReleaseInventory({ scope: 'official' }),
@@ -253,10 +256,17 @@ export function ReleasesWorkspace() {
           'ALL'
         );
       });
+      if (opts?.notify) {
+        toast.success('Releases and MiniApps are up to date.', 'Refreshed');
+      }
     } catch {
+      if (opts?.notify) {
+        toast.error('Could not refresh releases.', 'Refresh failed');
+      }
       // Keep the last loaded data; the empty state is shown if none loaded.
     } finally {
       setIsLoading(false);
+      if (opts?.notify) setIsRefreshing(false);
     }
   }, []);
 
@@ -399,7 +409,7 @@ export function ReleasesWorkspace() {
 
   if (isLoading) {
     return (
-      <div className="mx-auto w-full max-w-[1440px] space-y-4">
+      <div className="w-full space-y-4">
         <div className="h-8 w-48 animate-pulse rounded-lg bg-slate-200/70 dark:bg-slate-800" />
         <div className="h-20 animate-pulse rounded-2xl border border-slate-200 bg-white/60 dark:border-slate-800 dark:bg-slate-900/40" />
         <div className="h-72 animate-pulse rounded-2xl border border-slate-200 bg-white/60 dark:border-slate-800 dark:bg-slate-900/40" />
@@ -408,7 +418,7 @@ export function ReleasesWorkspace() {
   }
 
   return (
-    <div className="mx-auto w-full min-w-0 max-w-[1440px] space-y-5">
+    <div className="w-full min-w-0 space-y-5">
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div className="min-w-0">
           <h1 className="text-2xl font-semibold tracking-tight text-slate-900 sm:text-[28px] dark:text-white">
@@ -494,8 +504,8 @@ export function ReleasesWorkspace() {
                         ? 'bg-emerald-500'
                         : 'bg-slate-400',
                   }))}
-                  valueClassName="font-mono tabular-nums text-slate-900 dark:text-white"
-                  dropdownWidth="w-64"
+                  valueClassName="max-w-none font-mono tabular-nums text-slate-900 dark:text-white"
+                  dropdownWidth="w-72"
                 />
                 {selectedSummaryVersion && (
                   <span className="inline-flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
@@ -514,12 +524,17 @@ export function ReleasesWorkspace() {
               </div>
               <button
                 type="button"
-                onClick={() => void load()}
+                onClick={() => void load({ notify: true })}
+                disabled={isRefreshing}
+                aria-busy={isRefreshing}
                 title="Refresh releases and MiniApps"
                 aria-label="Refresh releases and MiniApps"
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center self-end rounded-lg text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/30 lg:self-auto dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center self-end rounded-lg text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/30 disabled:cursor-wait disabled:opacity-60 lg:self-auto dark:hover:bg-slate-800 dark:hover:text-slate-200"
               >
-                <RefreshIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                <RefreshIcon
+                  className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin text-brand-600 dark:text-brand-400' : ''}`}
+                  aria-hidden="true"
+                />
               </button>
             </div>
 
@@ -611,7 +626,8 @@ export function ReleasesWorkspace() {
                           setAppPage(1);
                         }}
                         options={versionOptions}
-                        dropdownWidth="w-56"
+                        valueClassName="max-w-none font-mono tabular-nums text-slate-900 dark:text-white"
+                        dropdownWidth="w-64"
                         align="right"
                       />
                       <CleanDropdown
@@ -751,21 +767,23 @@ export function ReleasesWorkspace() {
                         </tbody>
                       </table>
                     </div>
-                    <div className="border-t border-slate-200 px-4 py-3 dark:border-slate-800">
-                      <Pagination
-                        currentPage={appPage}
-                        totalItems={filteredApps.length}
-                        pageSize={appPageSize}
-                        pageSizeOptions={[10, 20, 50]}
-                        onPageChange={setAppPage}
-                        onPageSizeChange={(size) => {
-                          setAppPageSize(size);
-                          setAppPage(1);
-                        }}
-                        showPageSizeSelector
-                        showTotal
-                      />
-                    </div>
+                    {filteredApps.length >= 5 && (
+                      <div className="border-t border-slate-200 px-4 py-3 dark:border-slate-800">
+                        <Pagination
+                          currentPage={appPage}
+                          totalItems={filteredApps.length}
+                          pageSize={appPageSize}
+                          pageSizeOptions={[10, 20, 50]}
+                          onPageChange={setAppPage}
+                          onPageSizeChange={(size) => {
+                            setAppPageSize(size);
+                            setAppPage(1);
+                          }}
+                          showPageSizeSelector
+                          showTotal
+                        />
+                      </div>
+                    )}
                   </>
                 )}
               </div>
@@ -904,21 +922,23 @@ export function ReleasesWorkspace() {
                         </tbody>
                       </table>
                     </div>
-                    <div className="border-t border-slate-200 px-4 py-3 dark:border-slate-800">
-                      <Pagination
-                        currentPage={submissionPage}
-                        totalItems={filteredSubmissions.length}
-                        pageSize={submissionPageSize}
-                        pageSizeOptions={[10, 20, 50]}
-                        onPageChange={setSubmissionPage}
-                        onPageSizeChange={(size) => {
-                          setSubmissionPageSize(size);
-                          setSubmissionPage(1);
-                        }}
-                        showPageSizeSelector
-                        showTotal
-                      />
-                    </div>
+                    {filteredSubmissions.length >= 5 && (
+                      <div className="border-t border-slate-200 px-4 py-3 dark:border-slate-800">
+                        <Pagination
+                          currentPage={submissionPage}
+                          totalItems={filteredSubmissions.length}
+                          pageSize={submissionPageSize}
+                          pageSizeOptions={[10, 20, 50]}
+                          onPageChange={setSubmissionPage}
+                          onPageSizeChange={(size) => {
+                            setSubmissionPageSize(size);
+                            setSubmissionPage(1);
+                          }}
+                          showPageSizeSelector
+                          showTotal
+                        />
+                      </div>
+                    )}
                   </>
                 )}
               </div>
