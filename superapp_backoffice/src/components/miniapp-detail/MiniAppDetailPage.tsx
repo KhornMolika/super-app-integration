@@ -27,7 +27,7 @@ export function MiniAppDetailPage() {
   const router = useRouter();
   const routeParams = useParams();
   const searchParams = useSearchParams();
-  const { user, role, can } = useAuth();
+  const { user, role, can, hasRole } = useAuth();
 
   const id =
     (typeof routeParams?.id === 'string'
@@ -35,6 +35,7 @@ export function MiniAppDetailPage() {
       : Array.isArray(routeParams?.id)
         ? routeParams.id[0]
         : '') || '';
+  const isPlatformAdmin = hasRole('SUPER_ADMIN') || hasRole('PLATFORM_ADMIN');
 
   const [activeTab, setActiveTabState] = useState<MiniAppTabType>(() =>
     resolveMiniAppTab(searchParams?.get('tab')),
@@ -58,7 +59,7 @@ export function MiniAppDetailPage() {
     buildModalState,
     setBuildModalState,
     openSandboxPreview,
-  } = useMiniAppDetail(id, can);
+  } = useMiniAppDetail(id, can, isPlatformAdmin);
 
   const versionsAvailable = useMemo(() => hasVersionHistory(formData), [formData]);
   const routeKey = miniAppPathKey(formData) || id;
@@ -253,6 +254,7 @@ export function MiniAppDetailPage() {
   }
 
   const openBuildModal = () => {
+    if (!isPlatformAdmin) return;
     const hasRunningStage =
       formData.buildStages &&
       Object.values(formData.buildStages).some((stage: any) => stage?.status === 'RUNNING');
@@ -314,8 +316,9 @@ export function MiniAppDetailPage() {
           onDelete={handleDelete}
           onDeletePermanently={() => handleDeletePermanently()}
           onOpenSandbox={handleOpenSandbox}
-          onOpenBuildModal={openBuildModal}
+          onOpenBuildModal={isPlatformAdmin ? openBuildModal : undefined}
           onOpenScanModal={handleOpenScanModal}
+          showBuildActivity={isPlatformAdmin}
           isSubmitting={isSubmitting}
         />
 
@@ -451,21 +454,23 @@ export function MiniAppDetailPage() {
         />
       )}
 
-      <BuildProgressModal
-        state={buildModalState}
-        onClose={() => {
-          setBuildModalState((prev) => ({ ...prev, isOpen: false }));
-          fetchApp();
-        }}
-        onRunInBackground={() => {
-          setBuildModalState((prev) => ({ ...prev, isOpen: false }));
-        }}
-        onRetry={() => {
-          setBuildModalState((prev) => ({ ...prev, isOpen: false }));
-          handleLifecycleAction('start-testing');
-        }}
-        onOpenSandbox={handleOpenSandbox}
-      />
+      {isPlatformAdmin && (
+        <BuildProgressModal
+          state={buildModalState}
+          onClose={() => {
+            setBuildModalState((prev) => ({ ...prev, isOpen: false }));
+            fetchApp();
+          }}
+          onRunInBackground={() => {
+            setBuildModalState((prev) => ({ ...prev, isOpen: false }));
+          }}
+          onRetry={() => {
+            setBuildModalState((prev) => ({ ...prev, isOpen: false }));
+            handleLifecycleAction('start-testing');
+          }}
+          onOpenSandbox={handleOpenSandbox}
+        />
+      )}
     </>
   );
 }

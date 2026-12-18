@@ -267,7 +267,10 @@ const POST_SCAN_STAGES = new Set([
  * derived from the latest scan/build run, never from a lifecycle status:
  * scanning/building must not advance the canonical version stage.
  */
-export function runActivityOf(app: StatusSubject): RunActivity | null {
+export function runActivityOf(
+  app: StatusSubject,
+  options: { includeBuild?: boolean } = {},
+): RunActivity | null {
   const revisionActive =
     appStatusOf(app) !== 'DRAFT' &&
     app.pendingRevision &&
@@ -327,6 +330,11 @@ export function runActivityOf(app: StatusSubject): RunActivity | null {
         : 'Security scan failed. Open scan details to review the findings.',
     };
   }
+
+  // Build runs include SuperApp release assembly runs on each included app.
+  // They are platform-admin activity, so non-admin viewers only get scan
+  // activity here.
+  if (options.includeBuild === false) return null;
 
   const build = up(app.buildStatus);
   const legacyStatus = up(app.status);
@@ -394,14 +402,17 @@ export function RunActivityBadge({
   app,
   size,
   showPrefix = false,
+  includeBuild = true,
   onClick,
 }: {
   app: StatusSubject;
   size?: 'sm' | 'md';
   showPrefix?: boolean;
+  /** Show build-kind activity (platform-admin only). Scan activity always shows. */
+  includeBuild?: boolean;
   onClick?: (activity: RunActivity) => void;
 }) {
-  const info = runActivityOf(app);
+  const info = runActivityOf(app, { includeBuild });
   if (!info) return null;
 
   const content = (

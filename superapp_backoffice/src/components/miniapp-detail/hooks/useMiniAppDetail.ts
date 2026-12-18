@@ -19,7 +19,11 @@ import {
   GIT_ONLY_FLUTTER_KEYS,
 } from '@/components/miniapp-register/utils/flutterConfig.utils';
 
-export function useMiniAppDetail(id: string, can: (permission: string) => boolean) {
+export function useMiniAppDetail(
+  id: string,
+  can: (permission: string) => boolean,
+  canViewBuildProgress = true,
+) {
   const router = useRouter();
 
   const [formData, setFormData] = useState<MiniAppDetailFormData>(INITIAL_MINIAPP_FORM_DATA);
@@ -285,7 +289,7 @@ export function useMiniAppDetail(id: string, can: (permission: string) => boolea
           activeTestVersion: updated.activeTestVersion || prev.activeTestVersion,
         }));
 
-        setBuildModalState((prev) => {
+        if (canViewBuildProgress) setBuildModalState((prev) => {
           if (!prev.isOpen) return prev;
 
           const hasFailedStage =
@@ -360,7 +364,7 @@ export function useMiniAppDetail(id: string, can: (permission: string) => boolea
         });
       }
     } catch (_) {}
-  }, [isSubmitting, id]);
+  }, [isSubmitting, id, canViewBuildProgress]);
   useLiveRefresh(forMiniApp([id, formData.id], ['build', 'miniapp']), refreshBuild, {
     enabled: isBuilding,
     debounceMs: 250,
@@ -378,7 +382,7 @@ export function useMiniAppDetail(id: string, can: (permission: string) => boolea
       if (!isThisApp(data)) return;
       if (data.stage) {
         const isStageFailed = data.stage.status === 'FAILED';
-        setBuildModalState((prev) => {
+        if (canViewBuildProgress) setBuildModalState((prev) => {
           const currentStages = {
             ...(prev.stages || {}),
             [data.stage.id]: data.stage,
@@ -409,7 +413,7 @@ export function useMiniAppDetail(id: string, can: (permission: string) => boolea
         });
       }
     },
-    [isThisApp],
+    [isThisApp, canViewBuildProgress],
   );
   const onBuildCompleted = useCallback(
     (data: any) => {
@@ -420,7 +424,7 @@ export function useMiniAppDetail(id: string, can: (permission: string) => boolea
         data.errorMessage ||
         (isFailed ? 'SuperApp compilation failed.' : undefined);
 
-      setBuildModalState((prev) => ({
+      if (canViewBuildProgress) setBuildModalState((prev) => ({
         ...prev,
         status: isFailed ? 'error' : 'success',
         errorMessage: errorMsg,
@@ -437,7 +441,7 @@ export function useMiniAppDetail(id: string, can: (permission: string) => boolea
 
       fetchApp(false);
     },
-    [isThisApp, fetchApp],
+    [isThisApp, fetchApp, canViewBuildProgress],
   );
   useLiveEvent('miniapp.build_stage_updated', onBuildStage, Boolean(id));
   useLiveEvent('miniapp.build_completed', onBuildCompleted, Boolean(id));

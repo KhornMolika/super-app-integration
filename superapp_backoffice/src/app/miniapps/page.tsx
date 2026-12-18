@@ -812,7 +812,7 @@ function MiniAppsContent() {
               app={app}
               empty={<span className="text-xs text-slate-400">-</span>}
             />
-            <RunActivityBadge app={app} />
+            <RunActivityBadge app={app} includeBuild={isPlatformAdmin} />
           </div>
         ),
       },
@@ -1068,7 +1068,7 @@ function MiniAppsContent() {
                       </span>
                     }
                   />
-                  <RunActivityBadge app={app} />
+                  <RunActivityBadge app={app} includeBuild={isPlatformAdmin} />
                   {app.organization && (
                     <span className="text-xs font-semibold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
                       {app.organizationCode || getOrganizationCode(app.organization)}

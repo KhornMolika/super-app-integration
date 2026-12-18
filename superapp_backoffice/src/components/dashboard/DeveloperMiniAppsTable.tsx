@@ -11,8 +11,11 @@ import {
   versionStageOf,
 } from '@/components/miniapp-detail/MiniAppStatusBadges';
 import { miniAppPath } from '@/lib/miniapp-routes';
+import { useAuth } from '@/lib/auth';
 
 export default function DeveloperMiniAppsTable({ miniAppsList }: DeveloperMiniAppsTableProps) {
+  const { hasRole } = useAuth();
+  const isPlatformAdmin = hasRole('SUPER_ADMIN') || hasRole('PLATFORM_ADMIN');
   return (
     <div className="bg-white dark:bg-slate-800 rounded-2xl p-6 shadow-sm border border-slate-200 dark:border-slate-700">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-100 dark:border-slate-700/60">
@@ -92,7 +95,7 @@ export default function DeveloperMiniAppsTable({ miniAppsList }: DeveloperMiniAp
                       {versionStageOf(app) && versionStageOf(app) !== 'DRAFT' && (
                         <VersionStageBadge app={app} />
                       )}
-                      <RunActivityBadge app={app} />
+                      <RunActivityBadge app={app} includeBuild={isPlatformAdmin} />
                     </div>
                   </td>
                   <td className="py-3.5 px-4 text-right">

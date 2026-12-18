@@ -54,6 +54,8 @@ export interface MiniAppDetailHeaderProps {
   onOpenSandbox?: () => void;
   onOpenBuildModal?: () => void;
   onOpenScanModal?: () => void;
+  /** Build progress/status is platform-admin only. */
+  showBuildActivity?: boolean;
   isSubmitting: boolean;
 }
 
@@ -99,6 +101,7 @@ export default function MiniAppDetailHeader({
   onOpenSandbox,
   onOpenBuildModal,
   onOpenScanModal,
+  showBuildActivity = true,
   isSubmitting,
 }: MiniAppDetailHeaderProps) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -306,7 +309,7 @@ export default function MiniAppDetailHeader({
       : null;
 
   const buildStatusAction: HeaderAction | null =
-    onOpenBuildModal && (isBuilding || buildFailed || actions.rebuildTestBuild)
+    onOpenBuildModal && showBuildActivity && (isBuilding || buildFailed || actions.rebuildTestBuild)
       ? {
           key: 'build-status',
           label: buildFailed
@@ -596,9 +599,13 @@ export default function MiniAppDetailHeader({
               <RunActivityBadge
                 app={formData}
                 size="md"
+                includeBuild={showBuildActivity}
                 onClick={(activity) => {
-                  if (activity.kind === 'build') onOpenBuildModal?.();
-                  else if (activity.kind === 'scan') onOpenScanModal?.();
+                  if (activity.kind === 'build') {
+                    if (showBuildActivity) onOpenBuildModal?.();
+                  } else if (activity.kind === 'scan') {
+                    onOpenScanModal?.();
+                  }
                 }}
               />
             </div>
