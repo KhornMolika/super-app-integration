@@ -120,6 +120,30 @@ describe('JenkinsService.triggerSuperAppBuild CODEGEN_MR_IID', () => {
       ).toBe(false);
     });
 
+    it('allows an explicitly opted-in LAN HTTP backend for an official internal release build', async () => {
+      const svc = makeWith({
+        MOBILE_API_BASE_URL: 'http://192.168.10.28:3000',
+        ALLOW_INSECURE_RELEASE_API_BASE_URL: 'true',
+      });
+      expect(
+        (await url(svc, 'release', undefined, 'release')).searchParams.get(
+          'API_BASE_URL',
+        ),
+      ).toBe('http://192.168.10.28:3000');
+    });
+
+    it('still rejects a public HTTP backend for an official release build even when opted in', async () => {
+      const svc = makeWith({
+        MOBILE_API_BASE_URL: 'http://api.example.com',
+        ALLOW_INSECURE_RELEASE_API_BASE_URL: 'true',
+      });
+      expect(
+        (await url(svc, 'release', undefined, 'release')).searchParams.has(
+          'API_BASE_URL',
+        ),
+      ).toBe(false);
+    });
+
     it('omits it when unset or malformed', async () => {
       expect(
         (await url(makeWith({}), 'debug')).searchParams.has('API_BASE_URL'),

@@ -22,11 +22,25 @@ export class JenkinsService {
 
   /** Public API URL baked into the mobile app build (Flutter --dart-define=API_BASE_URL). */
   private readonly mobileApiBaseUrl: string;
+  /**
+   * Local-development opt-in: official internal release builds normally require
+   * an https API URL, but a local LAN backend behind an HTTP private address
+   * can be used when this flag is explicitly enabled.
+   */
+  private readonly allowInsecureReleaseApiBaseUrl: boolean;
 
   constructor(private readonly configService: ConfigService) {
     this.mobileApiBaseUrl = (
       this.configService.get<string>('MOBILE_API_BASE_URL') || ''
     ).trim();
+    this.allowInsecureReleaseApiBaseUrl =
+      String(
+        this.configService.get<string>(
+          'ALLOW_INSECURE_RELEASE_API_BASE_URL',
+        ) || '',
+      )
+        .trim()
+        .toLowerCase() === 'true';
     this.jenkinsUrl = this.configService
       .get<string>('JENKINS_URL', 'http://localhost:8085')
       .replace(/\/$/, '');
@@ -454,6 +468,26 @@ export class JenkinsService {
     });
   }
 
+  /** Loopback/LAN hosts that are never a production endpoint. */
+  private isPrivateOrLocalHost(url: string): boolean {
+    try {
+      const host = new URL(url).hostname.toLowerCase();
+      return (
+        host === 'localhost' ||
+        host === '127.0.0.1' ||
+        host === '::1' ||
+        host === '10.0.2.2' ||
+        host === 'host.docker.internal' ||
+        host.endsWith('.local') ||
+        /^10\./.test(host) ||
+        /^192\.168\./.test(host) ||
+        /^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(host)
+      );
+    } catch {
+      return false;
+    }
+  }
+
   /**
    * Triggers the superapp-test-build parameterized pipeline in Jenkins
    */
@@ -506,19 +540,26 @@ export class JenkinsService {
     });
     // Backend URL baked into the app. Test builds may be compiled in Flutter
     // release mode but are still non-production: allow an HTTP LAN/local
-    // backend (Jenkins adds ALLOW_CLEARTEXT=true). Only an official release
-    // build must use HTTPS so production never ships a cleartext endpoint.
+    // backend (Jenkins adds ALLOW_CLEARTEXT=true). An official release build
+    // requires HTTPS, except for an explicitly opted-in local/private-network
+    // HTTP backend (ALLOW_INSECURE_RELEASE_API_BASE_URL=true) used for internal
+    // release testing; production never sets that flag.
     const apiBaseUrl = (options.apiBaseUrl ?? this.mobileApiBaseUrl).trim();
     if (apiBaseUrl) {
+      const httpsOk = apiBaseUrl.startsWith('https://');
+      const optedInLocalHttp =
+        this.allowInsecureReleaseApiBaseUrl &&
+        apiBaseUrl.startsWith('http://') &&
+        this.isPrivateOrLocalHost(apiBaseUrl);
       const ok =
         /^https?:\/\/[A-Za-z0-9._:-]+(?:\/[A-Za-z0-9._~%/-]*)?$/.test(
           apiBaseUrl,
         ) &&
-        (!isRelease || apiBaseUrl.startsWith('https://'));
+        (!isRelease || httpsOk || optedInLocalHttp);
       if (ok) params.set('API_BASE_URL', apiBaseUrl.replace(/\/+$/, ''));
       else {
         this.logger.warn(
-          `Ignoring invalid MOBILE_API_BASE_URL for a ${isRelease ? 'production release' : 'test'} build (must be http(s) URL; https is required for production releases)`,
+          `Ignoring invalid MOBILE_API_BASE_URL for a ${isRelease ? 'production release' : 'test'} build (must be http(s) URL; https is required for production releases, or private-network http with ALLOW_INSECURE_RELEASE_API_BASE_URL=true)`,
         );
       }
     } else if (buildType === 'release') {
