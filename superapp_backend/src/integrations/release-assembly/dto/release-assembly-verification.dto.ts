@@ -175,6 +175,12 @@ export class BuildCallbackDto {
   @MaxLength(256)
   filename?: string;
 
+  /** Full Git commit SHA built by Jenkins for this release. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  commitSha?: string;
+
   @IsOptional()
   @IsString()
   errorMessage?: string;

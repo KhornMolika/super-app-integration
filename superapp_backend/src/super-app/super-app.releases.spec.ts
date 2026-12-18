@@ -230,10 +230,14 @@ describe('SuperAppService official releases', () => {
   });
 
   it('a successful release becomes Live and the previous one an old build', async () => {
-    const { svc } = build(PROD_ROWS, PROD_APPS);
+    const { svc, store } = build(PROD_ROWS, PROD_APPS);
     await svc.reserveReleaseVersion('v1.5.4');
-    await svc.markOfficialRelease('v1.5.4', at('29T10:00:00'));
+    await svc.markOfficialRelease('v1.5.4', at('29T10:00:00'), 'd'.repeat(40));
     expect(await svc.resolveOfficialReleaseVersion()).toBe('v1.5.4');
+    expect(
+      (store.find((r) => r.superAppVersion === 'v1.5.4') as any)
+        ?.releaseCommitSha,
+    ).toBe('d'.repeat(40));
     const eco = await svc.getEcosystemStatus();
     expect(eco.previousReleases.map((r: any) => r.version)).toEqual(['v1.5.3']);
     expect(await svc.getNextOfficialReleaseVersion()).toBe('v1.5.5');

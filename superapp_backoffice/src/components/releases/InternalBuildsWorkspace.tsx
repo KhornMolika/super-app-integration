@@ -472,8 +472,8 @@ export function InternalBuildsWorkspace() {
         aria-label="Internal release status and actions"
         className="rounded-2xl border border-slate-200 bg-white px-4 py-4 shadow-xs sm:px-5 dark:border-slate-800 dark:bg-slate-900"
       >
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs">
-          <span className="inline-flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-800/70">
             <span className="font-medium text-slate-500 dark:text-slate-400">
               Live official
             </span>
@@ -481,7 +481,7 @@ export function InternalBuildsWorkspace() {
               {officialVer || 'None yet'}
             </span>
           </span>
-          <span className="inline-flex items-center gap-1.5">
+          <span className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-800/70">
             <span className="font-medium text-slate-500 dark:text-slate-400">
               Eligible MiniApps
             </span>
@@ -491,8 +491,11 @@ export function InternalBuildsWorkspace() {
           </span>
         </div>
 
-        <div className="mt-3 flex flex-col gap-3 border-t border-slate-200/80 pt-3 dark:border-slate-800">
+        <div className="mt-3 space-y-2.5 border-t border-slate-200/80 pt-3 dark:border-slate-800">
           <div className="flex flex-wrap items-center gap-2">
+            <span className="mr-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+              Official release
+            </span>
             <label className="flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 transition-colors focus-within:border-brand-500 focus-within:bg-white focus-within:ring-2 focus-within:ring-brand-500/15 dark:border-slate-700 dark:bg-slate-800/80 dark:focus-within:bg-slate-900">
               <TagIcon className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
               <span className="whitespace-nowrap text-[11px] font-medium text-slate-500 dark:text-slate-400">
@@ -511,21 +514,21 @@ export function InternalBuildsWorkspace() {
               type="button"
               onClick={handleRunGate2}
               disabled={isAssembling}
+              title="Verify MiniApps and build the official release used for Store Releases"
               className="inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-brand-600 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <ShieldCheckIcon className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{isAssembling ? 'Verifying...' : 'Verify & build official release'}</span>
             </button>
-            {isPlatformAdmin && (
-              <>
-                <span className="mx-1 hidden h-5 w-px bg-slate-200 sm:inline-block dark:bg-slate-700" aria-hidden="true" />
-                <SuperAppRebuildPanel />
-              </>
-            )}
           </div>
-          <p className="text-[11px] text-slate-400 dark:text-slate-500">
-            Test builds are QA snapshots and can be pruned. Official releases are internal direct-distribution builds and the source for Store Releases.
-          </p>
+          {isPlatformAdmin && (
+            <div className="flex flex-wrap items-start gap-2 border-t border-slate-200/70 pt-2.5 dark:border-slate-800">
+              <span className="mr-1 pt-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                Test build tools
+              </span>
+              <SuperAppRebuildPanel />
+            </div>
+          )}
         </div>
       </section>
 
@@ -615,8 +618,8 @@ export function InternalBuildsWorkspace() {
         {activeTab === 'builds' ? (
           <div>
             <div className="border-b border-slate-200 px-4 py-4 sm:px-5 dark:border-slate-800">
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
-                <label className="flex h-10 items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 transition-colors focus-within:border-brand-500 focus-within:bg-white focus-within:ring-2 focus-within:ring-brand-500/15 dark:border-slate-700 dark:bg-slate-800/80 dark:focus-within:bg-slate-900">
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="flex h-10 w-full min-w-[200px] flex-1 items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 transition-colors focus-within:border-brand-500 focus-within:bg-white focus-within:ring-2 focus-within:ring-brand-500/15 sm:max-w-[260px] dark:border-slate-700 dark:bg-slate-800/80 dark:focus-within:bg-slate-900">
                   <SearchIcon className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
                   <input
                     type="search"
@@ -644,8 +647,6 @@ export function InternalBuildsWorkspace() {
                     { value: 'OFFICIAL', label: 'Official releases' },
                   ]}
                   dropdownWidth="w-52"
-                  className="w-full"
-                  buttonClassName="w-full justify-between"
                 />
                 <CleanDropdown
                   label="Sort"
@@ -661,14 +662,12 @@ export function InternalBuildsWorkspace() {
                     { value: 'oldest', label: 'Oldest first' },
                   ]}
                   dropdownWidth="w-48"
-                  className="w-full"
-                  buttonClassName="w-full justify-between"
                 />
                 <button
                   type="button"
                   onClick={() => void loadReleaseData()}
                   title="Reload builds and releases"
-                  className="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 shadow-xs transition-colors hover:border-brand-400 hover:bg-brand-50 hover:text-brand-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/30 dark:border-slate-600 dark:bg-slate-800 dark:text-white dark:hover:border-brand-400/60 dark:hover:bg-slate-700 dark:hover:text-white"
+                  className="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-800 shadow-xs transition-colors hover:border-brand-400 hover:bg-brand-50 hover:text-brand-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/30 dark:border-slate-600 dark:bg-slate-800 dark:text-white dark:hover:border-brand-400/60 dark:hover:bg-slate-700 dark:hover:text-white"
                 >
                   <RefreshIcon className="h-3.5 w-3.5 text-brand-600 dark:text-brand-300" aria-hidden="true" />
                   <span>Refresh</span>

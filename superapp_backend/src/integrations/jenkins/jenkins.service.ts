@@ -601,6 +601,7 @@ export class JenkinsService {
   async triggerStorePublish(options: {
     appName?: string;
     sourceReleaseVersion: string;
+    sourceReleaseRef: string;
     storeVersionName: string;
     storeBuildNumber: number;
     platform: 'ANDROID' | 'IOS';
@@ -625,10 +626,19 @@ export class JenkinsService {
           'MOBILE_API_BASE_URL must be an https:// URL for store publishing builds.',
       };
     }
+    const sourceReleaseRef = String(options.sourceReleaseRef || '').trim();
+    if (!/^[0-9a-f]{40}$/i.test(sourceReleaseRef)) {
+      return {
+        success: false,
+        message:
+          'A 40-character source release commit SHA is required for store publishing builds.',
+      };
+    }
 
     const params = new URLSearchParams({
       APP_NAME: options.appName || 'superapp',
       SOURCE_RELEASE_VERSION: options.sourceReleaseVersion,
+      SOURCE_RELEASE_REF: sourceReleaseRef,
       STORE_VERSION_NAME: options.storeVersionName,
       STORE_BUILD_NUMBER: String(options.storeBuildNumber),
       PLATFORM: options.platform,

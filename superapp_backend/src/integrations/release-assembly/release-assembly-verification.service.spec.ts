@@ -797,6 +797,7 @@ describe('ReleaseAssemblyVerificationService', () => {
           repoName: 'apk-test-builds',
           targetPlatform: 'android',
           miniAppId: 'ma_flutter_trust_regulator',
+          commitSha: 'e'.repeat(40),
           details: 'ok',
         },
         { type: 'body', metatype: BuildCallbackDto },
@@ -807,6 +808,7 @@ describe('ReleaseAssemblyVerificationService', () => {
         repoName: 'apk-test-builds',
         targetPlatform: 'android',
         miniAppId: 'ma_flutter_trust_regulator',
+        commitSha: 'e'.repeat(40),
         details: 'ok',
       });
 
@@ -1099,8 +1101,13 @@ describe('ReleaseAssemblyVerificationService', () => {
       await service.handleBuildCallback({
         appName: 'superapp', releaseVersion: 'v1.5.4', status: 'COMPLETED',
         buildType: 'release', miniAppSet: 'release', repoName: 'apk-releases',
+        commitSha: 'c'.repeat(40),
       } as any);
-      expect(superApp.markOfficialRelease).toHaveBeenCalledWith('v1.5.4');
+      expect(superApp.markOfficialRelease).toHaveBeenCalledWith(
+        'v1.5.4',
+        expect.any(Date),
+        'c'.repeat(40),
+      );
 
       superApp.markOfficialRelease.mockClear();
       await service.handleBuildCallback({

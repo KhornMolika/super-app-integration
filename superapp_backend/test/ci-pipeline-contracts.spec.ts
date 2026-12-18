@@ -229,6 +229,7 @@ describe('CI Pipeline & Provisioning Contracts (M2 F6)', () => {
 
       const storeParamsXml: string = mod.storeParamsXml;
       expect(storeParamsXml).toContain('<name>SOURCE_RELEASE_VERSION</name>');
+      expect(storeParamsXml).toContain('<name>SOURCE_RELEASE_REF</name>');
       expect(storeParamsXml).toContain('<name>STORE_VERSION_NAME</name>');
       expect(storeParamsXml).toContain('<name>STORE_BUILD_NUMBER</name>');
       expect(storeParamsXml).toContain('<name>PLATFORM</name>');

@@ -15,6 +15,7 @@ CI/CD flow for promoting a verified official SuperApp release to **Google Play S
     - `storeVersionName`: marketing version shown by stores (`x.y.z`, e.g. `1.0.0`). First publish defaults to `1.0.0`; later publishes default to the platform's previous store version and can be changed explicitly.
     - `storeBuildNumber`: monotonically increasing integer per platform (Play `versionCode` / Apple `CFBundleVersion`), allocated by the backend and never reused. The first submission on each platform is build `1`.
   - Passes `--build-name="${STORE_VERSION_NAME}"` and `--build-number="${STORE_BUILD_NUMBER}"` to `flutter build appbundle` / `flutter build ipa` so `pubspec.yaml` never needs manual edits.
+  - Store publish checks out the exact Git commit SHA recorded on the Live official release (`SOURCE_RELEASE_REF`), not a moving branch tip. Releases without a recorded source commit are blocked until a new official release is built.
   - Submissions are stored in `superapp_store_releases` (one row per platform submission) with `sourceReleaseVersion`, `storeVersionName`, `storeBuildNumber`, `track`, `playStoreTrack`, `appStoreStatus`, stage state, timestamps, queue id and error message.
 
 ---

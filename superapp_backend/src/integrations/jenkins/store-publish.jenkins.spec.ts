@@ -32,6 +32,7 @@ describe('JenkinsService.triggerStorePublish', () => {
     const svc = make();
     const result = await svc.triggerStorePublish({
       sourceReleaseVersion: 'v2.0.0',
+      sourceReleaseRef: 'b'.repeat(40),
       storeVersionName: '1.0.0',
       storeBuildNumber: 1,
       platform: 'ANDROID',
@@ -47,6 +48,7 @@ describe('JenkinsService.triggerStorePublish', () => {
     );
     const body = new URLSearchParams(String(init.body));
     expect(body.get('SOURCE_RELEASE_VERSION')).toBe('v2.0.0');
+    expect(body.get('SOURCE_RELEASE_REF')).toBe('b'.repeat(40));
     expect(body.get('STORE_VERSION_NAME')).toBe('1.0.0');
     expect(body.get('STORE_BUILD_NUMBER')).toBe('1');
     expect(body.get('PLATFORM')).toBe('ANDROID');
@@ -62,6 +64,7 @@ describe('JenkinsService.triggerStorePublish', () => {
     const svc = make({ MOBILE_API_BASE_URL: 'http://192.168.1.12:3000' });
     const result = await svc.triggerStorePublish({
       sourceReleaseVersion: 'v2.0.0',
+      sourceReleaseRef: 'b'.repeat(40),
       storeVersionName: '1.0.0',
       storeBuildNumber: 1,
       platform: 'ANDROID',
@@ -69,6 +72,21 @@ describe('JenkinsService.triggerStorePublish', () => {
     });
     expect(result.success).toBe(false);
     expect(result.message).toContain('https://');
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('refuses a missing or malformed source release commit SHA', async () => {
+    const svc = make();
+    const result = await svc.triggerStorePublish({
+      sourceReleaseVersion: 'v2.0.0',
+      sourceReleaseRef: 'development',
+      storeVersionName: '1.0.0',
+      storeBuildNumber: 1,
+      platform: 'ANDROID',
+      track: 'internal',
+    });
+    expect(result.success).toBe(false);
+    expect(result.message).toContain('40-character');
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 });

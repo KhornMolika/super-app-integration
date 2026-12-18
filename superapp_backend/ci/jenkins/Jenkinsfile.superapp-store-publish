@@ -13,6 +13,7 @@ def p(String name) {
     def defaults = [
         APP_NAME: 'superapp',
         SOURCE_RELEASE_VERSION: '',
+        SOURCE_RELEASE_REF: '',
         STORE_VERSION_NAME: '',
         STORE_BUILD_NUMBER: '',
         PLATFORM: 'ANDROID',
@@ -23,7 +24,6 @@ def p(String name) {
         NEXUS_PASSWORD: '',
         API_BASE_URL: '',
         MOBILE_REPO_URL: 'https://git.fintechcenterfsa.com/frontend/super-app.git',
-        MOBILE_BRANCH: 'development',
         GIT_CREDENTIALS_ID: 'git-action',
         NATIVE_SDK_MANIFEST_URL: '',
         FLUTTER_IMAGE: 'ghcr.io/cirruslabs/flutter:3.44.0',
@@ -298,12 +298,12 @@ def postJson(String url, Map body) {
 def validateParams() {
     if (!(params.APP_NAME ==~ /[A-Za-z0-9._-]{1,64}/)) { error("Invalid APP_NAME") }
     if (!(params.SOURCE_RELEASE_VERSION ==~ /v?\d+\.\d+\.\d+/)) { error("Invalid SOURCE_RELEASE_VERSION (expected an official release tag like v2.0.0)") }
+    if (!(params.SOURCE_RELEASE_REF ==~ /[0-9a-fA-F]{40}/)) { error("Invalid SOURCE_RELEASE_REF (expected the full 40-character release commit SHA)") }
     if (!(params.STORE_VERSION_NAME ==~ /\d+\.\d+\.\d+/)) { error("Invalid STORE_VERSION_NAME (expected x.y.z like 1.0.0, without a leading v)") }
     if (!(params.STORE_BUILD_NUMBER ==~ /[1-9]\d*/)) { error("Invalid STORE_BUILD_NUMBER (expected a positive integer)") }
     if (!(params.PLATFORM in ['ANDROID', 'IOS'])) { error("Invalid PLATFORM (expected ANDROID or IOS)") }
     if (params.PLATFORM == 'ANDROID' && !(params.TRACK in ['internal', 'alpha', 'beta', 'production'])) { error("Invalid Android TRACK") }
     if (params.PLATFORM == 'IOS' && !(params.TRACK in ['testflight', 'appstore'])) { error("Invalid iOS TRACK") }
-    if (!(p('MOBILE_BRANCH') ==~ /[A-Za-z0-9._\/-]{1,100}/)) { error("Invalid MOBILE_BRANCH") }
     if (!(p('MOBILE_REPO_URL') ==~ /https:\/\/[A-Za-z0-9._:\/-]+\.git/)) { error("Invalid MOBILE_REPO_URL") }
     if (!(p('API_BASE_URL') ==~ /https:\/\/[A-Za-z0-9._:\/~%-]+/)) { error("API_BASE_URL must be an https:// URL for store publishing") }
 }
@@ -319,6 +319,7 @@ pipeline {
     parameters {
         string(name: 'APP_NAME', defaultValue: 'superapp', description: 'Application name')
         string(name: 'SOURCE_RELEASE_VERSION', defaultValue: '', description: 'Verified internal official release tag used as source (e.g. v2.0.0)')
+        string(name: 'SOURCE_RELEASE_REF', defaultValue: '', description: 'Exact Git commit SHA of the verified official release (40 hex chars)')
         string(name: 'STORE_VERSION_NAME', defaultValue: '', description: 'Store marketing version, x.y.z without leading v (e.g. 1.0.0)')
         string(name: 'STORE_BUILD_NUMBER', defaultValue: '', description: 'Monotonic store build number (Play versionCode / Apple CFBundleVersion)')
         choice(name: 'PLATFORM', choices: ['ANDROID', 'IOS'], description: 'Store platform')
@@ -330,7 +331,6 @@ pipeline {
         password(name: 'NEXUS_PASSWORD', defaultValue: '', description: 'Nexus password')
         string(name: 'API_BASE_URL', defaultValue: '', description: 'Production HTTPS API URL baked into the app')
         string(name: 'MOBILE_REPO_URL', defaultValue: 'https://git.fintechcenterfsa.com/frontend/super-app.git', description: 'Super App source repository')
-        string(name: 'MOBILE_BRANCH', defaultValue: 'development', description: 'Super App branch')
         string(name: 'GIT_CREDENTIALS_ID', defaultValue: 'git-action', description: 'Jenkins credential for MOBILE_REPO_URL')
         string(name: 'NATIVE_SDK_MANIFEST_URL', defaultValue: '', description: 'Native SDK list URL')
         string(name: 'FLUTTER_IMAGE', defaultValue: 'ghcr.io/cirruslabs/flutter:3.44.0', description: 'Docker image with Flutter toolchain')
@@ -355,13 +355,17 @@ pipeline {
             steps {
                 script {
                     validateParams()
-                    echo "Starting Store Publish: ${params.PLATFORM} storeVersion=${params.STORE_VERSION_NAME} build=${params.STORE_BUILD_NUMBER} from internal release ${params.SOURCE_RELEASE_VERSION} track=${params.TRACK}"
+                    echo "Starting Store Publish: ${params.PLATFORM} storeVersion=${params.STORE_VERSION_NAME} build=${params.STORE_BUILD_NUMBER} from internal release ${params.SOURCE_RELEASE_VERSION} commit=${params.SOURCE_RELEASE_REF} track=${params.TRACK}"
+                    def sourceRef = params.SOURCE_RELEASE_REF.trim()
                     dir(env.MOBILE_DIR) {
                         checkout([$class: 'GitSCM',
-                            branches: [[name: "*/${p('MOBILE_BRANCH')}"]],
+                            branches: [[name: sourceRef]],
                             userRemoteConfigs: [[url: p('MOBILE_REPO_URL'), credentialsId: p('GIT_CREDENTIALS_ID')]],
-                            extensions: [[$class: 'CloneOption', depth: 1, shallow: true, noTags: true],
-                                         [$class: 'CleanBeforeCheckout']]])
+                            extensions: [[$class: 'CleanBeforeCheckout']]])
+                    }
+                    def checkedCommit = sh(returnStdout: true, script: "git -C ${env.MOBILE_DIR} rev-parse HEAD").trim()
+                    if (checkedCommit.toLowerCase() != sourceRef.toLowerCase()) {
+                        error("Checked out commit ${checkedCommit} does not match SOURCE_RELEASE_REF ${sourceRef}")
                     }
                     syncMiniApps()
                     syncNativeSdks()

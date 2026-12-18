@@ -979,7 +979,11 @@ export class ReleaseAssemblyVerificationService {
       const releasedApps: MiniApp[] = [];
       if (isReleaseBuild && body.releaseVersion) {
         // The release history and the live version come from here (the JSON file below is kept for older readers)
-        await this.superAppService?.markOfficialRelease(body.releaseVersion);
+        await this.superAppService?.markOfficialRelease(
+          body.releaseVersion,
+          new Date(),
+          body.commitSha,
+        );
       }
       if (isReleaseBuild) {
         if (body.releaseVersion) {

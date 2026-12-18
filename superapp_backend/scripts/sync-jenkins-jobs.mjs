@@ -375,6 +375,12 @@ function buildJobParametersXml(jobName, branch = defaultBranch) {
           <trim>true</trim>
         </hudson.model.StringParameterDefinition>
         <hudson.model.StringParameterDefinition>
+          <name>SOURCE_RELEASE_REF</name>
+          <description>Exact Git commit SHA of the verified official release (40 hex chars)</description>
+          <defaultValue></defaultValue>
+          <trim>true</trim>
+        </hudson.model.StringParameterDefinition>
+        <hudson.model.StringParameterDefinition>
           <name>STORE_VERSION_NAME</name>
           <description>Store marketing version, x.y.z without leading v (e.g. 1.0.0)</description>
           <defaultValue></defaultValue>
@@ -442,11 +448,6 @@ function buildJobParametersXml(jobName, branch = defaultBranch) {
         <hudson.model.StringParameterDefinition>
           <name>MOBILE_REPO_URL</name>
           <defaultValue>https://git.fintechcenterfsa.com/frontend/super-app.git</defaultValue>
-          <trim>true</trim>
-        </hudson.model.StringParameterDefinition>
-        <hudson.model.StringParameterDefinition>
-          <name>MOBILE_BRANCH</name>
-          <defaultValue>development</defaultValue>
           <trim>true</trim>
         </hudson.model.StringParameterDefinition>
         <hudson.model.StringParameterDefinition>

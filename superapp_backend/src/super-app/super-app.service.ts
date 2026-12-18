@@ -299,12 +299,15 @@ export class SuperAppService implements OnApplicationBootstrap {
   async markOfficialRelease(
     version: string,
     when: Date | string = new Date(),
+    commitSha?: string,
   ): Promise<void> {
     const formatted = String(version || '')
       .trim()
       .replace(/^(?!v)/, 'v');
     if (!/^v\d+\.\d+\.\d+$/.test(formatted)) return;
     const at = new Date(when);
+    const rawCommit = String(commitSha || '').trim();
+    const sourceCommit = /^[0-9a-f]{40}$/i.test(rawCommit) ? rawCommit : undefined;
     const row = await this.superAppCapabilityRepository.findOne({
       where: { superAppVersion: formatted },
     });
@@ -312,6 +315,7 @@ export class SuperAppService implements OnApplicationBootstrap {
       row.isRelease = true;
       row.releasedAt = row.releasedAt || at;
       row.publishedAt = row.publishedAt || at;
+      if (sourceCommit) row.releaseCommitSha = sourceCommit;
       await this.superAppCapabilityRepository.save(row);
       return;
     }
@@ -325,6 +329,7 @@ export class SuperAppService implements OnApplicationBootstrap {
       isRelease: true,
       releasedAt: at,
       publishedAt: at,
+      ...(sourceCommit ? { releaseCommitSha: sourceCommit } : {}),
     });
   }
 

@@ -153,7 +153,9 @@ export class StorePublishService {
     };
   }
 
-  private async assertOfficialRelease(sourceReleaseVersion: string) {
+  private async assertOfficialRelease(
+    sourceReleaseVersion: string,
+  ): Promise<SuperAppCapability> {
     const official = await this.superAppService.resolveOfficialReleaseVersion();
     if (!official) {
       throw new BadRequestException(
@@ -173,6 +175,13 @@ export class StorePublishService {
         `${sourceReleaseVersion} is not a verified official release. Build and verify the official release first.`,
       );
     }
+    const sourceCommit = String(row.releaseCommitSha || '').trim();
+    if (!/^[0-9a-f]{40}$/i.test(sourceCommit)) {
+      throw new BadRequestException(
+        `${sourceReleaseVersion} has no recorded source commit. Build and verify a new official release with the updated pipeline before publishing to stores.`,
+      );
+    }
+    return row;
   }
 
   private isUniqueViolation(err: any): boolean {
@@ -240,7 +249,7 @@ export class StorePublishService {
         'No official Super App release exists yet. Build and verify an official release first.',
       );
     }
-    await this.assertOfficialRelease(sourceReleaseVersion);
+    const sourceRow = await this.assertOfficialRelease(sourceReleaseVersion);
 
     const storeVersionName = (
       dto.storeVersionName ||
@@ -278,6 +287,7 @@ export class StorePublishService {
     const jenkins = await this.jenkinsService.triggerStorePublish({
       appName: 'superapp',
       sourceReleaseVersion,
+      sourceReleaseRef: String(sourceRow.releaseCommitSha || '').trim(),
       storeVersionName,
       storeBuildNumber: release.storeBuildNumber,
       platform,

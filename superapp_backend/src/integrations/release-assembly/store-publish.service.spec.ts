@@ -8,9 +8,12 @@ import { StorePublishService } from './store-publish.service';
 function build(options: {
   rows?: any[];
   live?: string | null;
+  commitSha?: string | null;
   jenkinsResult?: { success: boolean; message: string; queueId?: number };
   users?: any[];
 } = {}) {
+  const releaseCommitSha =
+    options.commitSha === undefined ? 'a'.repeat(40) : options.commitSha;
   const store = options.rows ? options.rows.map((r) => ({ ...r })) : [];
   const released = new Set(options.live ? [options.live] : []);
   let idCounter = store.length;
@@ -54,7 +57,11 @@ function build(options: {
   const versionRepo = {
     findOne: jest.fn(async ({ where }: any) =>
       released.has(where.superAppVersion)
-        ? { superAppVersion: where.superAppVersion, releasedAt: new Date() }
+        ? {
+            superAppVersion: where.superAppVersion,
+            releasedAt: new Date(),
+            releaseCommitSha,
+          }
         : null,
     ),
   };
@@ -128,6 +135,7 @@ describe('StorePublishService version separation', () => {
     expect(jenkinsService.triggerStorePublish).toHaveBeenCalledWith({
       appName: 'superapp',
       sourceReleaseVersion: 'v2.0.0',
+      sourceReleaseRef: 'a'.repeat(40),
       storeVersionName: '1.0.0',
       storeBuildNumber: 1,
       platform: 'ANDROID',
@@ -212,6 +220,18 @@ describe('StorePublishService version separation', () => {
       }),
     ).resolves.toBeDefined();
     expect(jenkinsService.triggerStorePublish).toHaveBeenCalledTimes(1);
+  });
+
+  it('blocks store publishing when the Live official release has no recorded source commit', async () => {
+    const { svc, jenkinsService, store } = build({
+      live: 'v2.0.0',
+      commitSha: null,
+    });
+    await expect(
+      svc.triggerStorePublish({ platform: 'ANDROID' }),
+    ).rejects.toThrow(/no recorded source commit/i);
+    expect(jenkinsService.triggerStorePublish).not.toHaveBeenCalled();
+    expect(store).toHaveLength(0);
   });
 
   it('rejects a store version with a leading v', async () => {

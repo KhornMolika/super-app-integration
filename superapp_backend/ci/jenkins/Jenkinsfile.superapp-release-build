@@ -414,6 +414,7 @@ pipeline {
                                 extensions: [[$class: 'CloneOption', depth: 1, shallow: true, noTags: true],
                                              [$class: 'CleanBeforeCheckout']]])
                         }
+                        env.SOURCE_COMMIT_SHA = sh(returnStdout: true, script: "git -C ${env.MOBILE_DIR} rev-parse HEAD").trim()
                         syncMiniApps()
                         syncNativeSdks()
                         def local = sh(returnStdout: true, script: "grep -nE 'url: *https?://(localhost|127\\.0\\.0\\.1|10\\.0\\.2\\.2|host\\.docker\\.internal)' ${env.MOBILE_DIR}/pubspec.yaml || true").trim()
@@ -609,6 +610,7 @@ pipeline {
                 postJson(callbackBase(), [
                     appName: params.APP_NAME, releaseVersion: params.RELEASE_VERSION, status: 'COMPLETED',
                     buildType: 'release', miniAppSet: 'release', apkUrl: apkUrl(), filename: apkName(), repoName: 'apk-releases',
+                    commitSha: env.SOURCE_COMMIT_SHA ?: '',
                 ])
             }
         }
