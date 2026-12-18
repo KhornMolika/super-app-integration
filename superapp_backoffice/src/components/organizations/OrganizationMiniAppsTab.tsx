@@ -2,6 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { OrganizationMiniApp } from '@/api';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/inputs';
@@ -19,6 +20,7 @@ export function OrganizationMiniAppsTab({
   miniApps = [],
   isActive,
 }: OrganizationMiniAppsTabProps) {
+  const router = useRouter();
   const miniAppsCount = miniApps.length;
   const { paginatedItems, paginationProps } = usePagination(miniApps, 5);
 
@@ -66,13 +68,14 @@ export function OrganizationMiniAppsTab({
               {paginatedItems.map((app) => (
                 <tr
                   key={app.id}
-                  className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
+                  onClick={() => router.push(miniAppPath(app))}
+                  className="group cursor-pointer hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
                 >
                   <td className="px-6 py-4">
                     <div className="flex items-center gap-3.5">
                       <AppLogoAvatar logo={app.logo} name={app.name} size="md" />
                       <div className="min-w-0">
-                        <div className="font-semibold text-slate-900 dark:text-slate-100 text-sm">
+                        <div className="font-semibold text-slate-900 dark:text-slate-100 text-sm group-hover:text-brand-600 dark:group-hover:text-brand-400 transition-colors">
                           {app.name}
                         </div>
                         {app.tagline && (
@@ -113,16 +116,18 @@ export function OrganizationMiniAppsTab({
                       <span>{app.status || 'DRAFT'}</span>
                     </span>
                   </td>
-                  <td className="px-6 py-4 text-right">
-                    <Link href={miniAppPath(app)}>
-                      <Button
-                        variant="outline"
-                        className="text-xs h-8 px-3 font-semibold gap-1 rounded-lg"
-                      >
-                        <span>Manage</span>
-                        <ExternalLinkIcon className="w-3 h-3 text-slate-400" />
-                      </Button>
-                    </Link>
+                  <td className="px-6 py-4 text-right" onClick={(e) => e.stopPropagation()}>
+                    <div className="flex justify-end">
+                      <Link href={miniAppPath(app)} className="inline-flex">
+                        <Button
+                          variant="outline"
+                          className="text-xs h-8 px-3 font-semibold gap-1.5 rounded-lg inline-flex items-center"
+                        >
+                          <span>Manage</span>
+                          <ExternalLinkIcon className="w-3 h-3 text-slate-400" />
+                        </Button>
+                      </Link>
+                    </div>
                   </td>
                 </tr>
               ))}

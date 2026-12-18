@@ -2,6 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { OrganizationUser } from '@/api';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/inputs';
@@ -15,6 +16,7 @@ export interface OrganizationUsersTabProps {
 }
 
 export function OrganizationUsersTab({ users = [], isSuperOrAdmin }: OrganizationUsersTabProps) {
+  const router = useRouter();
   const usersCount = users.length;
   const { paginatedItems, paginationProps } = usePagination(users, 5);
 
@@ -59,7 +61,8 @@ export function OrganizationUsersTab({ users = [], isSuperOrAdmin }: Organizatio
                 return (
                   <tr
                     key={u.id}
-                    className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
+                    onClick={() => router.push(`/users/${u.id}`)}
+                    className="group cursor-pointer hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
                   >
                     {/* User Profile Cell */}
                     <td className="px-6 py-4">
@@ -71,7 +74,7 @@ export function OrganizationUsersTab({ users = [], isSuperOrAdmin }: Organizatio
                           size="sm"
                         />
                         <div className="min-w-0">
-                          <div className="font-semibold text-slate-900 dark:text-slate-100 text-sm">
+                          <div className="font-semibold text-slate-900 dark:text-slate-100 text-sm group-hover:text-brand-600 dark:group-hover:text-brand-400 transition-colors">
                             {u.name || 'Unnamed User'}
                           </div>
                           <div className="text-xs text-slate-500 dark:text-slate-400 font-mono mt-0.5 truncate max-w-xs">

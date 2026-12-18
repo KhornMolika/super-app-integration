@@ -33,7 +33,7 @@ export function OrganizationFilterBar({
     <SearchFilterBar
       searchValue={searchQuery}
       onSearchChange={onSearchChange}
-      searchPlaceholder="Search by name, code, or authority..."
+      searchPlaceholder="Search by name, code, or parent..."
       isSearching={isSearching}
       filters={[
         {
@@ -42,7 +42,7 @@ export function OrganizationFilterBar({
           value: statusFilter,
           onChange: (val) => onStatusFilterChange(val as OrganizationStatusFilter),
           options: [
-            { value: 'ALL', label: `All Entities (${totalCount})` },
+            { value: 'ALL', label: `All (${totalCount})` },
             { value: 'ACTIVE', label: `Active (${activeCount})` },
             { value: 'INACTIVE', label: `Inactive (${inactiveCount})` },
           ],
