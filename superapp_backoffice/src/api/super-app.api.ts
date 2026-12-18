@@ -83,6 +83,12 @@ export const superAppApi = {
     );
   },
 
+  /** Super Admin: delete a test build or unused archived official release (Nexus artifacts + record). */
+  deleteReleaseBuild: (version: string) =>
+    apiClient<any>(`/api/super-app/releases/${encodeURIComponent(version)}`, {
+      method: 'DELETE',
+    }).then((res) => (res?.data !== undefined ? res.data : res)),
+
   /** Store publishing submissions, next build numbers and current Live official release. */
   getStoreReleases: () =>
     apiClient<any>('/api/release-assembly/store-releases').then((res) =>

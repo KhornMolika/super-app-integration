@@ -2,10 +2,13 @@
 
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import Link from 'next/link';
+import { ArrowUpDown, Trash2 } from 'lucide-react';
 import { superAppApi, miniappsApi, MiniApp } from '@/api';
 import { SuperAppRebuildPanel } from '@/components/releases/SuperAppRebuildPanel';
 import { ReleaseBuildPanel } from '@/components/releases/ReleaseBuildPanel';
 import { ReleaseQueueTable } from '@/components/releases/ReleaseQueueTable';
+import { CleanDropdown } from '@/components/ui/CleanDropdown';
+import { useConfirm } from '@/components/ui/ConfirmationProvider';
 import { Pagination } from '@/components/ui/Pagination';
 import { useAuth } from '@/lib/auth';
 import { forMiniApp, useLiveEvent, useLiveRefresh } from '@/lib/realtime';
@@ -42,8 +45,10 @@ function formatBuildDate(iso?: string | null) {
 
 export function InternalBuildsWorkspace() {
   // Rebuilding the Super App is super_app:manage: Super Admin only
-  const { hasRole } = useAuth();
+  const { hasRole, can } = useAuth();
   const isPlatformAdmin = hasRole('SUPER_ADMIN');
+  const canDeleteBuilds = can('super_app:manage');
+  const confirm = useConfirm();
   const [inventoryVersions, setInventoryVersions] = useState<any[]>([]);
   const [apps, setApps] = useState<MiniApp[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -65,9 +70,11 @@ export function InternalBuildsWorkspace() {
 
   const [activeTab, setActiveTab] = useState<'builds' | 'queue'>('builds');
   const [buildTypeFilter, setBuildTypeFilter] = useState('ALL');
+  const [buildSort, setBuildSort] = useState<'newest' | 'oldest'>('newest');
   const [buildSearch, setBuildSearch] = useState('');
   const [buildPage, setBuildPage] = useState(1);
   const [buildPageSize, setBuildPageSize] = useState(10);
+  const [deletingVersion, setDeletingVersion] = useState<string | null>(null);
 
   const releaseVersionOptions = useMemo(() => {
     const versions = new Set<string>();
@@ -123,16 +130,26 @@ export function InternalBuildsWorkspace() {
 
   const filteredBuilds = useMemo(() => {
     const q = buildSearch.trim().toLowerCase();
-    return inventoryVersions.filter((build: any) => {
-      const isRelease = build.buildMode === 'release';
-      if (buildTypeFilter === 'TEST' && isRelease) return false;
-      if (buildTypeFilter === 'OFFICIAL' && !isRelease) return false;
-      if (q && !String(build.version || '').toLowerCase().includes(q)) {
-        return false;
-      }
-      return true;
-    });
-  }, [inventoryVersions, buildTypeFilter, buildSearch]);
+    const timeOf = (build: any) => {
+      const t = new Date(build.releasedAt || build.assembledAt || 0).getTime();
+      return Number.isNaN(t) ? 0 : t;
+    };
+    return inventoryVersions
+      .filter((build: any) => {
+        const isRelease = build.buildMode === 'release';
+        if (buildTypeFilter === 'TEST' && isRelease) return false;
+        if (buildTypeFilter === 'OFFICIAL' && !isRelease) return false;
+        if (q && !String(build.version || '').toLowerCase().includes(q)) {
+          return false;
+        }
+        return true;
+      })
+      .sort((a: any, b: any) =>
+        buildSort === 'newest'
+          ? timeOf(b) - timeOf(a)
+          : timeOf(a) - timeOf(b),
+      );
+  }, [inventoryVersions, buildTypeFilter, buildSearch, buildSort]);
 
   const pagedBuilds = useMemo(() => {
     const start = (buildPage - 1) * buildPageSize;
@@ -371,6 +388,44 @@ export function InternalBuildsWorkspace() {
     }
   };
 
+  const handleDeleteBuild = async (build: any) => {
+    const isRelease = build.buildMode === 'release';
+    const ok = await confirm({
+      title: `Delete ${isRelease ? 'official release' : 'test build'} ${build.version}?`,
+      message: `Permanently deletes the ${isRelease ? 'official release' : 'test build'} APK artifact from Nexus and removes its build record. This cannot be undone.`,
+      confirmText: 'Delete build',
+      confirmVariant: 'danger',
+      cancelText: 'Cancel',
+    });
+    if (!ok) return;
+    setDeletingVersion(build.version);
+    try {
+      const result = await superAppApi.deleteReleaseBuild(build.version);
+      toast.success(
+        result?.message || `${build.version} was deleted.`,
+        'Build deleted',
+      );
+      setInventoryVersions((prev) => {
+        const next = prev.filter((item: any) => item.version !== build.version);
+        setBuildPage((page) =>
+          Math.min(page, Math.max(1, Math.ceil(next.length / buildPageSize))),
+        );
+        return next;
+      });
+      void loadReleaseData();
+      fetchNextVersion();
+    } catch (err: any) {
+      const raw =
+        err?.response?.data?.message ||
+        err?.message ||
+        'Could not delete this build.';
+      const msg = Array.isArray(raw) ? raw.join(', ') : String(raw);
+      toast.error(msg, 'Delete failed');
+    } finally {
+      setDeletingVersion(null);
+    }
+  };
+
   if (isLoading) {
     return (
       <div className="mx-auto w-full max-w-[1440px] space-y-4">
@@ -575,32 +630,48 @@ export function InternalBuildsWorkspace() {
                     className="min-w-0 flex-1 bg-transparent text-xs text-slate-900 outline-none placeholder:text-slate-400 dark:text-white"
                   />
                 </label>
-                <label className="flex h-10 items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 transition-colors focus-within:border-brand-500 focus-within:bg-white focus-within:ring-2 focus-within:ring-brand-500/15 dark:border-slate-700 dark:bg-slate-800/80 dark:focus-within:bg-slate-900">
-                  <span className="whitespace-nowrap text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                    Build type
-                  </span>
-                  <select
-                    value={buildTypeFilter}
-                    onChange={(e) => {
-                      setBuildTypeFilter(e.target.value);
-                      setBuildPage(1);
-                    }}
-                    aria-label="Filter internal builds by type"
-                    className="min-w-0 flex-1 bg-transparent text-xs font-medium text-slate-900 outline-none dark:text-white"
-                  >
-                    <option value="ALL">All builds</option>
-                    <option value="TEST">Test builds</option>
-                    <option value="OFFICIAL">Official releases</option>
-                  </select>
-                </label>
+                <CleanDropdown
+                  label="Build type"
+                  icon={<TagIcon className="h-3.5 w-3.5" />}
+                  value={buildTypeFilter}
+                  onChange={(value) => {
+                    setBuildTypeFilter(value);
+                    setBuildPage(1);
+                  }}
+                  options={[
+                    { value: 'ALL', label: 'All builds' },
+                    { value: 'TEST', label: 'Test builds' },
+                    { value: 'OFFICIAL', label: 'Official releases' },
+                  ]}
+                  dropdownWidth="w-52"
+                  className="w-full"
+                  buttonClassName="w-full justify-between"
+                />
+                <CleanDropdown
+                  label="Sort"
+                  menuTitle="Sort by date"
+                  icon={<ArrowUpDown className="h-3.5 w-3.5" />}
+                  value={buildSort}
+                  onChange={(value) => {
+                    setBuildSort(value === 'oldest' ? 'oldest' : 'newest');
+                    setBuildPage(1);
+                  }}
+                  options={[
+                    { value: 'newest', label: 'Newest first' },
+                    { value: 'oldest', label: 'Oldest first' },
+                  ]}
+                  dropdownWidth="w-48"
+                  className="w-full"
+                  buttonClassName="w-full justify-between"
+                />
                 <button
                   type="button"
                   onClick={() => void loadReleaseData()}
-                  title="Refresh internal builds"
-                  aria-label="Refresh internal builds"
-                  className="inline-flex h-10 w-10 items-center justify-center justify-self-start rounded-lg text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/30 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                  title="Reload builds and releases"
+                  className="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 shadow-xs transition-colors hover:border-brand-400 hover:bg-brand-50 hover:text-brand-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/30 dark:border-slate-600 dark:bg-slate-800 dark:text-white dark:hover:border-brand-400/60 dark:hover:bg-slate-700 dark:hover:text-white"
                 >
-                  <RefreshIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                  <RefreshIcon className="h-3.5 w-3.5 text-brand-600 dark:text-brand-300" aria-hidden="true" />
+                  <span>Refresh</span>
                 </button>
               </div>
             </div>
@@ -620,12 +691,16 @@ export function InternalBuildsWorkspace() {
                         <th className="whitespace-nowrap px-3 py-2.5">Status</th>
                         <th className="whitespace-nowrap px-3 py-2.5">MiniApps</th>
                         <th className="whitespace-nowrap px-3 py-2.5">Date</th>
-                        <th className="whitespace-nowrap px-4 py-2.5 text-right sm:px-5">Download</th>
+                        <th className="whitespace-nowrap px-4 py-2.5 text-right sm:px-5">Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800">
                       {pagedBuilds.map((build: any) => {
                         const isRelease = build.buildMode === 'release';
+                        const canDelete = build.canDelete !== false;
+                        const deleteBlockedReason =
+                          build.deleteBlockedReason ||
+                          (canDelete ? '' : 'This build cannot be deleted.');
                         const downloadHref =
                           build.apkUrl ||
                           `/api/download-apk?type=${isRelease ? 'release' : 'test'}&version=${encodeURIComponent(build.version)}&appName=superapp`;
@@ -663,14 +738,35 @@ export function InternalBuildsWorkspace() {
                               </span>
                             </td>
                             <td className="whitespace-nowrap px-4 py-3 text-right sm:px-5">
-                              <a
-                                href={downloadHref}
-                                download
-                                className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-semibold text-slate-700 transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/30 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700/80"
-                              >
-                                <DownloadIcon className="h-3 w-3" aria-hidden="true" />
-                                <span>{isRelease ? 'Download official APK' : 'Download test APK'}</span>
-                              </a>
+                              <div className="inline-flex items-center justify-end gap-1.5">
+                                <a
+                                  href={downloadHref}
+                                  download
+                                  className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-semibold text-slate-700 transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/30 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700/80"
+                                >
+                                  <DownloadIcon className="h-3 w-3" aria-hidden="true" />
+                                  <span>{isRelease ? 'Download official APK' : 'Download test APK'}</span>
+                                </a>
+                                {canDeleteBuilds && (
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleDeleteBuild(build)}
+                                    disabled={!canDelete || deletingVersion !== null}
+                                    title={
+                                      canDelete
+                                        ? `Delete ${build.version}`
+                                        : deleteBlockedReason
+                                    }
+                                    aria-label={`Delete build ${build.version}`}
+                                    className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-rose-200 bg-white px-2.5 text-[11px] font-semibold text-rose-700 transition-colors hover:border-rose-300 hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/30 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400 disabled:opacity-100 dark:border-rose-900/60 dark:bg-slate-800 dark:text-rose-300 dark:hover:border-rose-800 dark:hover:bg-rose-950/30 dark:disabled:border-slate-700 dark:disabled:bg-slate-800/60 dark:disabled:text-slate-500"
+                                  >
+                                    <Trash2 className="h-3 w-3" aria-hidden="true" />
+                                    <span>
+                                      {deletingVersion === build.version ? 'Deleting...' : 'Delete'}
+                                    </span>
+                                  </button>
+                                )}
+                              </div>
                             </td>
                           </tr>
                         );

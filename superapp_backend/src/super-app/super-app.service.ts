@@ -1,6 +1,8 @@
 import { MiniAppRunsService } from '../miniapps/miniapp-runs.service';
 import {
+  BadRequestException,
   Injectable,
+  NotFoundException,
   OnApplicationBootstrap,
   Logger,
   Optional,
@@ -191,6 +193,106 @@ export class SuperAppService implements OnApplicationBootstrap {
     if (live) return live.superAppVersion;
     const manifest = this.readReleaseManifest();
     return manifest?.releasedAt ? manifest.version : null;
+  }
+
+  /** Why [version] cannot be deleted, or null when it is safe to remove. */
+  private getBuildDeleteBlockReason(params: {
+    version: string;
+    isOfficial: boolean;
+    liveOfficialVersion: string | null;
+    apps: MiniApp[];
+    storeRows: SuperAppStoreRelease[];
+  }): string | null {
+    const { version, isOfficial, liveOfficialVersion, apps, storeRows } =
+      params;
+    if (isOfficial && liveOfficialVersion === version) {
+      return 'The current Live official release cannot be deleted.';
+    }
+    if (storeRows.some((row) => row.sourceReleaseVersion === version)) {
+      return 'Referenced by a store submission.';
+    }
+    const referencedByApp = apps.some((app) => {
+      if (isOfficial) {
+        return (
+          String(
+            (app.integrationConfig as any)?.superAppReleaseVersion || '',
+          ).trim() === version
+        );
+      }
+      return String((app as any).activeTestVersion || '').trim() === version;
+    });
+    if (referencedByApp) {
+      return isOfficial
+        ? 'Referenced by a MiniApp release.'
+        : 'In use by a MiniApp test build.';
+    }
+    return null;
+  }
+
+  /**
+   * Validates that a build can be deleted and returns the Nexus repository
+   * holding its artifacts. Live official releases, store-submitted releases
+   * and versions referenced by MiniApps are protected.
+   */
+  async getBuildDeletionTarget(version: string): Promise<{
+    version: string;
+    isOfficial: boolean;
+    repoName: 'apk-releases' | 'apk-test-builds';
+  }> {
+    const formatted = String(version || '')
+      .trim()
+      .replace(/^(?!v)/, 'v');
+    if (!/^v\d+\.\d+\.\d+$/.test(formatted)) {
+      throw new BadRequestException(
+        `"${version}" is not a valid build version like v1.2.3.`,
+      );
+    }
+    const row = await this.superAppCapabilityRepository.findOne({
+      where: { superAppVersion: formatted },
+    });
+    if (!row) {
+      throw new NotFoundException(`Build ${formatted} was not found.`);
+    }
+    if (row.isRelease && !row.releasedAt) {
+      throw new BadRequestException(
+        `${formatted} is an official release build that has not been verified yet.`,
+      );
+    }
+    const isOfficial = Boolean(row.releasedAt);
+    const [liveOfficialVersion, apps, storeRows] = await Promise.all([
+      this.resolveOfficialReleaseVersion(),
+      this.miniAppRepository.find(),
+      this.storeReleaseRepository
+        ? this.storeReleaseRepository.find({
+            where: { sourceReleaseVersion: formatted },
+          })
+        : Promise.resolve([] as SuperAppStoreRelease[]),
+    ]);
+    const blockedReason = this.getBuildDeleteBlockReason({
+      version: formatted,
+      isOfficial,
+      liveOfficialVersion,
+      apps,
+      storeRows,
+    });
+    if (blockedReason) {
+      throw new BadRequestException(blockedReason);
+    }
+    return {
+      version: formatted,
+      isOfficial,
+      repoName: isOfficial ? 'apk-releases' : 'apk-test-builds',
+    };
+  }
+
+  /** Removes the version registry row after its Nexus artifacts are deleted. */
+  async deleteBuildVersionRecord(version: string): Promise<void> {
+    const formatted = String(version || '')
+      .trim()
+      .replace(/^(?!v)/, 'v');
+    await this.superAppCapabilityRepository.delete({
+      superAppVersion: formatted,
+    });
   }
 
   /** Records [version] as an official release that succeeded at [when]. */
@@ -833,6 +935,15 @@ export class SuperAppService implements OnApplicationBootstrap {
         null;
       const iosAppStore =
         iosRows.find((row) => row.track === 'appstore') || null;
+      const isOfficial =
+        release.type === 'LIVE_OFFICIAL' || release.type === 'ARCHIVED';
+      const deleteBlockedReason = this.getBuildDeleteBlockReason({
+        version: release.version,
+        isOfficial,
+        liveOfficialVersion: officialReleaseVersion,
+        apps: allApps,
+        storeRows,
+      });
       return {
         version: release.version,
         type: release.type,
@@ -847,6 +958,8 @@ export class SuperAppService implements OnApplicationBootstrap {
         miniAppCount: Array.isArray(release.bundledMiniApps)
           ? release.bundledMiniApps.length
           : 0,
+        canDelete: deleteBlockedReason === null,
+        deleteBlockedReason,
         storeSubmissions: {
           googlePlay: mapStoreSubmission(android),
           testFlight: mapStoreSubmission(iosTestFlight),

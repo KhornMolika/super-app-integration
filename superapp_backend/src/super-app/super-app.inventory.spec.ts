@@ -127,6 +127,8 @@ describe('SuperAppService getReleaseInventory', () => {
       type: 'LIVE_OFFICIAL',
       isLive: true,
       miniAppCount: 1,
+      canDelete: false,
+      deleteBlockedReason: expect.stringContaining('Live official'),
       storeSubmissions: {
         googlePlay: {
           id: 's-and-1',
@@ -151,6 +153,14 @@ describe('SuperAppService getReleaseInventory', () => {
         testFlight: null,
         appStore: null,
       },
+      canDelete: false,
+      deleteBlockedReason: expect.stringContaining('MiniApp release'),
+    });
+    expect(result.versions[2]).toMatchObject({
+      version: 'v2.1.0',
+      type: 'CANDIDATE_ASSEMBLY',
+      canDelete: true,
+      deleteBlockedReason: null,
     });
     expect(result.apps).toEqual(
       expect.arrayContaining([

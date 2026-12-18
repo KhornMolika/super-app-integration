@@ -21,6 +21,8 @@ export interface CleanDropdownProps {
   className?: string;
   buttonClassName?: string;
   valueClassName?: string;
+  /** Optional heading shown at the top of the menu; defaults to "Filter by {label}". */
+  menuTitle?: string;
   dropdownWidth?: string;
   /** Make the floating menu the same width as its trigger field. */
   matchTriggerWidth?: boolean;
@@ -36,6 +38,7 @@ export function CleanDropdown({
   className = '',
   buttonClassName = '',
   valueClassName = 'text-slate-800 dark:text-slate-100',
+  menuTitle,
   dropdownWidth = 'w-64',
   matchTriggerWidth = false,
 }: CleanDropdownProps) {
@@ -166,7 +169,9 @@ export function CleanDropdown({
           >
             {/* Header */}
             <div className="px-2.5 py-1 mb-1 text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider flex items-center justify-between">
-              <span>{label ? `Filter by ${label.replace(':', '')}` : 'Select Option'}</span>
+              <span>
+                {menuTitle || (label ? `Filter by ${label.replace(':', '')}` : 'Select Option')}
+              </span>
               {value !== 'ALL' && options.some((o) => o.value === 'ALL') && (
                 <button
                   type="button"

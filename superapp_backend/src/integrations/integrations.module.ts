@@ -1,5 +1,6 @@
 import { SuperAppModule } from '../super-app/super-app.module';
 import { SuperAppBuildsController } from './super-app-builds/super-app-builds.controller';
+import { SuperAppReleasesController } from './super-app-builds/super-app-releases.controller';
 import { MiniAppRunsModule } from '../miniapps/miniapp-runs.module';
 import { AuthModule } from '../auth/auth.module';
 import { Module, forwardRef } from '@nestjs/common';
@@ -75,6 +76,7 @@ import { NativeSdkCodegenModule } from '../native-sdk-codegen/native-sdk-codegen
     ScanSourceController,
     PubspecInjectorController,
     SuperAppBuildsController,
+    SuperAppReleasesController,
   ],
   providers: [
     GitIntegrationService,

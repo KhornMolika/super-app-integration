@@ -776,6 +776,36 @@ export class NexusIntegrationService {
   }
 
   /**
+   * Deletes every Super App APK asset stored under superapp/<version>/ in one
+   * of the shared APK repositories (used for explicit build deletion).
+   */
+  async deleteSuperAppBuildArtifacts(
+    repository: 'apk-test-builds' | 'apk-releases',
+    version: string,
+  ): Promise<{ removedCount: number; failed: string[] }> {
+    const normalized = String(version || '').trim();
+    const prefix = `superapp/${normalized}/`;
+    const assets = await this.search('assets', { repository });
+    const matching = assets.filter((asset) => {
+      const assetPath = String(asset.path || '').replace(/^\/+/, '');
+      return assetPath.startsWith(prefix);
+    });
+    let removedCount = 0;
+    const failed: string[] = [];
+    for (const asset of matching) {
+      try {
+        await this.deleteAsset(asset.id);
+        removedCount++;
+      } catch (err: any) {
+        failed.push(
+          `${asset.path || asset.id}: ${err?.message || String(err)}`,
+        );
+      }
+    }
+    return { removedCount, failed };
+  }
+
+  /**
    * Nexus search (components or assets), following continuation tokens.
    * `query` is passed as-is (repository, group, name, ...).
    */
