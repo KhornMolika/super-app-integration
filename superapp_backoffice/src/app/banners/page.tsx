@@ -209,7 +209,10 @@ export default function BannersPage() {
   }, [banners, currentPage, pageSize]);
 
   return (
-    <ProtectedRoute permission="miniapp:read">
+    <ProtectedRoute
+      permission="miniapp:read"
+      requiredRole={['SUPER_ADMIN', 'PLATFORM_ADMIN']}
+    >
       <div className="w-full min-w-0 space-y-6 animate-in fade-in duration-300">
         {/* Header */}
         <PageHeader
