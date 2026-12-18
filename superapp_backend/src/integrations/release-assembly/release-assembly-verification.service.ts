@@ -113,9 +113,10 @@ export class ReleaseAssemblyVerificationService {
 
   private isProtectedActiveApp(app: Partial<MiniApp> | null | undefined): boolean {
     if (!app) return false;
+    // Ignore a stale liveVersionId that no longer points to an ACTIVE version
+    // row; the release planner only bundles apps whose lifecycle is ACTIVE.
     return (
       app.appStatus === AppStatus.LIVE ||
-      Boolean(app.liveVersionId) ||
       String(app.versionStage || '').toUpperCase() === 'ACTIVE' ||
       String(app.lifecycleStatus || '').toUpperCase() === 'ACTIVE' ||
       (Array.isArray(app.versions) && app.versions.some((v) => v?.status === 'ACTIVE'))

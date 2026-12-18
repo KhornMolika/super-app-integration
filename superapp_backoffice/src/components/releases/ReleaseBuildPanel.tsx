@@ -8,7 +8,6 @@ import {
   ShieldIcon,
   XIcon,
 } from '@/components/ui/Icons';
-import { extractReleaseVerificationIssues } from '@/lib/release-assembly.helper';
 
 export interface ReleaseBuildPanelProps {
   gate2Result: any;
@@ -43,7 +42,6 @@ export function ReleaseBuildPanel({
   releaseVersion,
   onDismiss,
 }: ReleaseBuildPanelProps) {
-  const verificationIssues = extractReleaseVerificationIssues(gate2Result);
   const state = statusLabel(gate2Result?.status, releaseBuildStatus);
   const stateTone =
     state === 'Failed'
@@ -52,11 +50,6 @@ export function ReleaseBuildPanel({
         ? 'text-sky-600 dark:text-sky-400'
         : 'text-emerald-700 dark:text-emerald-400';
   const releaseTag = gate2Result?.releaseVersion || releaseVersion;
-  const issueCount =
-    verificationIssues.conflicts.length +
-    verificationIssues.mismatches.length +
-    verificationIssues.skipped.length +
-    verificationIssues.failedApps.length;
 
   return (
     <section
@@ -101,11 +94,6 @@ export function ReleaseBuildPanel({
               Building...
             </span>
           )}
-          {releaseBuildStatus === 'FAILED' && (
-            <span className="text-xs font-medium text-rose-600 dark:text-rose-400">
-              Build failed
-            </span>
-          )}
           {releaseBuildStatus !== 'BUILDING' && (
             <button
               type="button"
@@ -119,39 +107,6 @@ export function ReleaseBuildPanel({
           )}
         </div>
       </div>
-
-      {verificationIssues.hasIssues && (
-        <div className="space-y-2 border-t border-rose-200/70 pt-3 text-xs dark:border-rose-900/60">
-          <div className="flex items-center gap-2 font-medium text-rose-700 dark:text-rose-300">
-            <AlertTriangleIcon className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Verification issues</span>
-            <span className="font-mono text-[11px] tabular-nums text-rose-600/80 dark:text-rose-400/80">
-              {issueCount}
-            </span>
-          </div>
-          <ul className="list-disc space-y-1 pl-5 text-rose-800 dark:text-rose-200">
-            {verificationIssues.conflicts.map((conflict, idx) => (
-              <li key={`conflict-${idx}`}>{conflict}</li>
-            ))}
-            {verificationIssues.mismatches.map((m, idx) => (
-              <li key={`mismatch-${idx}`}>
-                <span className="font-mono font-semibold">{m.packageName}</span>: {m.message}
-              </li>
-            ))}
-            {verificationIssues.failedApps.map((app, idx) => (
-              <li key={app.id || `failed-${idx}`}>
-                <span className="font-mono font-semibold">{app.packageName}</span>
-                {app.version ? ` (${app.version})` : ''}: checksum mismatch
-              </li>
-            ))}
-            {verificationIssues.skipped.map((s, idx) => (
-              <li key={`skipped-${idx}`}>
-                <span className="font-mono font-semibold">{s.appId}</span>: {s.reason}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
 
       {releaseBuildStages && (
         <div className="grid grid-cols-1 gap-4 border-t border-slate-200/80 pt-3 sm:grid-cols-3 dark:border-slate-800">

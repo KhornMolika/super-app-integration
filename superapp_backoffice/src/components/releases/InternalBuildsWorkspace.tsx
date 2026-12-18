@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import Link from 'next/link';
@@ -12,7 +12,7 @@ import { useConfirm } from '@/components/ui/ConfirmationProvider';
 import { Pagination } from '@/components/ui/Pagination';
 import { useAuth } from '@/lib/auth';
 import { forMiniApp, useLiveEvent, useLiveRefresh } from '@/lib/realtime';
-import { isReleaseQueueEligible, resolveMiniAppPackageName, resolveMiniAppReleaseVersion } from '@/lib/release-assembly.helper';
+import { extractReleaseVerificationIssues, isReleaseQueueEligible, resolveMiniAppPackageName, resolveMiniAppReleaseVersion } from '@/lib/release-assembly.helper';
 import { toast } from '@/components/ui/Toast';
 import {
   ArrowRightIcon,
@@ -199,9 +199,19 @@ export function InternalBuildsWorkspace() {
           );
           try {
             const raw = sessionStorage.getItem(RELEASE_ASSEMBLY_STORAGE_KEY);
+            let savedRehydrated = false;
             if (raw) {
               const saved = JSON.parse(raw);
-              if (saved && typeof saved === 'object') {
+              const savedFailed =
+                saved &&
+                typeof saved === 'object' &&
+                (String(saved.releaseBuildStatus || '').toUpperCase() === 'FAILED' ||
+                  saved.gate2Result?.passed === false ||
+                  String(saved.gate2Result?.status || '').toUpperCase() === 'FAILED');
+              if (savedFailed) {
+                sessionStorage.removeItem(RELEASE_ASSEMBLY_STORAGE_KEY);
+              } else if (saved && typeof saved === 'object') {
+                savedRehydrated = true;
                 setGate2Result((prev: any) => prev ?? saved.gate2Result ?? null);
                 if (saved.releaseBuildStages) {
                   setReleaseBuildStages((prev) => prev ?? saved.releaseBuildStages);
@@ -210,7 +220,8 @@ export function InternalBuildsWorkspace() {
                   setReleaseBuildStatus((prev) => prev ?? saved.releaseBuildStatus);
                 }
               }
-            } else if (buildingApp) {
+            }
+            if (!savedRehydrated && buildingApp) {
               const ver =
                 (buildingApp as any)?.integrationConfig?.superAppReleaseVersion ||
                 releaseVersion;
@@ -379,13 +390,37 @@ export function InternalBuildsWorkspace() {
       };
 
       const data = await superAppApi.verifyReleaseAssembly(payload);
+      const buildStarted =
+        Boolean(data?.buildTriggered) || data?.status === 'ASSEMBLY_STARTED';
+      if (!buildStarted && !data?.passed) {
+        setGate2Result(null);
+        setReleaseBuildStages(null);
+        setReleaseBuildStatus(null);
+        setReleaseBuildError(null);
+        try {
+          sessionStorage.removeItem(RELEASE_ASSEMBLY_STORAGE_KEY);
+        } catch {}
+        const issues = extractReleaseVerificationIssues(data);
+        const summary = [
+          ...issues.conflicts,
+          ...issues.mismatches.map((m) => `${m.packageName}: ${m.message}`),
+          ...issues.skipped.map((s) => `${s.appId}: ${s.reason}`),
+          ...issues.failedApps.map(
+            (a) =>
+              `${a.packageName}${a.version ? ` (${a.version})` : ''}: checksum mismatch`,
+          ),
+        ];
+        toast.error(
+          summary.length > 0
+            ? summary.join(' · ')
+            : data?.message || 'Release verification failed.',
+          'Release Verification Failed',
+        );
+        return;
+      }
       setGate2Result(data);
-      const nextStages = data?.buildTriggered ? data.buildStages || null : null;
-      const nextStatus = data?.buildTriggered
-        ? 'BUILDING'
-        : data?.passed
-          ? 'COMPLETED'
-          : 'FAILED';
+      const nextStages = buildStarted ? data.buildStages || null : null;
+      const nextStatus = buildStarted ? 'BUILDING' : 'COMPLETED';
       setReleaseBuildStages(nextStages);
       setReleaseBuildStatus(nextStatus);
       if (data?.buildTriggered) {
@@ -499,32 +534,28 @@ export function InternalBuildsWorkspace() {
 
       <section
         aria-label="Internal release status and actions"
-        className="rounded-2xl border border-slate-200 bg-white px-4 py-4 shadow-xs sm:px-5 dark:border-slate-800 dark:bg-slate-900"
+        className="rounded-2xl border border-slate-200 bg-white px-4 py-3.5 shadow-xs sm:px-5 dark:border-slate-800 dark:bg-slate-900"
       >
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-800/70">
-            <span className="font-medium text-slate-500 dark:text-slate-400">
-              Live official
-            </span>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
+          <span className="inline-flex items-center gap-1.5">
+            <span>Live official:</span>
             <span className="font-mono font-semibold tabular-nums text-slate-900 dark:text-white">
               {officialVer || 'None yet'}
             </span>
           </span>
-          <span className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-800/70">
-            <span className="font-medium text-slate-500 dark:text-slate-400">
-              Eligible MiniApps
-            </span>
+          <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">
+            ·
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span>Eligible MiniApps:</span>
             <span className="font-mono font-semibold tabular-nums text-slate-900 dark:text-white">
               {apps.length}
             </span>
           </span>
         </div>
 
-        <div className="mt-3 space-y-2.5 border-t border-slate-200/80 pt-3 dark:border-slate-800">
+        <div className="mt-3 flex flex-wrap items-start justify-between gap-3 border-t border-slate-200/80 pt-3 dark:border-slate-800">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="mr-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-              Official release
-            </span>
             <label className="flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 transition-colors focus-within:border-brand-500 focus-within:bg-white focus-within:ring-2 focus-within:ring-brand-500/15 dark:border-slate-700 dark:bg-slate-800/80 dark:focus-within:bg-slate-900">
               <TagIcon className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
               <span className="whitespace-nowrap text-[11px] font-medium text-slate-500 dark:text-slate-400">
@@ -550,18 +581,11 @@ export function InternalBuildsWorkspace() {
               <span>{isAssembling ? 'Verifying...' : 'Verify & build official release'}</span>
             </button>
           </div>
-          {isPlatformAdmin && (
-            <div className="flex flex-wrap items-start gap-2 border-t border-slate-200/70 pt-2.5 dark:border-slate-800">
-              <span className="mr-1 pt-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                Test build tools
-              </span>
-              <SuperAppRebuildPanel />
-            </div>
-          )}
+          {isPlatformAdmin && <SuperAppRebuildPanel />}
         </div>
       </section>
 
-      {gate2Result && (
+      {gate2Result && releaseBuildStatus !== 'FAILED' && (
         <ReleaseBuildPanel
           gate2Result={gate2Result}
           releaseBuildStatus={releaseBuildStatus}

@@ -953,6 +953,33 @@ describe('ReleaseAssemblyVerificationService', () => {
       expect(skippedRes.conflicts.some((c) => c.includes('skipped Flutter miniapp'))).toBe(true);
     });
 
+    it('does not treat a DRAFT app with a stale liveVersionId pointing to a PREVIOUS row as active', async () => {
+      const staleApp = {
+        id: 'app-hr',
+        appId: 'fsa_hr_miniapp',
+        name: 'Flutter Artifact',
+        appStatus: AppStatus.DRAFT,
+        liveVersionId: 'v-previous',
+        integrationMethod: 'FLUTTER_PACKAGE',
+        integrationConfig: { sourceType: 'ARTIFACT', packageName: 'fsa_hr_miniapp' },
+        versions: [
+          { id: 'v-working', status: 'READY_TO_PUBLISH' },
+          { id: 'v-previous', status: 'PREVIOUS' },
+        ],
+      };
+      const { svc } = createAuthoritativeService({
+        dbApps: [staleApp],
+        releasePlan: { packages: [], skipped: [], registryDart: '' },
+      });
+
+      const res = await svc.verifyAndAssembleRelease({
+        releaseVersion: '1.0.0',
+        miniApps: [],
+      });
+      expect(res.passed).toBe(true);
+      expect(res.conflicts).toEqual([]);
+    });
+
     it('fails when ARTIFACT version is missing in Nexus (e.g. stale 0.0.2) or Nexus throws, and never queries Nexus for GIT or NATIVE_SDK', async () => {
       const trApp = {
         id: 'app-tr',
