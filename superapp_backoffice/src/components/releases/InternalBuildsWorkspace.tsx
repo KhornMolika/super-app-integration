@@ -453,6 +453,13 @@ export function InternalBuildsWorkspace() {
   };
 
   const handleDeleteBuild = async (build: any) => {
+    if (build.canDelete === false) {
+      toast.error(
+        build.deleteBlockedReason || 'This build cannot be deleted.',
+        'Cannot delete build',
+      );
+      return;
+    }
     const isRelease = build.buildMode === 'release';
     const ok = await confirm({
       title: `Delete ${isRelease ? 'official release' : 'test build'} ${build.version}?`,
@@ -799,14 +806,23 @@ export function InternalBuildsWorkspace() {
                                   <button
                                     type="button"
                                     onClick={() => void handleDeleteBuild(build)}
-                                    disabled={!canDelete || deletingVersion !== null}
+                                    disabled={deletingVersion !== null}
+                                    aria-disabled={!canDelete || deletingVersion !== null || undefined}
                                     title={
                                       canDelete
                                         ? `Delete ${build.version}`
                                         : deleteBlockedReason
                                     }
-                                    aria-label={`Delete build ${build.version}`}
-                                    className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-rose-200 bg-white px-2.5 text-[11px] font-semibold text-rose-700 transition-colors hover:border-rose-300 hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/30 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400 disabled:opacity-100 dark:border-rose-900/60 dark:bg-slate-800 dark:text-rose-300 dark:hover:border-rose-800 dark:hover:bg-rose-950/30 dark:disabled:border-slate-700 dark:disabled:bg-slate-800/60 dark:disabled:text-slate-500"
+                                    aria-label={
+                                      canDelete
+                                        ? `Delete build ${build.version}`
+                                        : `Cannot delete build ${build.version}: ${deleteBlockedReason}`
+                                    }
+                                    className={`inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/30 ${
+                                      !canDelete || deletingVersion !== null
+                                        ? 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-500'
+                                        : 'border-rose-200 bg-white text-rose-700 hover:border-rose-300 hover:bg-rose-50 dark:border-rose-900/60 dark:bg-slate-800 dark:text-rose-300 dark:hover:border-rose-800 dark:hover:bg-rose-950/30'
+                                    }`}
                                   >
                                     <Trash2 className="h-3 w-3" aria-hidden="true" />
                                     <span>
