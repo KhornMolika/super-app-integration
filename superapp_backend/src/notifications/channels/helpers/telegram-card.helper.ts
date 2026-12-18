@@ -9,10 +9,10 @@ export class TelegramCardHelper {
     metadata: TelegramCardMetadata | undefined,
     detailsUrl: string,
   ): { text: string; buttons?: TelegramInlineButton[][] } {
-    const app =
-      model.appName ||
-      miniAppName ||
-      String(metadata?.appName || metadata?.miniAppName || 'MiniApp');
+    const app = this.displayAppName(
+      model.appName || miniAppName || metadata?.appName || metadata?.miniAppName,
+      'MiniApp',
+    );
     const version = String(
       model.appVersion || metadata?.version || metadata?.releaseVersion || '',
     );
@@ -98,15 +98,23 @@ ${blocks.join('\n\n')}
       .replace(/>/g, '&gt;');
   }
 
+  /** Display name for cards: the internal platform build id is not user-facing. */
+  private static displayAppName(value?: unknown, fallback = 'MiniApp'): string {
+    const raw = String(value ?? '').trim();
+    if (!raw) return fallback;
+    return raw.toLowerCase() === 'superapp' ? 'FSA SuperApp' : raw;
+  }
+
   private static buildFailureDiagnosisCard(
     diagnosis: FailureDiagnosis,
     miniAppName: string | undefined,
     metadata: TelegramCardMetadata | undefined,
     detailsUrl: string,
   ): { text: string; buttons?: TelegramInlineButton[][] } {
-    const app =
-      miniAppName ||
-      String(metadata?.appName || metadata?.miniAppName || 'MiniApp');
+    const app = this.displayAppName(
+      miniAppName || metadata?.appName || metadata?.miniAppName,
+      'MiniApp',
+    );
     const version = String(
       metadata?.version || metadata?.releaseVersion || '',
     );
@@ -158,7 +166,7 @@ ${fixes || '• Open the details in Backoffice and retry after checking the logs
     metadata?: TelegramCardMetadata,
     backofficeBaseUrl: string = '',
   ): { text: string; buttons?: TelegramInlineButton[][] } {
-    const appDisplayName = miniAppName || 'SuperApp MiniApp';
+    const appDisplayName = this.displayAppName(miniAppName, 'SuperApp MiniApp');
     const miniAppId = metadata?.miniAppId || metadata?.id;
     const baseUrl = backofficeBaseUrl.replace(/\/+$/, '');
     const detailsUrl = miniAppId
