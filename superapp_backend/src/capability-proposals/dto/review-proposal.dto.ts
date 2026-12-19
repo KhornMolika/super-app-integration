@@ -32,6 +32,11 @@ export class ReviewProposalDto {
   })
   reason?: string;
 
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @IsOptional()
+  capabilityKey?: string;
+
   @IsString()
   @IsOptional()
   targetVersion?: string;

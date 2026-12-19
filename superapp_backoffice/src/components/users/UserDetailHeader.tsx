@@ -241,83 +241,71 @@ export function UserDetailHeader({
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-y-5 gap-x-8">
-                {/* 1. Role Authority */}
-                <div className="space-y-1.5">
-                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tracking-wide block">Role Authority</span>
+                {/* 1. Role */}
+                <div className="space-y-1">
+                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400 block">Role</span>
                   <div>
-                    <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs sm:text-sm font-semibold border ${roleTheme.badge}`}>
+                    <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold border ${roleTheme.badge}`}>
                       <ShieldCheckIcon className="w-3.5 h-3.5" />
                       <span>{roleTheme.label}</span>
                     </span>
                   </div>
                 </div>
 
-                {/* 2. Member Status */}
-                <div className="space-y-1.5">
-                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tracking-wide block">Member Status</span>
+                {/* 2. Status */}
+                <div className="space-y-1">
+                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400 block">Status</span>
                   <div className="flex items-center gap-2 font-semibold text-xs sm:text-sm text-slate-800 dark:text-slate-200 leading-normal">
                     <span className={`w-2 h-2 rounded-full ${isActive ? 'bg-emerald-500' : isUnverified ? 'bg-sky-500 animate-pulse' : isPending ? 'bg-amber-500 animate-pulse' : 'bg-slate-400'}`} />
-                    <span>{isActive ? 'Active Member' : isUnverified ? 'Unverified Email (Pending)' : isPending ? 'Pending Approval' : 'Inactive'}</span>
+                    <span>{isActive ? 'Active' : isUnverified ? 'Unverified email' : isPending ? 'Pending approval' : 'Inactive'}</span>
                   </div>
                 </div>
 
-                {/* 3. Position / Designation */}
-                <div className="space-y-1.5">
-                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tracking-wide block">Position / Designation</span>
-                  <div className="font-semibold text-xs sm:text-sm text-slate-800 dark:text-slate-200 leading-normal truncate" title={user.position || roleTheme.label || 'N/A'}>
-                    {user.position || (isConsumer ? 'Mobile App User' : roleTheme.label) || <span className="text-slate-400 font-normal italic">Unassigned</span>}
+                {/* 3. Position */}
+                <div className="space-y-1">
+                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400 block">Position</span>
+                  <div className="font-semibold text-xs sm:text-sm text-slate-800 dark:text-slate-200 leading-normal truncate" title={user.position || roleTheme.label || '—'}>
+                    {user.position || (isConsumer ? 'Mobile App User' : roleTheme.label) || '—'}
                   </div>
                 </div>
 
-                {/* 4. Staff ID / External Ref */}
-                <div className="space-y-1.5">
-                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tracking-wide block">Staff ID / External Ref</span>
-                  <div>
-                    {user.staffId || user.externalId ? (
-                      <span className="font-mono font-bold px-2 py-0.5 rounded-md text-xs sm:text-sm bg-slate-100 dark:bg-slate-800 text-brand-600 dark:text-brand-400 border border-slate-200 dark:border-slate-700 inline-block">
-                        {user.staffId || user.externalId}
-                      </span>
-                    ) : isConsumer ? (
-                      <span className="text-sm font-semibold text-slate-400 select-none">—</span>
-                    ) : (
-                      <span className="text-xs sm:text-sm text-slate-400 font-normal italic">Not Assigned</span>
-                    )}
+                {/* 4. Staff ID */}
+                <div className="space-y-1">
+                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400 block">Staff ID</span>
+                  <div className="font-mono tabular-nums font-semibold text-xs sm:text-sm text-slate-800 dark:text-slate-200">
+                    {user.staffId || user.externalId || '—'}
                   </div>
                 </div>
 
-                {/* 5. Contact Phone */}
-                <div className="space-y-1.5">
-                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tracking-wide block">Contact Phone</span>
-                  <div className="font-semibold text-xs sm:text-sm text-slate-800 dark:text-slate-200 leading-normal">
-                    {user.phoneNumber ? (
-                      <span className="font-mono text-slate-800 dark:text-slate-200">{user.phoneNumber}</span>
-                    ) : (
-                      <span className="text-slate-400 font-normal italic">Not Configured</span>
-                    )}
+                {/* 5. Phone */}
+                <div className="space-y-1">
+                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400 block">Phone</span>
+                  <div className="font-mono tabular-nums font-semibold text-xs sm:text-sm text-slate-800 dark:text-slate-200 leading-normal">
+                    {user.phoneNumber || '—'}
                   </div>
                 </div>
 
-                {/* 6. Authentication Source */}
-                <div className="space-y-1.5">
-                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tracking-wide block">Authentication Source</span>
-                  <div className="font-semibold text-xs sm:text-sm text-slate-800 dark:text-slate-200 leading-normal truncate" title={user.externalId || 'Internal Platform User'}>
-                    {user.externalId ? `SSO: ${user.externalId}` : 'Internal Platform User'}
+                {/* 6. Auth source */}
+                <div className="space-y-1">
+                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400 block">Auth source</span>
+                  <div className="font-semibold text-xs sm:text-sm text-slate-800 dark:text-slate-200 leading-normal truncate" title={user.externalId || 'Internal'}>
+                    {user.externalId ? `SSO: ${user.externalId}` : 'Internal'}
                   </div>
                 </div>
 
-                {/* 7. Registered Date */}
-                <div className="space-y-1.5">
-                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tracking-wide block">Registered Date</span>
-                  <div className="font-semibold text-xs sm:text-sm text-slate-800 dark:text-slate-200 leading-normal">
-                    {formattedCreated}
+                {/* 7. Registered */}
+                <div className="space-y-1">
+                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400 block">Registered</span>
+                  <div className="font-semibold tabular-nums text-xs sm:text-sm text-slate-800 dark:text-slate-200 leading-normal">
+                    {formattedCreated === 'N/A' ? '—' : formattedCreated}
                   </div>
                 </div>
 
-                {/* 8. Last Modified */}
-                <div className="space-y-1.5">
-                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tracking-wide block">Last Modified</span>
-                  <div className="font-semibold text-xs sm:text-sm text-slate-800 dark:text-slate-200 leading-normal">
-                    {formattedUpdated}
+                {/* 8. Last modified */}
+                <div className="space-y-1">
+                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400 block">Last modified</span>
+                  <div className="font-semibold tabular-nums text-xs sm:text-sm text-slate-800 dark:text-slate-200 leading-normal">
+                    {formattedUpdated === 'N/A' ? '—' : formattedUpdated}
                   </div>
                 </div>
               </div>
@@ -327,63 +315,55 @@ export function UserDetailHeader({
             <div className="pt-5 border-t border-slate-100 dark:border-slate-800 space-y-4">
               <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
                 <BuildingIcon className="w-3.5 h-3.5 text-slate-400" />
-                <span>Organization Information</span>
+                <span>Organization</span>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-y-4 gap-x-8">
                 {/* 1. Organization */}
-                <div className="space-y-1.5">
-                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tracking-wide block">Organization</span>
+                <div className="space-y-1">
+                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400 block">Organization</span>
                   <div>
                     {user.organization ? (
                       <Link
                         href={`/organizations/${user.organization.id}`}
-                        className="text-brand-600 dark:text-brand-400 hover:underline font-semibold text-xs sm:text-sm leading-normal truncate block"
+                        className="text-brand-600 dark:text-brand-400 hover:underline font-semibold text-xs sm:text-sm leading-snug break-words block"
                         title={user.organization.name}
                       >
                         {user.organization.name}
                       </Link>
-                    ) : isConsumer ? (
-                      <span className="text-sm font-semibold text-slate-400 select-none">—</span>
                     ) : (
-                      <span className="text-xs sm:text-sm text-slate-500 italic">Independent</span>
+                      <span className="text-xs sm:text-sm font-semibold text-slate-500 dark:text-slate-400">—</span>
                     )}
                   </div>
                 </div>
 
-                {/* 2. Regulatory Code */}
-                <div className="space-y-1.5">
-                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tracking-wide block">Regulatory Code</span>
-                  <div>
-                    {user.organization?.code ? (
-                      <span className="font-mono font-bold px-2 py-0.5 rounded-md text-xs sm:text-sm bg-slate-100 dark:bg-slate-800 text-sky-600 dark:text-sky-400 border border-slate-200 dark:border-slate-700 inline-block">
-                        {user.organization.code}
-                      </span>
-                    ) : (
-                      <span className="text-xs sm:text-sm text-slate-400 font-normal italic">N/A</span>
-                    )}
+                {/* 2. Org code */}
+                <div className="space-y-1">
+                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400 block">Org code</span>
+                  <div className="font-mono font-semibold text-xs sm:text-sm text-slate-800 dark:text-slate-200">
+                    {user.organization?.code || '—'}
                   </div>
                 </div>
 
-                {/* 3. Regulatory Authority */}
-                <div className="space-y-1.5">
-                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tracking-wide block">Regulatory Authority</span>
-                  <div className="font-semibold text-xs sm:text-sm text-slate-800 dark:text-slate-200 leading-normal truncate" title={user.organization?.parentAuthority || 'N/A'}>
-                    {user.organization?.parentAuthority || 'N/A'}
+                {/* 3. Authority */}
+                <div className="space-y-1">
+                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400 block">Authority</span>
+                  <div className="font-semibold text-xs sm:text-sm text-slate-800 dark:text-slate-200 leading-snug break-words" title={user.organization?.parentAuthority || '—'}>
+                    {user.organization?.parentAuthority || '—'}
                   </div>
                 </div>
 
-                {/* 4. Org Tenancy Status */}
-                <div className="space-y-1.5">
-                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tracking-wide block">Org Tenancy Status</span>
+                {/* 4. Org status */}
+                <div className="space-y-1">
+                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400 block">Org status</span>
                   <div className="font-medium text-xs sm:text-sm text-slate-800 dark:text-slate-200 leading-normal">
                     {user.organization ? (
                       <span className="inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
                         <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                        <span>{user.organization.status || 'Active Tenant'}</span>
+                        <span>{user.organization.status || 'Active'}</span>
                       </span>
                     ) : (
-                      <span className="text-slate-400 font-normal italic">Unassigned</span>
+                      <span className="text-slate-500 dark:text-slate-400">—</span>
                     )}
                   </div>
                 </div>

@@ -10,6 +10,7 @@ import { useAuth } from '@/lib/auth';
 import { useCapabilityView } from '@/components/capabilities/capability-view';
 import { toast } from '@/components/ui/Toast';
 import { Button, Input, Label, Textarea } from '@/components/ui/inputs';
+import { CleanDropdown } from '@/components/ui/CleanDropdown';
 import {
   permissionsApi,
   Permission,
@@ -27,7 +28,6 @@ import {
 } from '@/lib/capability-methods';
 import { AppLogoAvatar } from '@/components/ui/AppLogoAvatar';
 import { miniAppPath } from '@/lib/miniapp-routes';
-import { CreateProposalModal } from '@/components/capabilities/CreateProposalModal';
 import {
   Copy,
   Check,
@@ -40,15 +40,65 @@ import {
   ExternalLink,
   Edit3,
   GitPullRequest,
-  CheckCircle2,
   AlertCircle,
   FileCode,
   Search,
   X,
+  ChevronDown,
+  Archive,
+  RotateCcw,
+  Power,
 } from 'lucide-react';
 import { Pagination } from '@/components/ui/Pagination';
+import { ActionMenu } from '@/components/ui/ActionMenu';
 import { copyText } from '@/lib/clipboard';
 import { useLiveRefresh } from '@/lib/realtime';
+import {
+  buildDetectionRulesPayload,
+  formatCapabilityCategory,
+  getCapabilityCategoryOptions,
+  normalizeCapabilityCategory,
+  parseCsvList,
+  validatePubspecPackages,
+  validateVersionRange,
+} from '@/lib/capability-form.util';
+
+function appStatusPill(app: MiniApp): { label: string; className: string } {
+  const raw = String(app.appStatus || app.status || app.lifecycleStatus || 'ACTIVE').toUpperCase();
+  const label =
+    raw === 'LIVE'
+      ? 'Live'
+      : raw
+          .replace(/_/g, ' ')
+          .toLowerCase()
+          .replace(/\b\w/g, (c) => c.toUpperCase());
+  if (raw === 'LIVE' || raw === 'ACTIVE') {
+    return {
+      label,
+      className:
+        'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300',
+    };
+  }
+  if (raw.includes('FAIL') || raw === 'SUSPENDED' || raw === 'ARCHIVED') {
+    return {
+      label,
+      className:
+        'border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300',
+    };
+  }
+  if (raw === 'DRAFT' || raw.includes('PENDING') || raw.includes('REVIEW') || raw.includes('TEST')) {
+    return {
+      label,
+      className:
+        'border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300',
+    };
+  }
+  return {
+    label,
+    className:
+      'border-slate-200 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300',
+  };
+}
 
 export default function CapabilityDetailPage({
   params,
@@ -63,19 +113,26 @@ export default function CapabilityDetailPage({
   const view = useCapabilityView();
   const canManage = view.canEditCatalog;
 
-  const [activeTab, setActiveTab] = useState<string>(
-    () => searchParams.get('tab') || 'specs'
-  );
+  const [activeTab, setActiveTab] = useState<string>(() => {
+    const fromUrl = searchParams.get('tab');
+    return fromUrl === 'config' ? 'specs' : fromUrl || 'specs';
+  });
 
   useEffect(() => {
-    const fromUrl = searchParams.get('tab') || 'specs';
-    setActiveTab((prev) => (prev !== fromUrl ? fromUrl : prev));
-  }, [searchParams]);
+    const fromUrl = searchParams.get('tab');
+    if (fromUrl === 'config') {
+      router.replace(`/capabilities/${id}/governance`);
+      return;
+    }
+    const next = fromUrl || 'specs';
+    setActiveTab((prev) => (prev !== next ? next : prev));
+  }, [searchParams, router, id]);
 
   useEffect(() => {
     const handlePopState = () => {
       const urlParams = new URLSearchParams(window.location.search);
-      setActiveTab(urlParams.get('tab') || 'specs');
+      const tab = urlParams.get('tab');
+      setActiveTab(tab === 'config' || !tab ? 'specs' : tab);
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
@@ -84,44 +141,20 @@ export default function CapabilityDetailPage({
   const [capability, setCapability] = useState<Permission | null>(null);
   const [associatedApps, setAssociatedApps] = useState<MiniApp[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [selectedMethod, setSelectedMethod] =
-    useState<Exclude<IntegrationMethodOption, 'ALL'>>('WEBVIEW');
+    useState<Exclude<IntegrationMethodOption, 'ALL'>>(() => {
+      const fromUrl = String(searchParams.get('method') || '').toUpperCase();
+      return fromUrl === 'FLUTTER_PACKAGE' || fromUrl === 'NATIVE_SDK' || fromUrl === 'WEBVIEW'
+        ? (fromUrl as Exclude<IntegrationMethodOption, 'ALL'>)
+        : 'WEBVIEW';
+    });
 
   // Associated MiniApps Tab State
   const [appsPage, setAppsPage] = useState(1);
-  const [appsPageSize, setAppsPageSize] = useState(6);
+  const [appsPageSize, setAppsPageSize] = useState(10);
   const [appsSearchQuery, setAppsSearchQuery] = useState('');
-
-  // Edit State
-  const [isEditing, setIsEditing] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [editForm, setEditForm] = useState<Partial<Permission>>({});
-  const [metadataText, setMetadataText] = useState('{}');
-  const [savingAllowlist, setSavingAllowlist] = useState(false);
-
-  const handleToggleAllowlist = async (currentAllowed: boolean) => {
-    if (!capability) return;
-    const next = !currentAllowed;
-    setSavingAllowlist(true);
-    setCapability((prev) => (prev ? { ...prev, isAllowed: next } : prev));
-    try {
-      await permissionsApi.toggleAllowed(capability.id, next);
-      toast.success(
-        next
-          ? 'Capability allowed for MiniApp integration.'
-          : 'Capability disallowed (quarantined by host policy).'
-      );
-    } catch (err: any) {
-      setCapability((prev) => (prev ? { ...prev, isAllowed: currentAllowed } : prev));
-      toast.error(err?.message || 'Failed to update host allowlist policy.');
-    } finally {
-      setSavingAllowlist(false);
-    }
-  };
-
-  // Proposal Modal State
-  const [isProposalModalOpen, setIsProposalModalOpen] = useState(false);
 
   const handleTabChange = (tab: string) => {
     if (tab === activeTab) return;
@@ -145,12 +178,7 @@ export default function CapabilityDetailPage({
     setTimeout(() => setCopiedKey(null), 1500);
   };
 
-  // Fetch Capability Details & Associated Mini-Apps. Live refreshes are quiet
-  // and leave an open edit form alone.
-  const editingRef = useRef(isEditing);
-  useEffect(() => {
-    editingRef.current = isEditing;
-  }, [isEditing]);
+  // Fetch Capability Details & Associated Mini-Apps. Live refreshes are quiet.
   const loadData = useCallback(
     async (quiet?: boolean) => {
       try {
@@ -162,10 +190,7 @@ export default function CapabilityDetailPage({
 
         const capData = unwrapItem<Permission>(capRes) || (capRes as any);
         setCapability(capData);
-        if (!editingRef.current) {
-          setEditForm(capData);
-          setMetadataText(JSON.stringify(capData.metadata || {}, null, 2));
-        }
+        setLoadError(null);
 
         // Find associated mini apps by permission key
         const allApps = unwrapData<MiniApp>(appsRes);
@@ -186,6 +211,7 @@ export default function CapabilityDetailPage({
         setAssociatedApps(matching);
       } catch (err: any) {
         console.error('Failed to load capability details:', err);
+        setLoadError(err?.message || 'Could not load capability details.');
         toast.error('Failed to load capability details.');
       } finally {
         setLoading(false);
@@ -197,50 +223,6 @@ export default function CapabilityDetailPage({
     loadData();
   }, [loadData]);
   useLiveRefresh(['capability', 'proposal', 'miniapp'], () => loadData(true));
-
-  // Handle Save Edits
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!canManage || !capability) return;
-
-    let parsedMetadata = null;
-    if (metadataText.trim()) {
-      try {
-        parsedMetadata = JSON.parse(metadataText);
-      } catch {
-        toast.error('Invalid JSON structure in metadata field.');
-        return;
-      }
-    }
-
-    try {
-      setSaving(true);
-      const updated = await permissionsApi.update(capability.id, {
-        name: editForm.name,
-        description: editForm.description,
-        category: editForm.category,
-        isActive: editForm.isActive,
-        isAllowed: editForm.isAllowed,
-        isDeprecated: editForm.isDeprecated,
-        minSuperAppVersion: editForm.minSuperAppVersion,
-        maxSuperAppVersion: editForm.maxSuperAppVersion,
-        aliases: editForm.aliases || [],
-        detectionRules: editForm.detectionRules || {},
-        storeMapping: editForm.storeMapping || {},
-        metadata: parsedMetadata,
-      });
-
-      const unwrapped = unwrapItem<Permission>(updated) || (updated as any);
-      setCapability(unwrapped);
-      setEditForm(unwrapped);
-      setIsEditing(false);
-      toast.success('Capability configuration updated successfully!');
-    } catch (err: any) {
-      toast.error(err.message || 'Failed to update capability configuration.');
-    } finally {
-      setSaving(false);
-    }
-  };
 
   const visual = useMemo(() => {
     if (!capability) return null;
@@ -312,9 +294,50 @@ export default function CapabilityDetailPage({
 
   if (loading) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-[50vh] gap-3">
-        <Smartphone className="w-8 h-8 text-brand-600 animate-pulse" />
-        <span className="text-sm font-medium text-slate-500">Loading capability details...</span>
+      <div className="w-full min-w-0 space-y-6 pb-16 animate-pulse" aria-label="Loading capability details">
+        <div className="h-4 w-56 rounded bg-slate-200 dark:bg-slate-800" />
+        <div className="h-28 rounded-2xl border border-slate-200/80 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex items-center gap-4">
+            <div className="h-14 w-14 rounded-2xl bg-slate-200 dark:bg-slate-800" />
+            <div className="space-y-2">
+              <div className="h-5 w-48 rounded bg-slate-200 dark:bg-slate-800" />
+              <div className="h-3 w-32 rounded bg-slate-100 dark:bg-slate-800/70" />
+            </div>
+          </div>
+        </div>
+        <div className="h-72 rounded-2xl border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900" />
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+          <div className="h-64 rounded-2xl border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900" />
+          <div className="h-64 rounded-2xl border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900" />
+        </div>
+      </div>
+    );
+  }
+
+  if (loadError && !capability) {
+    return (
+      <div className="max-w-md mx-auto py-16 text-center space-y-4">
+        <div className="w-16 h-16 rounded-full bg-rose-50 dark:bg-rose-950/40 flex items-center justify-center mx-auto">
+          <AlertCircle className="w-8 h-8 text-rose-500" />
+        </div>
+        <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">
+          Couldn&apos;t load capability details
+        </h2>
+        <p className="text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
+          {loadError}
+        </p>
+        <div className="flex items-center justify-center gap-2 pt-2">
+          <Button onClick={() => void loadData()} className="font-semibold text-xs">
+            Retry
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() => router.push('/capabilities')}
+            className="font-semibold text-xs"
+          >
+            Back to Capabilities
+          </Button>
+        </div>
       </div>
     );
   }
@@ -326,7 +349,7 @@ export default function CapabilityDetailPage({
           <AlertCircle className="w-8 h-8 text-rose-500" />
         </div>
         <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">Capability Not Found</h2>
-        <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+        <p className="text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
           The requested platform capability definition &ldquo;{id}&rdquo; does not exist or has been removed from the registry.
         </p>
         <Button onClick={() => router.push('/capabilities')} className="mt-2 font-semibold text-xs">
@@ -338,9 +361,46 @@ export default function CapabilityDetailPage({
 
   const Icon = visual.Icon;
   const meta = (capability.metadata || {}) as any;
-  const providerPackage = meta.providerPackage || capability.key;
-  const requiredPermissions = meta.requiredPermissions || [capability.key];
+  const providerPackage =
+    meta.providerPackage || (capability as any).providerPackage || '—';
+  const requiredPermissions: string[] = Array.isArray(meta.requiredPermissions)
+    ? meta.requiredPermissions
+    : Array.isArray((capability as any).requiredPermissions)
+      ? (capability as any).requiredPermissions
+      : [];
+  const implementationType =
+    meta.implementationType || (capability as any).implementationType || '—';
+  const capabilityArchived = Boolean(
+    capability.isArchived || (capability.metadata as any)?.archivedAt,
+  );
   const isActive = capability.isActive !== false;
+  const isDeprecated = Boolean(capability.isDeprecated);
+  const registryStatus = capabilityArchived
+    ? 'Archived'
+    : !isActive
+      ? 'Disabled'
+      : isDeprecated
+        ? 'Deprecated'
+        : 'Active';
+  const statusPillClass =
+    registryStatus === 'Active'
+      ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/20'
+      : registryStatus === 'Deprecated'
+        ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300 border-amber-200 dark:border-amber-800'
+        : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 border-slate-200 dark:border-slate-700';
+  const statusDotClass =
+    registryStatus === 'Active'
+      ? 'bg-emerald-500'
+      : registryStatus === 'Deprecated'
+        ? 'bg-amber-500'
+        : 'bg-slate-400';
+  const introducedVersion = String(capability.introducedInVersion || '1.0.0').replace(/^v/i, '');
+  const deprecatedVersion = capability.deprecatedInVersion
+    ? String(capability.deprecatedInVersion).replace(/^v/i, '')
+    : null;
+  const effectiveTab = activeTab === 'apps' ? 'apps' : 'specs';
+  const selectedMethodLabel =
+    INTEGRATION_METHOD_CONFIGS[selectedMethod]?.shortLabel || 'SDK';
 
   return (
     <ProtectedRoute permission="permission:read">
@@ -360,12 +420,8 @@ export default function CapabilityDetailPage({
               {capability.name}
             </span>
             <span className="text-slate-300 dark:text-slate-700">/</span>
-            <span className="text-brand-600 dark:text-brand-400 font-bold capitalize">
-              {activeTab === 'specs'
-                ? 'Runtime & Bridge Specs'
-                : activeTab === 'apps'
-                ? view.text.appsUsingIt
-                : 'Governance & Edit'}
+            <span className="text-brand-600 dark:text-brand-400 font-bold">
+              {effectiveTab === 'specs' ? 'Specs & SDK' : view.text.appsUsingIt}
             </span>
           </div>
         </div>
@@ -391,31 +447,30 @@ export default function CapabilityDetailPage({
                   type="button"
                   onClick={() => handleCopy(capability.key || '', 'Capability Key')}
                   title="Click to copy unique key"
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-mono font-medium text-slate-500 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-400 border border-slate-200 dark:border-slate-700 transition-colors cursor-pointer"
+                  aria-label={`Copy capability key ${capability.key || ''}`}
+                  className="inline-flex min-h-7 items-center gap-1 rounded-md border border-slate-200 bg-slate-100 px-2.5 py-1 font-mono text-xs font-medium text-slate-500 transition-colors hover:bg-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-slate-700 cursor-pointer"
                 >
                   <span>#{capability.key}</span>
-                  <Copy className="w-3 h-3 opacity-60" />
+                  {copiedKey === 'Capability Key' ? (
+                    <Check className="w-3 h-3 text-emerald-500" />
+                  ) : (
+                    <Copy className="w-3 h-3 opacity-60" />
+                  )}
                 </button>
 
                 {/* Status Pill */}
                 <span
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold border ${
-                    isActive
-                      ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/20'
-                      : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
-                  }`}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold border ${statusPillClass}`}
                 >
-                  <span
-                    className={`w-1.5 h-1.5 rounded-full ${isActive ? 'bg-emerald-500' : 'bg-slate-400'}`}
-                  />
-                  <span>{isActive ? 'Active in Shell' : 'Deprecated'}</span>
+                  <span className={`w-1.5 h-1.5 rounded-full ${statusDotClass}`} />
+                  <span>{registryStatus}</span>
                 </span>
 
                 {/* Category Pill */}
                 <span
                   className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-semibold ${visual.pillBgColor} ${visual.badgeTextColor} border ${visual.borderColor}`}
                 >
-                  <span>{visual.category}</span>
+                  <span>{formatCapabilityCategory(capability.category)}</span>
                 </span>
               </div>
             </div>
@@ -423,79 +478,94 @@ export default function CapabilityDetailPage({
 
           {/* Right: Actions */}
           <div className="flex items-center gap-2.5 shrink-0 self-start lg:self-center flex-wrap">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() =>
-                handleCopy(
-                  activeMethodSyntax?.full || jsBridgeMethod,
-                  'Capability Method Call'
-                )
-              }
-              className="text-xs font-semibold gap-1.5 rounded-xl cursor-pointer shadow-xs"
-            >
-              {copiedKey === 'Capability Method Call' ? (
-                <Check className="w-4 h-4 text-emerald-500" />
-              ) : (
-                <Copy className="w-4 h-4 text-slate-500" />
-              )}
-              <span>Copy SDK Call</span>
-            </Button>
-
-            {view.canRequest && (
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={() => setIsProposalModalOpen(true)}
-                className="text-xs font-semibold gap-1.5 rounded-xl cursor-pointer shadow-xs"
+            {canManage ? (
+              <Link
+                href={`/capabilities/${id}/governance`}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-brand-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-brand-700"
+              >
+                <Edit3 className="w-4 h-4" />
+                <span>Manage capability</span>
+              </Link>
+            ) : view.canRequest ? (
+              <Link
+                href="/capabilities?tab=proposals&request=1"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-brand-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-brand-700"
               >
                 <GitPullRequest className="w-4 h-4" />
                 <span>{view.text.requestChangeButton}</span>
-              </Button>
-            )}
+              </Link>
+            ) : null}
 
-            {canManage && (
-              <Button
-                variant={activeTab === 'config' ? 'secondary' : 'outline'}
-                size="sm"
-                onClick={() => {
-                  if (activeTab === 'config') {
-                    setIsEditing(!isEditing);
-                  } else {
-                    setIsEditing(true);
-                    handleTabChange('config');
-                  }
-                }}
-                className="text-xs font-semibold gap-1.5 rounded-xl cursor-pointer shadow-xs"
-              >
-                <Edit3 className="w-4 h-4" />
-                <span>{activeTab === 'config' && isEditing ? 'Editing Config' : 'Edit Config'}</span>
-              </Button>
-            )}
+            <ActionMenu
+              ariaLabel="Capability actions"
+              triggerClassName="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+              align="right"
+              items={[
+                {
+                  label: `Copy ${selectedMethodLabel} call`,
+                  icon: <Copy className="h-3.5 w-3.5" />,
+                  onClick: () =>
+                    handleCopy(
+                      activeMethodSyntax?.full || jsBridgeMethod,
+                      'Capability Method Call',
+                    ),
+                },
+                ...(canManage && view.canRequest
+                  ? [
+                      {
+                        label: view.text.requestChangeButton,
+                        href: '/capabilities?tab=proposals&request=1',
+                        icon: <GitPullRequest className="h-3.5 w-3.5" />,
+                      },
+                    ]
+                  : []),
+              ]}
+            />
           </div>
         </div>
 
-        {/* Mobile-Only Tab Switcher (Desktop tabs are navigated via Sidebar) */}
-        <div className="lg:hidden border-b border-slate-200 dark:border-slate-800">
-          <nav className="flex space-x-6 overflow-x-auto no-scrollbar" aria-label="Capability tabs">
+        {capabilityArchived && (
+          <div className="flex flex-col gap-3 rounded-xl border border-amber-200/80 bg-amber-50/80 px-4 py-3 text-xs text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/30 dark:text-amber-200 sm:flex-row sm:items-center sm:justify-between">
+            <span>
+              <strong>Archived capability.</strong> It is hidden from the active catalog and blocked for MiniApps. History is preserved.
+            </span>
+            {canManage && (
+              <Link
+                href={`/capabilities/${id}/governance`}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-800 transition-colors hover:bg-amber-50 dark:border-amber-800 dark:bg-slate-900 dark:text-amber-200 dark:hover:bg-amber-950/30"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span>Manage &amp; restore</span>
+              </Link>
+            )}
+          </div>
+        )}
+
+        {/* Inline Capability Tabs */}
+        <div className="border-b border-slate-200 dark:border-slate-800">
+          <nav className="flex space-x-6 overflow-x-auto no-scrollbar" aria-label="Capability tabs" role="tablist">
             <button
               type="button"
+              role="tab"
+              aria-selected={effectiveTab === 'specs'}
               onClick={() => handleTabChange('specs')}
               className={`group inline-flex items-center gap-2 py-3 px-1 border-b-2 font-medium text-xs whitespace-nowrap cursor-pointer transition-all duration-200 ease-out active:scale-[0.98] ${
-                activeTab === 'specs'
+                effectiveTab === 'specs'
                   ? 'border-brand-600 text-brand-600 dark:border-brand-400 dark:text-brand-400 font-bold'
                   : 'border-transparent text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-300'
               }`}
             >
               <Code2 className="w-4 h-4" />
-              <span>Runtime & Bridge Specs</span>
+              <span>Specs &amp; SDK</span>
             </button>
 
             <button
               type="button"
+              role="tab"
+              aria-selected={effectiveTab === 'apps'}
               onClick={() => handleTabChange('apps')}
               className={`group inline-flex items-center gap-2 py-3 px-1 border-b-2 font-medium text-xs whitespace-nowrap cursor-pointer transition-all ${
-                activeTab === 'apps'
+                effectiveTab === 'apps'
                   ? 'border-brand-600 text-brand-600 dark:border-brand-400 dark:text-brand-400 font-bold'
                   : 'border-transparent text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-300'
               }`}
@@ -504,7 +574,7 @@ export default function CapabilityDetailPage({
               <span>{view.text.appsUsingIt}</span>
               <span
                 className={`ml-1 px-1.5 py-0.5 rounded-full text-xs font-bold ${
-                  activeTab === 'apps'
+                  effectiveTab === 'apps'
                     ? 'bg-brand-50 text-brand-600 dark:bg-brand-500/20 dark:text-brand-300'
                     : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
                 }`}
@@ -512,36 +582,21 @@ export default function CapabilityDetailPage({
                 {associatedApps.length}
               </span>
             </button>
-
-            {canManage && (
-              <button
-                type="button"
-                onClick={() => handleTabChange('config')}
-                className={`group inline-flex items-center gap-2 py-3 px-1 border-b-2 font-medium text-xs whitespace-nowrap cursor-pointer transition-all ${
-                  activeTab === 'config'
-                    ? 'border-brand-600 text-brand-600 dark:border-brand-400 dark:text-brand-400 font-bold'
-                    : 'border-transparent text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-300'
-                }`}
-              >
-                <Shield className="w-4 h-4" />
-                <span>Governance & Edit</span>
-              </button>
-            )}
           </nav>
         </div>
 
         {/* Tab Panels with Smooth Enter Animation */}
-        <div key={activeTab} className="tab-panel-enter">
+        <div key={effectiveTab} className="tab-panel-enter">
         {/* Tab 1: Runtime & Bridge Specifications */}
-        {activeTab === 'specs' && (
+        {effectiveTab === 'specs' && (
           <div className="space-y-6">
             {/* Description & Overview */}
             <div className="p-5 sm:p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm space-y-3">
               <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
                 <FileCode className="w-4 h-4 text-brand-500" />
-                <span>Capability Purpose & Architectural Role</span>
+                <span>Overview</span>
               </h3>
-              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+              <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
                 {capability.description ||
                   'Enables sandboxed MiniApps to securely access hardware sensors, cryptographic hardware, or host shell services through the native bridge.'}
               </p>
@@ -552,13 +607,12 @@ export default function CapabilityDetailPage({
               {/* Method Selector Tabs Header */}
               <div className="p-3 sm:px-6 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200/80 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 {/* Method Tabs */}
-                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar" role="tablist" aria-label="Integration method">
                   {(
                     [
                       'WEBVIEW',
                       'FLUTTER_PACKAGE',
                       'NATIVE_SDK',
-                      'DEEP_LINK',
                     ] as const
                   ).map((m) => {
                     const cfg = INTEGRATION_METHOD_CONFIGS[m];
@@ -567,8 +621,10 @@ export default function CapabilityDetailPage({
                       <button
                         key={m}
                         type="button"
+                        role="tab"
+                        aria-selected={isSelected}
                         onClick={() => setSelectedMethod(m)}
-                        className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all duration-200 ease-out active:scale-[0.98] cursor-pointer whitespace-nowrap ${
+                        className={`min-h-9 px-3 py-2 rounded-lg text-xs font-semibold transition-all duration-200 ease-out active:scale-[0.98] cursor-pointer whitespace-nowrap ${
                           isSelected
                             ? `${cfg.badgeColor.bg} ${cfg.badgeColor.text} ${cfg.badgeColor.border} border shadow-xs`
                             : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/60'
@@ -613,169 +669,94 @@ export default function CapabilityDetailPage({
 
             {/* Technical Specifications Grid */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {/* Card 1: Native Host Dependencies */}
+              {/* Card 1: Host Requirements */}
               <div className="p-5 sm:p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm space-y-4">
                 <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
                   <Package className="w-4 h-4 text-sky-500" />
-                  <span>Native Host Dependencies</span>
+                  <span>Host Requirements</span>
                 </h3>
 
-                <div className="space-y-3 text-xs">
-                  {/* SuperAdmin Host Allowlist Decision */}
-                  <div className="flex items-center justify-between py-2.5 border-b border-slate-100 dark:border-slate-800">
-                    <div>
-                      <span className="font-semibold text-slate-800 dark:text-slate-200 block">Host Allowlist Policy</span>
-                      <span className="text-xs text-slate-500 dark:text-slate-400 block mt-0.5">
-                        Authorizes MiniApps to declare and bind this capability during security scans.
-                      </span>
-                    </div>
-
-                    <div className="flex items-center gap-2.5 shrink-0">
-                      {canManage && (
-                        <button
-                          type="button"
-                          disabled={savingAllowlist}
-                          onClick={() => handleToggleAllowlist(capability.isAllowed !== false)}
-                          className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-brand-500/20 ${
-                            capability.isAllowed !== false
-                              ? 'bg-emerald-600 dark:bg-emerald-500'
-                              : 'bg-slate-300 dark:bg-slate-700'
-                          } ${savingAllowlist ? 'opacity-50 cursor-not-allowed' : ''}`}
-                          title={`Click to ${capability.isAllowed !== false ? 'disallow' : 'allow'} this capability`}
-                        >
-                          <span
-                            className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-xs ring-0 transition duration-200 ease-in-out ${
-                              capability.isAllowed !== false ? 'translate-x-4' : 'translate-x-0'
-                            }`}
-                          />
-                        </button>
-                      )}
-
-                      <span
-                        className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold border transition-colors ${
-                          capability.isAllowed !== false
-                            ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
-                            : 'bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300 border-rose-200 dark:border-rose-800'
-                        }`}
-                      >
-                        {capability.isAllowed !== false ? 'Allowed for MiniApps' : 'Disallowed / Quarantined'}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="flex justify-between py-2 border-b border-slate-100 dark:border-slate-800">
+                <div className="space-y-3 text-[13px]">
+                  <div className="flex justify-between gap-3 py-2 border-b border-slate-100 dark:border-slate-800">
                     <span className="text-slate-500 dark:text-slate-400">Provider Package</span>
-                    <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">
+                    <span className="font-mono font-semibold text-slate-800 dark:text-slate-200 text-right break-all">
                       {providerPackage}
                     </span>
                   </div>
 
-                  <div className="flex justify-between py-2 border-b border-slate-100 dark:border-slate-800">
+                  <div className="flex justify-between gap-3 py-2 border-b border-slate-100 dark:border-slate-800">
                     <span className="text-slate-500 dark:text-slate-400">Implementation Type</span>
                     <span className="font-medium text-slate-800 dark:text-slate-200">
-                      {meta.implementationType || 'FLUTTER_PLUGIN'}
+                      {implementationType}
                     </span>
                   </div>
 
-                  <div className="flex justify-between py-2 border-b border-slate-100 dark:border-slate-800">
+                  <div className="flex justify-between gap-3 py-2 border-b border-slate-100 dark:border-slate-800">
                     <span className="text-slate-500 dark:text-slate-400">Host OS Permissions</span>
                     <div className="flex flex-wrap gap-1 justify-end max-w-xs">
-                      {requiredPermissions.map((perm: string) => (
-                        <span
-                          key={perm}
-                          className="font-mono text-xs px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300 border border-blue-200/60 dark:border-blue-900/40"
-                        >
-                          {perm}
-                        </span>
-                      ))}
+                      {requiredPermissions.length > 0 ? (
+                        requiredPermissions.map((perm: string) => (
+                          <span
+                            key={perm}
+                            className="font-mono text-xs px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300 border border-blue-200/60 dark:border-blue-900/40"
+                          >
+                            {perm}
+                          </span>
+                        ))
+                      ) : (
+                        <span className="text-slate-400 dark:text-slate-500">None declared</span>
+                      )}
                     </div>
                   </div>
 
-                  <div className="flex justify-between py-2">
+                  <div className="flex justify-between gap-3 py-2">
                     <span className="text-slate-500 dark:text-slate-400">Target Shell Platform</span>
                     <span className="font-medium text-slate-800 dark:text-slate-200">
-                      {capability.platform || 'Cross-Platform (Android & iOS)'}
+                      {capability.platform || 'Cross-Platform'}
                     </span>
                   </div>
                 </div>
               </div>
 
-              {/* Card 2: Security & Governance Compliance */}
+              {/* Card 2: Governance */}
               <div className="p-5 sm:p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm space-y-4">
                 <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
                   <Shield className="w-4 h-4 text-emerald-500" />
-                  <span>Security & Governance Status</span>
+                  <span>Governance</span>
                 </h3>
 
-                <div className="space-y-3 text-xs">
-                  {/* SuperAdmin Host Allowlist Decision */}
-                  <div className="flex items-center justify-between py-2.5 border-b border-slate-100 dark:border-slate-800">
-                    <div>
-                      <span className="font-semibold text-slate-800 dark:text-slate-200 block">Host Allowlist Policy</span>
-                      <span className="text-xs text-slate-500 dark:text-slate-400 block mt-0.5">
-                        Authorizes MiniApps to declare and bind this capability during security scans.
-                      </span>
-                    </div>
-
-                    <div className="flex items-center gap-2.5 shrink-0">
-                      {canManage && (
-                        <button
-                          type="button"
-                          disabled={savingAllowlist}
-                          onClick={() => handleToggleAllowlist(capability.isAllowed !== false)}
-                          className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-brand-500/20 ${
-                            capability.isAllowed !== false
-                              ? 'bg-emerald-600 dark:bg-emerald-500'
-                              : 'bg-slate-300 dark:bg-slate-700'
-                          } ${savingAllowlist ? 'opacity-50 cursor-not-allowed' : ''}`}
-                          title={`Click to ${capability.isAllowed !== false ? 'disallow' : 'allow'} this capability`}
-                        >
-                          <span
-                            className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-xs ring-0 transition duration-200 ease-in-out ${
-                              capability.isAllowed !== false ? 'translate-x-4' : 'translate-x-0'
-                            }`}
-                          />
-                        </button>
-                      )}
-
-                      <span
-                        className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold border transition-colors ${
-                          capability.isAllowed !== false
-                            ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
-                            : 'bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300 border-rose-200 dark:border-rose-800'
-                        }`}
-                      >
-                        {capability.isAllowed !== false ? 'Allowed for MiniApps' : 'Disallowed / Quarantined'}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="flex justify-between py-2 border-b border-slate-100 dark:border-slate-800">
+                <div className="space-y-3 text-[13px]">
+                  <div className="flex justify-between gap-3 py-2 border-b border-slate-100 dark:border-slate-800">
                     <span className="text-slate-500 dark:text-slate-400">Registry Status</span>
-                    <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-600 dark:text-emerald-400">
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>{capability.status || 'Active'}</span>
+                    <span
+                      className={`inline-flex items-center gap-1.5 font-semibold ${
+                        registryStatus === 'Active'
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : registryStatus === 'Deprecated'
+                            ? 'text-amber-600 dark:text-amber-400'
+                            : 'text-slate-500 dark:text-slate-400'
+                      }`}
+                    >
+                      <span className={`w-1.5 h-1.5 rounded-full ${statusDotClass}`} />
+                      <span>{registryStatus}</span>
                     </span>
                   </div>
 
-                  <div className="flex justify-between py-2 border-b border-slate-100 dark:border-slate-800">
+                  <div className="flex justify-between gap-3 py-2 border-b border-slate-100 dark:border-slate-800">
                     <span className="text-slate-500 dark:text-slate-400">Deprecation Policy</span>
                     <span className="font-medium text-slate-700 dark:text-slate-300">
-                      {capability.isDeprecated ? 'Deprecated in next major release' : 'Fully Supported'}
+                      {capability.isDeprecated
+                        ? deprecatedVersion
+                          ? `Deprecated in v${deprecatedVersion}`
+                          : 'Deprecated'
+                        : 'No deprecation scheduled'}
                     </span>
                   </div>
 
-                  <div className="flex justify-between py-2 border-b border-slate-100 dark:border-slate-800">
+                  <div className="flex justify-between gap-3 py-2">
                     <span className="text-slate-500 dark:text-slate-400">Introduced In</span>
-                    <span className="font-mono text-slate-700 dark:text-slate-300">
-                      v{capability.introducedInVersion || '1.0.0'}
-                    </span>
-                  </div>
-
-                  <div className="flex justify-between py-2">
-                    <span className="text-slate-500 dark:text-slate-400">Sandbox Isolation</span>
-                    <span className="font-medium text-slate-700 dark:text-slate-300">
-                      Strict WebMessageChannel + Token Verification
+                    <span className="font-mono tabular-nums text-slate-700 dark:text-slate-300">
+                      v{introducedVersion}
                     </span>
                   </div>
                 </div>
@@ -785,20 +766,20 @@ export default function CapabilityDetailPage({
         )}
 
         {/* Tab 2: Associated MiniApps */}
-        {activeTab === 'apps' && (
+        {effectiveTab === 'apps' && (
           <div className="space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
                   <span>
-                    {view.audience === 'requester' ? 'Your mini apps using' : 'Applications Utilizing'} {capability.name}
+                    {view.audience === 'requester' ? 'Your MiniApps using' : 'MiniApps using'} {capability.name}
                   </span>
-                  <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-brand-50 text-brand-600 dark:bg-brand-500/10 dark:text-brand-400 border border-brand-200 dark:border-brand-500/20">
+                  <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-brand-50 text-brand-600 dark:bg-brand-500/10 dark:text-brand-400 border border-brand-200 dark:border-brand-500/20 tabular-nums">
                     {associatedApps.length}
                   </span>
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Registered mini-applications that declare or request this hardware/bridge capability.
+                  MiniApps that declare or request this capability.
                 </p>
               </div>
 
@@ -812,7 +793,7 @@ export default function CapabilityDetailPage({
                       setAppsSearchQuery(e.target.value);
                       setAppsPage(1);
                     }}
-                    placeholder="Filter applications..."
+                    placeholder="Filter MiniApps..."
                     className="w-full pl-9 pr-8 py-1.5 text-xs rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500 text-slate-800 dark:text-slate-200 transition-all placeholder:text-slate-400"
                   />
                   {appsSearchQuery && (
@@ -835,16 +816,16 @@ export default function CapabilityDetailPage({
               <div className="p-12 text-center rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm space-y-2">
                 <Smartphone className="w-8 h-8 mx-auto text-slate-300 dark:text-slate-600" />
                 <h4 className="text-sm font-semibold text-slate-700 dark:text-slate-300">
-                  No MiniApps Requesting This Capability
+                  No MiniApps use this capability yet
                 </h4>
                 <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto">
-                  When developers declare #{capability.key} in their mini-app bundle configuration, they will be listed here.
+                  MiniApps that declare #{capability.key} in their configuration will appear here.
                 </p>
               </div>
             ) : paginatedAssociatedApps.length === 0 ? (
               <div className="p-8 text-center rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm">
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  No mini-apps match your filter &ldquo;{appsSearchQuery}&rdquo;.
+                  No MiniApps match your filter &ldquo;{appsSearchQuery}&rdquo;.
                 </p>
                 <button
                   type="button"
@@ -858,402 +839,110 @@ export default function CapabilityDetailPage({
                 </button>
               </div>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {paginatedAssociatedApps.map((app) => (
-                  <div
-                    key={app.id}
-                    className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm hover:border-brand-500/40 transition-all flex flex-col justify-between group"
-                  >
-                    <div className="space-y-3">
-                      <div className="flex items-center gap-3">
-                        <AppLogoAvatar logo={app.logo} name={app.name} size="md" />
-                        <div className="min-w-0">
-                          <h4 className="font-bold text-sm text-slate-900 dark:text-slate-100 truncate group-hover:text-brand-600 transition-colors">
-                            {app.name}
-                          </h4>
-                          <span className="font-mono text-xs text-slate-400 block truncate">
-                            {app.appId}
-                          </span>
-                        </div>
-                      </div>
-
-                      <p className="text-xs text-slate-500 line-clamp-2">
-                        {app.tagline || app.shortDescription || 'No description provided.'}
-                      </p>
-                    </div>
-
-                    <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
-                      <span className="text-xs font-mono px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
-                        v{app.version || '1.0.0'}
-                      </span>
-                      <Link
-                        href={miniAppPath(app)}
-                        className="text-xs font-semibold text-brand-600 dark:text-brand-400 inline-flex items-center gap-1 group-hover:translate-x-0.5 transition-transform"
-                      >
-                        <span>View MiniApp</span>
-                        <ArrowRight className="w-3.5 h-3.5" />
-                      </Link>
-                    </div>
+              <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+                <div className="overflow-x-auto">
+                  <table className="w-full border-collapse text-left text-xs">
+                    <thead className="border-b border-slate-200/80 bg-slate-50/90 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-400">
+                      <tr>
+                        <th className="px-4 py-3">MiniApp</th>
+                        <th className="px-3 py-3">Organization / Category</th>
+                        <th className="px-3 py-3">Version</th>
+                        <th className="px-3 py-3">Status</th>
+                        <th className="px-4 py-3 text-right">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                      {paginatedAssociatedApps.map((app) => {
+                        const status = appStatusPill(app);
+                        const orgName =
+                          (app as any).organization ||
+                          (app as any).organizationRelation?.name ||
+                          (app as any).organizationName ||
+                          (app as any).organizationCode ||
+                          '—';
+                        const category =
+                          (app as any).category ||
+                          (app.integrationMethod
+                            ? String(app.integrationMethod).replace(/_/g, ' ')
+                            : '');
+                        return (
+                          <tr
+                            key={app.id}
+                            className="transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-800/40"
+                          >
+                            <td className="px-4 py-3.5">
+                              <div className="flex min-w-0 items-center gap-3">
+                                <AppLogoAvatar logo={app.logo} name={app.name} size="md" />
+                                <div className="min-w-0">
+                                  <div className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
+                                    {app.name}
+                                  </div>
+                                  <span className="block truncate font-mono text-[11px] text-slate-400">
+                                    {app.appId}
+                                  </span>
+                                </div>
+                              </div>
+                            </td>
+                            <td className="px-3 py-3.5">
+                              <div className="text-slate-700 dark:text-slate-200">{orgName}</div>
+                              {category && (
+                                <div className="mt-0.5 text-[11px] text-slate-400 dark:text-slate-500">
+                                  {category}
+                                </div>
+                              )}
+                            </td>
+                            <td className="whitespace-nowrap px-3 py-3.5 font-mono tabular-nums text-slate-600 dark:text-slate-300">
+                              v{app.version || app.currentReleaseVersion || '1.0.0'}
+                            </td>
+                            <td className="whitespace-nowrap px-3 py-3.5">
+                              <span
+                                className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${status.className}`}
+                              >
+                                <span className="h-1.5 w-1.5 rounded-full bg-current opacity-70" />
+                                {status.label}
+                              </span>
+                            </td>
+                            <td className="whitespace-nowrap px-4 py-3.5 text-right">
+                              <Link
+                                href={miniAppPath(app)}
+                                className="inline-flex items-center gap-1 text-xs font-semibold text-brand-600 transition-colors hover:text-brand-700 dark:text-brand-400 dark:hover:text-brand-300"
+                              >
+                                <span>View MiniApp</span>
+                                <ArrowRight className="w-3.5 h-3.5" />
+                              </Link>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+                {totalAppsItems > 0 && (
+                  <div className="border-t border-slate-200/80 px-4 py-3 dark:border-slate-800">
+                    <Pagination
+                      currentPage={safeAppsPage}
+                      totalPages={totalAppsPages}
+                      totalItems={totalAppsItems}
+                      pageSize={appsPageSize}
+                      onPageChange={(page) => setAppsPage(page)}
+                      onPageSizeChange={(size) => {
+                        setAppsPageSize(size);
+                        setAppsPage(1);
+                      }}
+                      showPageSizeSelector={true}
+                      pageSizeOptions={[5, 10, 20, 50]}
+                      showTotal={true}
+                    />
                   </div>
-                ))}
-              </div>
-            )}
-
-            {/* Pagination Controls */}
-            {totalAppsItems >= 5 && (
-              <div className="pt-3 border-t border-slate-100 dark:border-slate-800/80">
-                <Pagination
-                  currentPage={safeAppsPage}
-                  totalPages={totalAppsPages}
-                  totalItems={totalAppsItems}
-                  pageSize={appsPageSize}
-                  onPageChange={(page) => setAppsPage(page)}
-                  onPageSizeChange={(size) => {
-                    setAppsPageSize(size);
-                    setAppsPage(1);
-                  }}
-                  showPageSizeSelector={true}
-                  pageSizeOptions={[2, 4, 6, 12]}
-                  showTotal={true}
-                />
+                )}
               </div>
             )}
           </div>
         )}
 
-        {/* Tab 3: Governance & Edit Configuration */}
-        {activeTab === 'config' && canManage && (
-          <Card className="p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm">
-            <form onSubmit={handleSave} className="space-y-6">
-              <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-4">
-                <div>
-                  <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                    Capability Registry Configuration
-                  </h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    Update metadata, category mapping, and deprecation timers in database registry.
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <span
-                    className={`px-2.5 py-0.5 rounded-full text-xs font-semibold border ${
-                      editForm.isActive
-                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                        : 'bg-slate-100 text-slate-700 border-slate-200'
-                    }`}
-                  >
-                    {editForm.isActive ? 'Active' : 'Inactive'}
-                  </span>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div>
-                  <Label>Capability Unique Key</Label>
-                  <Input value={capability.key || ''} disabled className="bg-slate-50 dark:bg-slate-800/50 font-mono text-xs" />
-                  <p className="text-xs text-slate-400 mt-1">Unique platform bridge identifier (immutable).</p>
-                </div>
-
-                <div>
-                  <Label>Display Name</Label>
-                  <Input
-                    value={editForm.name || ''}
-                    onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
-                    className="text-xs"
-                    required
-                  />
-                </div>
-
-                <div className="md:col-span-2">
-                  <Label>Human-Readable Description</Label>
-                  <Textarea
-                    value={editForm.description || ''}
-                    onChange={(e) => setEditForm({ ...editForm, description: e.target.value })}
-                    rows={2}
-                    className="text-xs"
-                  />
-                </div>
-
-                <div>
-                  <Label>Category</Label>
-                  <Input
-                    value={editForm.category || ''}
-                    onChange={(e) => setEditForm({ ...editForm, category: e.target.value })}
-                    className="text-xs font-medium"
-                    placeholder="e.g. Camera & Imaging"
-                  />
-                </div>
-
-                <div>
-                  <Label>Minimum Host SuperApp Version</Label>
-                  <Input
-                    value={editForm.minSuperAppVersion || ''}
-                    onChange={(e) => setEditForm({ ...editForm, minSuperAppVersion: e.target.value })}
-                    className="text-xs font-mono"
-                    placeholder="1.0.0"
-                  />
-                </div>
-
-                <div className="flex items-center gap-6 md:col-span-2 pt-2">
-                  <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={editForm.isActive !== false}
-                      onChange={(e) => setEditForm({ ...editForm, isActive: e.target.checked })}
-                      className="rounded border-slate-300 text-brand-600 focus:ring-brand-500 w-4 h-4 cursor-pointer"
-                    />
-                    <span>Active in SuperApp Host Shell</span>
-                  </label>
-
-                  <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={editForm.isAllowed !== false}
-                      onChange={(e) => setEditForm({ ...editForm, isAllowed: e.target.checked })}
-                      className="rounded border-slate-300 text-brand-600 focus:ring-brand-500 w-4 h-4 cursor-pointer"
-                    />
-                    <span>Allowed by Host Policy</span>
-                  </label>
-
-                  <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(editForm.isDeprecated)}
-                      onChange={(e) => setEditForm({ ...editForm, isDeprecated: e.target.checked })}
-                      className="rounded border-slate-300 text-brand-600 focus:ring-brand-500 w-4 h-4 cursor-pointer"
-                    />
-                    <span>Mark as Deprecated</span>
-                  </label>
-                </div>
-
-                {/* Dynamic Rule Configuration */}
-                <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-4 pt-3 border-t border-slate-100 dark:border-slate-800">
-                  <div className="md:col-span-2">
-                    <Label>Aliases (comma-separated)</Label>
-                    <Input
-                      value={(editForm.aliases || []).join(', ')}
-                      onChange={(e) =>
-                        setEditForm({
-                          ...editForm,
-                          aliases: e.target.value
-                            .split(',')
-                            .map((s) => s.trim())
-                            .filter(Boolean),
-                        })
-                      }
-                      className="text-xs font-mono"
-                      placeholder="e.g. camera, photo, camera_access"
-                    />
-                  </div>
-
-                  <div>
-                    <Label>Pubspec Packages (comma-separated)</Label>
-                    <Input
-                      value={(editForm.detectionRules?.pubspecPackages || []).join(', ')}
-                      onChange={(e) =>
-                        setEditForm({
-                          ...editForm,
-                          detectionRules: {
-                            ...(editForm.detectionRules || {}),
-                            pubspecPackages: e.target.value
-                              .split(',')
-                              .map((s) => s.trim())
-                              .filter(Boolean),
-                          },
-                        })
-                      }
-                      className="text-xs font-mono"
-                      placeholder="e.g. camera, image_picker"
-                    />
-                  </div>
-
-                  <div>
-                    <Label>JS Bridge Keywords (comma-separated)</Label>
-                    <Input
-                      value={(editForm.detectionRules?.jsBridgeKeywords || []).join(', ')}
-                      onChange={(e) =>
-                        setEditForm({
-                          ...editForm,
-                          detectionRules: {
-                            ...(editForm.detectionRules || {}),
-                            jsBridgeKeywords: e.target.value
-                              .split(',')
-                              .map((s) => s.trim())
-                              .filter(Boolean),
-                          },
-                        })
-                      }
-                      className="text-xs font-mono"
-                      placeholder="e.g. takePhoto, getUserMedia"
-                    />
-                  </div>
-
-                  <div>
-                    <Label>Android Manifest Permissions (comma-separated)</Label>
-                    <Input
-                      value={(editForm.detectionRules?.androidPermissions || []).join(', ')}
-                      onChange={(e) =>
-                        setEditForm({
-                          ...editForm,
-                          detectionRules: {
-                            ...(editForm.detectionRules || {}),
-                            androidPermissions: e.target.value
-                              .split(',')
-                              .map((s) => s.trim())
-                              .filter(Boolean),
-                          },
-                        })
-                      }
-                      className="text-xs font-mono"
-                      placeholder="e.g. android.permission.CAMERA"
-                    />
-                  </div>
-
-                  <div>
-                    <Label>iOS Info.plist Keys (comma-separated)</Label>
-                    <Input
-                      value={(editForm.detectionRules?.iosPlistKeys || []).join(', ')}
-                      onChange={(e) =>
-                        setEditForm({
-                          ...editForm,
-                          detectionRules: {
-                            ...(editForm.detectionRules || {}),
-                            iosPlistKeys: e.target.value
-                              .split(',')
-                              .map((s) => s.trim())
-                              .filter(Boolean),
-                          },
-                        })
-                      }
-                      className="text-xs font-mono"
-                      placeholder="e.g. NSCameraUsageDescription"
-                    />
-                  </div>
-
-                  <div className="md:col-span-2">
-                    <Label>Default Purpose Template</Label>
-                    <Input
-                      value={editForm.detectionRules?.defaultPurpose || ''}
-                      onChange={(e) =>
-                        setEditForm({
-                          ...editForm,
-                          detectionRules: {
-                            ...(editForm.detectionRules || {}),
-                            defaultPurpose: e.target.value,
-                          },
-                        })
-                      }
-                      className="text-xs"
-                      placeholder="e.g. capture verification photos and upload documents"
-                    />
-                  </div>
-
-                  <div>
-                    <Label>Store Mapping: iOS Key</Label>
-                    <Input
-                      value={editForm.storeMapping?.iosKey || ''}
-                      onChange={(e) =>
-                        setEditForm({
-                          ...editForm,
-                          storeMapping: {
-                            ...(editForm.storeMapping || {}),
-                            iosKey: e.target.value,
-                          },
-                        })
-                      }
-                      className="text-xs font-mono"
-                      placeholder="NSCameraUsageDescription"
-                    />
-                  </div>
-
-                  <div>
-                    <Label>Store Mapping: Android Permission</Label>
-                    <Input
-                      value={editForm.storeMapping?.androidPermission || ''}
-                      onChange={(e) =>
-                        setEditForm({
-                          ...editForm,
-                          storeMapping: {
-                            ...(editForm.storeMapping || {}),
-                            androidPermission: e.target.value,
-                          },
-                        })
-                      }
-                      className="text-xs font-mono"
-                      placeholder="android.permission.CAMERA"
-                    />
-                  </div>
-
-                  <div className="md:col-span-2">
-                    <Label>Store Mapping: Default Action</Label>
-                    <Input
-                      value={editForm.storeMapping?.defaultAction || ''}
-                      onChange={(e) =>
-                        setEditForm({
-                          ...editForm,
-                          storeMapping: {
-                            ...(editForm.storeMapping || {}),
-                            defaultAction: e.target.value,
-                          },
-                        })
-                      }
-                      className="text-xs"
-                      placeholder="e.g. photograph evidence and upload documents"
-                    />
-                  </div>
-                </div>
-
-                <div className="md:col-span-2">
-                  <Label>Technical Metadata (JSON Payload)</Label>
-                  <Textarea
-                    value={metadataText}
-                    onChange={(e) => setMetadataText(e.target.value)}
-                    rows={8}
-                    className="font-mono text-xs leading-relaxed"
-                  />
-                  <p className="text-xs text-slate-400 mt-1">
-                    Advanced configuration including Flutter plugin, iOS usage strings, and Android permissions.
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex justify-end gap-3 pt-4 border-t border-slate-100 dark:border-slate-800">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => {
-                    setEditForm(capability);
-                    setMetadataText(JSON.stringify(capability.metadata || {}, null, 2));
-                    setIsEditing(false);
-                  }}
-                  className="text-xs"
-                >
-                  Reset Form
-                </Button>
-                <Button
-                  type="submit"
-                  disabled={saving}
-                  className="text-xs font-semibold bg-brand-600 hover:bg-brand-700 text-white"
-                >
-                  {saving ? 'Saving Changes...' : 'Save Configuration'}
-                </Button>
-              </div>
-            </form>
-          </Card>
-        )}
 
         </div>
 
-        {/* Propose Capability Modal */}
-        <CreateProposalModal
-          isOpen={isProposalModalOpen}
-          onClose={() => setIsProposalModalOpen(false)}
-          onCreated={async () => {
-            toast.success('Proposal submitted successfully!');
-            router.push('/capabilities?tab=proposals');
-          }}
-        />
       </div>
     </ProtectedRoute>
   );

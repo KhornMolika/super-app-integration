@@ -30,4 +30,7 @@ export const auditLogsApi = {
     sortOrder?: 'ASC' | 'DESC';
   }) =>
     apiClient<PaginatedResponse<AuditLog> | AuditLog[]>('/api/audit-logs', { params }),
+
+  getById: (id: string) =>
+    apiClient<AuditLog>(`/api/audit-logs/${encodeURIComponent(id)}`),
 };

@@ -885,12 +885,18 @@ export class MiniappsController {
       ...maskMiniAppCredentials(app),
       myAccess: MiniAppAccess[level],
     };
-    // ADR-004 Section 5: which capabilities are disabled and whether it can launch
+    // ADR-004 Section 5: which capabilities are disabled and whether it can launch.
+    // Review the pending revision's declarations when one exists, since that is
+    // what the detail view shows and what the reviewer is being asked to approve.
+    const declaredCapabilities =
+      app.pendingRevision?.capabilities ??
+      app.pendingRevision?.permissions ??
+      app.capabilities;
     return this.capabilityGate
       ? {
           ...masked,
           capabilityAvailability: await this.capabilityGate.evaluate(
-            app.capabilities,
+            declaredCapabilities,
           ),
         }
       : masked;

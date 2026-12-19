@@ -616,6 +616,9 @@ export default function ReviewSummaryStep({ formData, onEditStep }: ReviewSummar
               <span className="text-xs font-medium text-slate-400 dark:text-slate-500 uppercase tracking-wider block">
                 Declared Host Capabilities ({formData.permissions?.length || 0})
               </span>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Capabilities are reviewed and approved by the SuperAdmin together with this app.
+              </p>
 
               {formData.permissions && formData.permissions.length > 0 ? (
                 <div className="space-y-2.5 max-h-56 overflow-y-auto pr-1">
@@ -628,9 +631,17 @@ export default function ReviewSummaryStep({ formData, onEditStep }: ReviewSummar
                         {getCapabilityIcon(p.type)}
                       </div>
                       <div className="flex-1 min-w-0">
-                        <div className="flex items-center justify-between gap-2 mb-1">
+                        <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
                           <span className="font-bold text-sm text-slate-900 dark:text-slate-100 capitalize">
                             {p.type}
+                          </span>
+                          <span className="inline-flex flex-wrap items-center gap-1.5">
+                            <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                              {(p as any).required === false ? 'Optional' : 'Required'}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60">
+                              Pending review
+                            </span>
                           </span>
                         </div>
                         <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">

@@ -682,8 +682,7 @@ function OrganizationsContent() {
           Organizations
         </h1>
         <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-          Manage subordinate regulators, administrative departments, and oversight bodies under the
-          Non-Bank Financial Services Authority (FSA).
+          Manage organizations, hierarchy, and tenant status.
         </p>
       </div>
 

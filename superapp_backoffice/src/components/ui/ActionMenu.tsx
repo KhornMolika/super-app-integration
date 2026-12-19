@@ -38,6 +38,7 @@ export interface ActionMenuProps {
   className?: string;
   menuClassName?: string;
   ariaLabel?: string;
+  triggerClassName?: string;
 }
 
 export function ActionMenu({
@@ -47,6 +48,7 @@ export function ActionMenu({
   className = '',
   menuClassName = '',
   ariaLabel = 'Actions menu',
+  triggerClassName,
 }: ActionMenuProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [position, setPosition] = useState<MenuPosition | null>(null);
@@ -152,8 +154,12 @@ export function ActionMenu({
       <button
         type="button"
         onClick={handleTriggerClick}
-        className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors focus:outline-none focus:ring-2 focus:ring-brand-500/20"
+        className={`${
+          triggerClassName ||
+          'p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+        } transition-colors focus:outline-none focus:ring-2 focus:ring-brand-500/20`}
         aria-label={ariaLabel}
+        aria-haspopup="menu"
         aria-expanded={isOpen}
       >
         {!trigger || trigger === 'ellipsis' ? (

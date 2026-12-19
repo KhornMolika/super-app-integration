@@ -7,7 +7,7 @@ import { miniappsApi, superAppApi, unwrapItem } from '@/api';
 import { toast } from '@/components/ui/Toast';
 import { validateUrlFormat } from '@/components/ui/ValidatedUrlInput';
 import { missingArtifactFiles } from '@/lib/miniapp-form.validator';
-import { formatCompliantPurpose, normalizeCapabilityKey } from '@/components/forms/CapabilitiesForm';
+import { normalizeCapabilityKey } from '@/components/forms/CapabilitiesForm';
 import { IntegrationMethod, NativeSdkConfigDto, SourceType } from '@/types/miniapp.types';
 import { SubmissionModalState } from '@/components/ui/SubmissionModal';
 import { BuildProgressModalState } from '@/components/ui/BuildProgressModal';
@@ -786,7 +786,7 @@ export function useMiniAppDetail(
           (p) => normalizeCapabilityKey(p.type) !== canon && p.type?.toLowerCase() !== type.toLowerCase()
         );
       } else {
-        const defaultPurpose = formatCompliantPurpose(type, '', prev.name);
+        const defaultPurpose = `Support ${String(type || '').replace(/[_-]+/g, ' ')} features.`;
         updatedPermissions = [...(prev.permissions || []), { type, purpose: defaultPurpose, termsUrl: '' }];
       }
 

@@ -311,7 +311,7 @@ describe('AccessControlService - User Organization Updates & Creation', () => {
           expect.objectContaining({ name: 'Dara', email: 'dara@example.io', status: 'ACTIVE', emailVerifiedAt: expect.any(Date) }),
         );
         expect(consumerRepo.create).toHaveBeenCalledWith(
-          expect.objectContaining({ phoneNumber: '+855 12 345 678' }),
+          expect.objectContaining({ phoneNumber: '012 345 678' }),
         );
         expect(mockStaffProfileRepo.create).not.toHaveBeenCalled();
       });

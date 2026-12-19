@@ -40,10 +40,10 @@ function UsersContent() {
   const searchParams = useSearchParams();
   const { toast } = useToast();
   const confirm = useConfirm();
-  const { can, user: currentUser, role: myRole } = useAuth();
+  const { can, hasRole, user: currentUser } = useAuth();
   // Organization admins manage their own organization only (the API enforces it);
-  // only the platform admin may place users in other organizations or grant SUPER_ADMIN
-  const isPlatformAdmin = myRole === 'SUPER_ADMIN';
+  // only platform admins (SUPER_ADMIN / PLATFORM_ADMIN) see all organizations & filter by role
+  const isPlatformAdmin = hasRole('SUPER_ADMIN') || hasRole('PLATFORM_ADMIN');
   const hasUserRead = can('user:read');
   const canManageUsers = can('user:manage');
   // Read initial query params from URL
@@ -132,7 +132,7 @@ function UsersContent() {
     if (currentPage > 1) params.set('page', String(currentPage));
     if (pageSize !== 10) params.set('limit', String(pageSize));
     if (debouncedSearch.trim()) params.set('search', debouncedSearch.trim());
-    if (roleFilter !== 'ALL') params.set('role', roleFilter);
+    if (isPlatformAdmin && roleFilter !== 'ALL') params.set('role', roleFilter);
     if (statusFilter !== 'ALL') params.set('status', statusFilter);
     const queryStr = params.toString();
     const targetUrl = queryStr ? `${pathname}?${queryStr}` : pathname;
@@ -143,7 +143,7 @@ function UsersContent() {
         window.history.replaceState(null, '', targetUrl);
       }
     }
-  }, [currentPage, pageSize, debouncedSearch, roleFilter, statusFilter, pathname]);
+  }, [currentPage, pageSize, debouncedSearch, roleFilter, statusFilter, pathname, isPlatformAdmin]);
 
   // Handle browser back/forward navigation smoothly via popstate
   useEffect(() => {
@@ -177,7 +177,7 @@ function UsersContent() {
       if (debouncedSearch.trim()) {
         queryParams.search = debouncedSearch.trim();
       }
-      if (roleFilter !== 'ALL') {
+      if (isPlatformAdmin && roleFilter !== 'ALL') {
         queryParams.role = roleFilter;
       }
       if (statusFilter !== 'ALL') {
@@ -224,7 +224,7 @@ function UsersContent() {
     } finally {
       setLoadingUsers(false);
     }
-  }, [can, currentPage, pageSize, debouncedSearch, roleFilter, statusFilter, toast]);
+  }, [can, currentPage, pageSize, debouncedSearch, roleFilter, statusFilter, toast, isPlatformAdmin]);
   useLiveRefresh(['user', 'role', 'organization'], () => fetchUsers(true));
 
   // Fetch Roles and Organizations from Database via Next.js BFF proxy
@@ -342,13 +342,18 @@ function UsersContent() {
       toast.error(err.message || 'Failed to delete user.');
     }
   }, [confirm, toast, fetchUsers, fetchGlobalCounts]);
-  // Derived filter options for Users tab
+  // Derived filter options for Users tab (active platform roles only, excluding deprecated roles)
   const availableRolesForFilter = useMemo(() => {
+    const ACTIVE_PLATFORM_ROLES = ['SUPER_ADMIN', 'PLATFORM_ADMIN', 'ORG_ADMIN', 'MA_DEVELOPER', 'STAFF'] as const;
     const map = new Map<string, { id: string; name: string }>();
     roles.forEach((r) => {
-      if (r?.name) map.set(r.name, { id: r.id, name: r.name });
+      if (r?.name && ACTIVE_PLATFORM_ROLES.includes(r.name as any)) {
+        map.set(r.name, { id: r.id, name: r.name });
+      }
     });
-    return Array.from(map.values());
+    return ACTIVE_PLATFORM_ROLES
+      .filter((name) => map.has(name))
+      .map((name) => map.get(name)!);
   }, [roles]);
   const roleDropdownOptions: CleanDropdownOption[] = useMemo(() => [
     { value: 'ALL', label: 'All Roles' },
@@ -474,12 +479,26 @@ function UsersContent() {
           <div className="flex flex-wrap items-center gap-1.5">
             {userRoles.map((r) => {
               const theme = getRoleTheme(r.name);
-              const isFilterSelected = roleFilter === r.name;
+              const isFilterSelected = isPlatformAdmin && roleFilter === r.name;
+              if (!isPlatformAdmin) {
+                return (
+                  <span
+                    key={r.id || r.name}
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-semibold border ${theme.badge}`}
+                  >
+                    <span className={`w-1.5 h-1.5 rounded-full ${theme.bar}`} />
+                    <span>{theme.label}</span>
+                  </span>
+                );
+              }
               return (
                 <button
                   key={r.id || r.name}
                   type="button"
-                  onClick={() => handleRoleFilterChange(isFilterSelected ? 'ALL' : r.name)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleRoleFilterChange(isFilterSelected ? 'ALL' : r.name);
+                  }}
                   title={`Filter by role ${theme.label}`}
                   className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-semibold border transition-all cursor-pointer hover:opacity-85 ${theme.badge
                     } ${isFilterSelected ? 'ring-2 ring-brand-500 shadow-xs' : ''
@@ -790,7 +809,7 @@ function UsersContent() {
         );
       },
     },
-  ], [roleFilter, statusFilter, canManageUsers, currentUser, fetchUsers, fetchGlobalCounts, toast, handleToggleUserStatus, handleDeleteUser]);
+  ], [isPlatformAdmin, roleFilter, statusFilter, canManageUsers, currentUser, fetchUsers, fetchGlobalCounts, toast, handleToggleUserStatus, handleDeleteUser]);
   // Server-Driven Pagination Props for DataTable
   const paginationProps: PaginationProps = {
     currentPage: paginationMeta.page || currentPage,
@@ -927,19 +946,23 @@ function UsersContent() {
           onSearchChange={setUserSearch}
           searchPlaceholder="Search by name, email, or @telegram..."
           filters={[
-            {
-              id: 'role',
-              label: 'Role',
-              icon: (
-                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
-                </svg>
-              ),
-              value: roleFilter,
-              options: roleDropdownOptions,
-              onChange: handleRoleFilterChange,
-              dropdownWidth: 'w-64',
-            },
+            ...(isPlatformAdmin
+              ? [
+                  {
+                    id: 'role',
+                    label: 'Role',
+                    icon: (
+                      <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
+                      </svg>
+                    ),
+                    value: roleFilter,
+                    options: roleDropdownOptions,
+                    onChange: handleRoleFilterChange,
+                    dropdownWidth: 'w-64',
+                  },
+                ]
+              : []),
             {
               id: 'status',
               label: 'Status',
@@ -954,7 +977,7 @@ function UsersContent() {
               dropdownWidth: 'w-60',
             },
           ]}
-          isFiltered={roleFilter !== 'ALL' || statusFilter !== 'ALL' || !!userSearch}
+          isFiltered={(isPlatformAdmin && roleFilter !== 'ALL') || statusFilter !== 'ALL' || !!userSearch}
           onResetFilters={handleResetFilters}
           totalItemsCount={paginationMeta.totalItems}
           defaultSortKey="profile"

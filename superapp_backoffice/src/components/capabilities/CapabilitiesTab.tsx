@@ -2,7 +2,7 @@
 
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import Link from 'next/link';
-import { useSearchParams, usePathname } from 'next/navigation';
+import { useSearchParams, usePathname, useRouter } from 'next/navigation';
 import { Card } from '@/components/ui/card';
 import { CapabilityItem, permissionsApi } from '@/api/permissions.api';
 import { toast } from '@/components/ui/Toast';
@@ -19,42 +19,62 @@ import {
   Table as TableIcon,
   LayoutGrid,
   Shield,
-  ShieldAlert,
+  RotateCcw,
+  Power,
+  Pencil,
 } from 'lucide-react';
 import { Pagination } from '@/components/ui/Pagination';
 import { SearchFilterBar } from '@/components/ui/SearchFilterBar';
+import { useConfirm } from '@/components/ui/ConfirmationProvider';
+import { ActionMenu } from '@/components/ui/ActionMenu';
 import { getCapabilityVisual } from '@/lib/capability-visuals';
-import { CleanDropdown, CleanDropdownOption } from '@/components/ui/CleanDropdown';
 import {
-  IntegrationMethodOption,
-  getCapabilityMethodSyntax,
-} from '@/lib/capability-methods';
+  CAPABILITY_CATEGORY_OPTIONS,
+  formatCapabilityCategory,
+  getCapabilityCategoryKey,
+} from '@/lib/capability-form.util';
+import { CleanDropdownOption } from '@/components/ui/CleanDropdown';
+import { IntegrationMethodOption, getCapabilityMethodSyntax } from '@/lib/capability-methods';
 import { copyText } from '@/lib/clipboard';
+
+const CAPABILITY_METHOD_FILTERS = ['WEBVIEW', 'FLUTTER_PACKAGE', 'NATIVE_SDK'] as const;
+
+function parseMethodFilter(value: string | null | undefined): IntegrationMethodOption {
+  const normalized = String(value || '').toUpperCase();
+  return (CAPABILITY_METHOD_FILTERS as readonly string[]).includes(normalized)
+    ? (normalized as IntegrationMethodOption)
+    : 'ALL';
+}
 
 interface CapabilitiesTabProps {
   capabilities: CapabilityItem[];
+  archivedCapabilities?: CapabilityItem[];
   loading?: boolean;
   onSyncGitLab?: () => void;
+  onReload?: () => void | Promise<void>;
   isSyncingGitLab?: boolean;
   getPermissionIcon?: (key?: string) => React.ReactNode;
 }
 
 export function CapabilitiesTab({
   capabilities = [],
+  archivedCapabilities = [],
   loading = false,
   onSyncGitLab,
+  onReload,
   isSyncingGitLab = false,
 }: CapabilitiesTabProps) {
   const view = useCapabilityView();
   const canManageAllowlist = view.canEditCatalog;
+  const confirm = useConfirm();
 
   const searchParams = useSearchParams();
   const pathname = usePathname();
+  const router = useRouter();
 
   const initialSearch = searchParams?.get('q') || '';
   const initialCategory = searchParams?.get('category') || 'ALL';
-  const initialMethod = (searchParams?.get('method') as IntegrationMethodOption) || 'ALL';
-  const initialAllowlist = (searchParams?.get('allowlist') as 'ALL' | 'ALLOWED' | 'DISALLOWED') || 'ALL';
+  const initialMethod = parseMethodFilter(searchParams?.get('method'));
   const initialPage = Math.max(1, parseInt(searchParams?.get('page') || '1', 10));
   const initialLimit = Math.max(5, parseInt(searchParams?.get('limit') || '10', 10));
   const initialView = searchParams?.get('view') === 'grid' ? 'grid' : 'table';
@@ -65,11 +85,11 @@ export function CapabilitiesTab({
   const [selectedCategory, setSelectedCategory] = useState<string>(initialCategory);
   const [selectedIntegrationMethod, setSelectedIntegrationMethod] =
     useState<IntegrationMethodOption>(initialMethod);
-  const [allowlistFilter, setAllowlistFilter] = useState<'ALL' | 'ALLOWED' | 'DISALLOWED'>(initialAllowlist);
   const [currentPage, setCurrentPage] = useState(initialPage);
   const [pageSize, setPageSize] = useState(initialLimit);
   const [viewMode, setViewMode] = useState<'table' | 'grid'>(initialView);
-  const [isTogglingId, setIsTogglingId] = useState<string | null>(null);
+  const [recordScope, setRecordScope] = useState<'active' | 'archived'>('active');
+  const [isActionBusy, setIsActionBusy] = useState<string | null>(null);
 
   // 300ms debounced search input -> searchQuery
   useEffect(() => {
@@ -96,9 +116,6 @@ export function CapabilitiesTab({
     if (selectedIntegrationMethod !== 'ALL') params.set('method', selectedIntegrationMethod);
     else params.delete('method');
 
-    if (allowlistFilter !== 'ALL') params.set('allowlist', allowlistFilter);
-    else params.delete('allowlist');
-
     if (currentPage > 1) params.set('page', String(currentPage));
     else params.delete('page');
 
@@ -113,7 +130,7 @@ export function CapabilitiesTab({
     if (window.location.pathname + window.location.search !== target && window.history?.replaceState) {
       window.history.replaceState(null, '', target);
     }
-  }, [searchQuery, selectedCategory, selectedIntegrationMethod, allowlistFilter, currentPage, pageSize, viewMode, pathname]);
+  }, [searchQuery, selectedCategory, selectedIntegrationMethod, currentPage, pageSize, viewMode, pathname]);
 
   // Handle popstate on browser Back/Forward
   useEffect(() => {
@@ -124,8 +141,7 @@ export function CapabilitiesTab({
       setSearchInput(q);
       setSearchQuery(q);
       setSelectedCategory(params.get('category') || 'ALL');
-      setSelectedIntegrationMethod((params.get('method') as IntegrationMethodOption) || 'ALL');
-      setAllowlistFilter((params.get('allowlist') as any) || 'ALL');
+      setSelectedIntegrationMethod(parseMethodFilter(params.get('method')));
       setCurrentPage(Math.max(1, parseInt(params.get('page') || '1', 10)));
       setPageSize(Math.max(5, parseInt(params.get('limit') || '10', 10)));
       setViewMode(params.get('view') === 'grid' ? 'grid' : 'table');
@@ -144,75 +160,88 @@ export function CapabilitiesTab({
     [localCaps],
   );
 
-  const handleToggleAllowed = async (capId: string, currentAllowed: boolean) => {
-    const next = !currentAllowed;
-    setIsTogglingId(capId);
-    setLocalCaps((prev) =>
-      prev.map((c) => (c.id === capId ? { ...c, isAllowed: next } : c))
-    );
+  const handleToggleActive = async (cap: CapabilityItem, next: boolean) => {
+    const ok = await confirm({
+      title: next ? `Enable ${cap.name}?` : `Disable ${cap.name}?`,
+      message: next
+        ? 'MiniApps can use this capability in the Super App host shell again.'
+        : 'MiniApps will no longer be able to use this capability until it is enabled again.',
+      confirmText: next ? 'Enable capability' : 'Disable capability',
+      confirmVariant: next ? 'primary' : 'danger',
+      cancelText: 'Cancel',
+    });
+    if (!ok) return;
+    setIsActionBusy(`active-${cap.id}`);
     try {
-      await permissionsApi.toggleAllowed(capId, next);
-      toast.success(
-        next
-          ? 'Capability allowed for SuperApp MiniApp integrations.'
-          : 'Capability disallowed (quarantined by host policy).'
-      );
-    } catch (err: any) {
+      await permissionsApi.update(cap.id, { isActive: next });
       setLocalCaps((prev) =>
-        prev.map((c) => (c.id === capId ? { ...c, isAllowed: currentAllowed } : c))
+        prev.map((c) => (c.id === cap.id ? { ...c, isActive: next, isAllowed: true, status: next ? 'Active' : 'Disabled' } : c)),
       );
-      toast.error(err?.message || 'Failed to update capability allowlist policy.');
+      toast.success(next ? 'Capability enabled.' : 'Capability disabled.');
+      await onReload?.();
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to update capability status.');
     } finally {
-      setIsTogglingId(null);
+      setIsActionBusy(null);
     }
   };
 
-  const allowedCount = useMemo(
-    () => safeCapabilities.filter((c) => c.isAllowed !== false).length,
-    [safeCapabilities]
-  );
-  const disallowedCount = safeCapabilities.length - allowedCount;
-
-  // Extract unique categories
-  const categories = useMemo(() => {
-    const set = new Set<string>();
-    safeCapabilities.forEach((cap) => {
-      const visual = getCapabilityVisual(cap.key, cap.name, cap.description);
-      if (visual.category) set.add(visual.category);
+  const handleRestoreCapability = async (cap: CapabilityItem) => {
+    const ok = await confirm({
+      title: `Restore ${cap.name}?`,
+      message: 'The capability will become active and available to MiniApps again.',
+      confirmText: 'Restore capability',
+      confirmVariant: 'primary',
+      cancelText: 'Cancel',
     });
-    return Array.from(set).sort();
-  }, [safeCapabilities]);
+    if (!ok) return;
+    setIsActionBusy(`restore-${cap.id}`);
+    try {
+      await permissionsApi.restoreCapability(cap.id);
+      toast.success('Capability restored.');
+      await onReload?.();
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to restore capability.');
+    } finally {
+      setIsActionBusy(null);
+    }
+  };
 
-  const categoryOptions: CleanDropdownOption[] = useMemo(() => {
-    return [
+  const safeArchived = useMemo(
+    () => (Array.isArray(archivedCapabilities) ? archivedCapabilities : []),
+    [archivedCapabilities],
+  );
+  const sourceCapabilities = useMemo(
+    () => (recordScope === 'archived' ? safeArchived : safeCapabilities),
+    [recordScope, safeArchived, safeCapabilities],
+  );
+
+  // Always show the canonical category list so every role sees the same filter
+  // options, even when some categories only contain disabled or archived rows.
+  const categoryOptions: CleanDropdownOption[] = useMemo(
+    () => [
       { value: 'ALL', label: 'All Categories' },
-      ...categories.map((c) => ({ value: c, label: c })),
-    ];
-  }, [categories]);
+      ...CAPABILITY_CATEGORY_OPTIONS.slice()
+        .sort((a, b) => a.label.localeCompare(b.label))
+        .map((option) => ({ value: option.value, label: option.label })),
+    ],
+    [],
+  );
 
   const integrationMethodOptions: CleanDropdownOption[] = [
     { value: 'ALL', label: 'All Methods' },
     { value: 'WEBVIEW', label: 'WebView (JS SDK)' },
     { value: 'FLUTTER_PACKAGE', label: 'Flutter Package (Dart)' },
     { value: 'NATIVE_SDK', label: 'Native SDK (iOS/Android)' },
-    { value: 'DEEP_LINK', label: 'Deep Link (URI Protocol)' },
   ];
 
-  // Filter capabilities by search, category, integration method, and allowlist
+  // Filter capabilities by search and category
   const filteredCapabilities = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return safeCapabilities.filter((cap) => {
-      const visual = getCapabilityVisual(cap.key, cap.name, cap.description);
+    return sourceCapabilities.filter((cap) => {
+      const categoryKey = getCapabilityCategoryKey(cap.category);
 
-      if (selectedCategory !== 'ALL' && visual.category !== selectedCategory) {
-        return false;
-      }
-
-      if (allowlistFilter === 'ALLOWED' && cap.isAllowed === false) {
-        return false;
-      }
-
-      if (allowlistFilter === 'DISALLOWED' && cap.isAllowed !== false) {
+      if (selectedCategory !== 'ALL' && categoryKey !== selectedCategory) {
         return false;
       }
 
@@ -245,7 +274,7 @@ export function CapabilitiesTab({
 
       return true;
     });
-  }, [safeCapabilities, searchQuery, selectedCategory, selectedIntegrationMethod, allowlistFilter]);
+  }, [sourceCapabilities, searchQuery, selectedCategory, selectedIntegrationMethod]);
 
   // Pagination calculation
   const totalItems = filteredCapabilities.length;
@@ -270,9 +299,22 @@ export function CapabilitiesTab({
     setSearchQuery('');
     setSelectedCategory('ALL');
     setSelectedIntegrationMethod('ALL');
-    setAllowlistFilter('ALL');
+    setRecordScope('active');
     setCurrentPage(1);
   };
+
+  const selectedMethodShortLabel =
+    selectedIntegrationMethod === 'WEBVIEW'
+      ? 'WebView'
+      : selectedIntegrationMethod === 'FLUTTER_PACKAGE'
+        ? 'Flutter'
+        : selectedIntegrationMethod === 'NATIVE_SDK'
+          ? 'Native SDK'
+          : null;
+  const methodQuery =
+    selectedIntegrationMethod === 'ALL'
+      ? ''
+      : `?method=${encodeURIComponent(selectedIntegrationMethod)}`;
 
   if (loading) {
     return (
@@ -297,7 +339,7 @@ export function CapabilitiesTab({
     );
   }
 
-  if (safeCapabilities.length === 0) {
+  if (safeCapabilities.length === 0 && safeArchived.length === 0) {
     return (
       <Card className="p-12 text-center text-slate-400 dark:text-slate-500 space-y-3 bg-white dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 rounded-2xl">
         <Smartphone className="w-8 h-8 mx-auto text-slate-300 dark:text-slate-600" />
@@ -331,42 +373,42 @@ export function CapabilitiesTab({
         onSearchChange={(val) => setSearchInput(val)}
         searchPlaceholder="Search by name, key, or method (e.g. .postMessage, .takePhoto)..."
         filters={[
-          {
-            id: 'allowlist',
-            label: 'Allowlist',
-            value: allowlistFilter,
-            onChange: (val) => {
-              setAllowlistFilter(val as 'ALL' | 'ALLOWED' | 'DISALLOWED');
-              setCurrentPage(1);
-            },
-            options: [
-              { value: 'ALL', label: `All (${safeCapabilities.length})` },
-              { value: 'ALLOWED', label: `Allowed (${allowedCount})` },
-              { value: 'DISALLOWED', label: `Blocked (${disallowedCount})` },
-            ],
-            dropdownWidth: 'w-44',
-          },
-          ...(safeCapabilities.length >= 15
+          ...(canManageAllowlist
             ? [
                 {
-                  id: 'category',
-                  label: 'Category',
-                  value: selectedCategory,
+                  id: 'scope',
+                  label: 'Catalog',
+                  value: recordScope,
                   onChange: (val: string) => {
-                    setSelectedCategory(val);
+                    setRecordScope(val === 'archived' ? 'archived' : 'active');
+                    setSelectedCategory('ALL');
                     setCurrentPage(1);
                   },
-                  options: categoryOptions,
-                  dropdownWidth: 'w-52',
+                  options: [
+                    { value: 'active', label: `Catalog (${safeCapabilities.length})` },
+                    { value: 'archived', label: `Archived (${safeArchived.length})` },
+                  ],
+                  dropdownWidth: 'w-48',
                 },
               ]
             : []),
+          {
+            id: 'category',
+            label: 'Category',
+            value: selectedCategory,
+            onChange: (val: string) => {
+              setSelectedCategory(val);
+              setCurrentPage(1);
+            },
+            options: categoryOptions,
+            dropdownWidth: 'w-52',
+          },
           {
             id: 'method',
             label: 'Method',
             value: selectedIntegrationMethod,
             onChange: (val) => {
-              setSelectedIntegrationMethod(val as IntegrationMethodOption);
+              setSelectedIntegrationMethod(parseMethodFilter(String(val)));
               setCurrentPage(1);
             },
             options: integrationMethodOptions,
@@ -377,7 +419,7 @@ export function CapabilitiesTab({
           searchInput.trim() !== '' ||
           selectedCategory !== 'ALL' ||
           selectedIntegrationMethod !== 'ALL' ||
-          allowlistFilter !== 'ALL'
+          recordScope !== 'active'
         }
         onResetFilters={handleResetFilters}
         rightSlot={
@@ -444,9 +486,17 @@ export function CapabilitiesTab({
               <thead className="bg-slate-50/90 dark:bg-slate-800/60 border-b border-slate-200/80 dark:border-slate-800 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
                 <tr>
                   <th className="py-3 px-4">Capability</th>
-                  <th className="py-3 px-3">Integration Method Call</th>
-                  <th className="py-3 px-3">Catalog Status</th>
-                  <th className="py-3 px-3">Host Allowlist</th>
+                  <th className="py-3 px-3">
+                    <span className="inline-flex items-center gap-1.5">
+                      Method Call
+                      {selectedMethodShortLabel && (
+                        <span className="rounded bg-slate-200/70 px-1.5 py-0.5 text-[10px] font-semibold normal-case tracking-normal text-slate-600 dark:bg-slate-700/70 dark:text-slate-300">
+                          {selectedMethodShortLabel}
+                        </span>
+                      )}
+                    </span>
+                  </th>
+                  <th className="py-3 px-3">Status</th>
                   <th className="py-3 px-4 text-right">Actions</th>
                 </tr>
               </thead>
@@ -454,7 +504,7 @@ export function CapabilitiesTab({
                 {paginatedItems.map((cap) => {
                   const visual = getCapabilityVisual(cap.key, cap.name, cap.description);
                   const Icon = visual.Icon;
-                  const detailHref = `/capabilities/${cap.id || cap.key}`;
+                  const detailHref = `/capabilities/${cap.id || cap.key}${methodQuery}`;
                   const methodSyntax = getCapabilityMethodSyntax(
                     cap.key,
                     selectedIntegrationMethod,
@@ -462,7 +512,25 @@ export function CapabilitiesTab({
                     (cap as any).metadata,
                     cap.category
                   );
-                  const isActive = cap.status === 'Active' || (cap as any).isActive !== false;
+                  const isArchived =
+                    recordScope === 'archived' ||
+                    Boolean(cap.isArchived || cap.status === 'Archived');
+                  const isDisabled =
+                    !isArchived &&
+                    (cap.isActive === false ||
+                      (cap as any).isActive === false ||
+                      cap.status === 'Disabled');
+                  const isDeprecated =
+                    !isArchived &&
+                    !isDisabled &&
+                    Boolean((cap as any).isDeprecated || cap.status === 'Deprecated');
+                  const statusLabel = isArchived
+                    ? 'Archived'
+                    : isDisabled
+                      ? 'Disabled'
+                      : isDeprecated
+                        ? 'Deprecated'
+                        : 'Active';
 
                   return (
                     <tr
@@ -503,17 +571,12 @@ export function CapabilitiesTab({
 
                       {/* Method Call */}
                       <td className="py-3.5 px-3">
-                        <div className="inline-flex items-center gap-2 p-1.5 pr-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-800 hover:border-brand-500/40 transition-colors">
-                          <span
-                            className={`text-xs font-bold uppercase tracking-wider px-1.5 py-0.5 rounded border shrink-0 ${methodSyntax.badgeColor.bg} ${methodSyntax.badgeColor.text} ${methodSyntax.badgeColor.border}`}
-                          >
-                            {methodSyntax.badgeLabel}
-                          </span>
+                        <div className="inline-flex max-w-full items-center gap-2 p-1.5 pr-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-800 hover:border-brand-500/40 transition-colors">
                           <code
-                            className="font-mono text-xs font-bold text-accent-600 dark:text-accent-400 truncate max-w-[140px]"
+                            className="font-mono text-xs font-bold text-accent-600 dark:text-accent-400 truncate max-w-[280px]"
                             title={methodSyntax.full}
                           >
-                            {methodSyntax.concise}
+                            {methodSyntax.full}
                           </code>
                           <button
                             type="button"
@@ -534,68 +597,78 @@ export function CapabilitiesTab({
                       <td className="py-3.5 px-3 whitespace-nowrap">
                         <span
                           className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-semibold border ${
-                            isActive
-                              ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/20'
-                              : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
+                            isArchived
+                              ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300 border-amber-200 dark:border-amber-800'
+                              : isDisabled
+                                ? 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                                : isDeprecated
+                                  ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300 border-amber-200 dark:border-amber-800'
+                                  : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/20'
                           }`}
                         >
                           <span
-                            className={`w-1.5 h-1.5 rounded-full ${isActive ? 'bg-emerald-500' : 'bg-slate-400'}`}
-                          />
-                          <span>{isActive ? 'Active' : 'Deprecated'}</span>
-                        </span>
-                      </td>
-
-                      {/* Host Allowlist Policy Toggle Column */}
-                      <td className="py-3.5 px-4 whitespace-nowrap">
-                        <div className="flex items-center gap-2.5">
-                          {canManageAllowlist && (
-                            <button
-                              type="button"
-                              role="switch"
-                              aria-checked={cap.isAllowed !== false}
-                              aria-label={`${cap.isAllowed !== false ? 'Block' : 'Allow'} ${cap.name}`}
-                              disabled={isTogglingId === cap.id}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleToggleAllowed(cap.id, cap.isAllowed !== false);
-                              }}
-                              className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-brand-500/20 ${
-                                cap.isAllowed !== false
-                                  ? 'bg-emerald-600 dark:bg-emerald-500'
-                                  : 'bg-slate-300 dark:bg-slate-700'
-                              } ${isTogglingId === cap.id ? 'opacity-50 cursor-not-allowed' : ''}`}
-                              title={`Click to ${cap.isAllowed !== false ? 'block' : 'allow'} this capability for MiniApps`}
-                            >
-                              <span
-                                className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-xs ring-0 transition duration-200 ease-in-out ${
-                                  cap.isAllowed !== false ? 'translate-x-4' : 'translate-x-0'
-                                }`}
-                              />
-                            </button>
-                          )}
-
-                          <span
-                            className={`text-xs font-semibold ${
-                              cap.isAllowed !== false
-                                ? 'text-emerald-700 dark:text-emerald-400'
-                                : 'text-rose-600 dark:text-rose-400'
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              isArchived || isDeprecated
+                                ? 'bg-amber-500'
+                                : isDisabled
+                                  ? 'bg-slate-400'
+                                  : 'bg-emerald-500'
                             }`}
-                          >
-                            {cap.isAllowed !== false ? 'Allowed' : 'Blocked'}
-                          </span>
-                        </div>
+                          />
+                          <span>{statusLabel}</span>
+                        </span>
                       </td>
 
                       {/* Action */}
                       <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                        <Link
-                          href={detailHref}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-brand-600 dark:hover:text-brand-400 transition-colors group-hover:border-brand-500/30"
-                        >
-                          <span>View</span>
-                          <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" />
-                        </Link>
+                        {canManageAllowlist ? (
+                          <ActionMenu
+                            ariaLabel={`Actions for ${cap.name}`}
+                            align="right"
+                            items={[
+                              {
+                                label: 'View details',
+                                icon: <ArrowRight className="h-3.5 w-3.5" />,
+                                onClick: () => router.push(detailHref),
+                              },
+                              ...(isArchived
+                                ? [
+                                    {
+                                      label: isActionBusy === `restore-${cap.id}` ? 'Restoring...' : 'Restore capability',
+                                      icon: <RotateCcw className="h-3.5 w-3.5" />,
+                                      variant: 'primary' as const,
+                                      disabled: isActionBusy !== null,
+                                      onClick: () => handleRestoreCapability(cap),
+                                    },
+                                  ]
+                                : [
+                                    {
+                                      label: 'Manage & Edit',
+                                      icon: <Pencil className="h-3.5 w-3.5" />,
+                                      onClick: () => router.push(`/capabilities/${cap.id || cap.key}/governance`),
+                                    },
+                                    {
+                                      label:
+                                        isActionBusy === `active-${cap.id}`
+                                          ? 'Saving...'
+                                          : cap.isActive === false
+                                            ? 'Enable capability'
+                                            : 'Disable capability',
+                                      icon: <Power className="h-3.5 w-3.5" />,
+                                      disabled: isActionBusy !== null,
+                                      onClick: () => handleToggleActive(cap, cap.isActive === false),
+                                    },                                  ]),
+                            ]}
+                          />
+                        ) : (
+                          <Link
+                            href={detailHref}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-brand-600 dark:hover:text-brand-400 transition-colors group-hover:border-brand-500/30"
+                          >
+                            <span>View</span>
+                            <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" />
+                          </Link>
+                        )}
                       </td>
                     </tr>
                   );
@@ -610,7 +683,7 @@ export function CapabilitiesTab({
           {paginatedItems.map((cap) => {
             const visual = getCapabilityVisual(cap.key, cap.name, cap.description);
             const Icon = visual.Icon;
-            const detailHref = `/capabilities/${cap.id || cap.key}`;
+            const detailHref = `/capabilities/${cap.id || cap.key}${methodQuery}`;
             const methodSyntax = getCapabilityMethodSyntax(
               cap.key,
               selectedIntegrationMethod,
@@ -618,6 +691,23 @@ export function CapabilitiesTab({
               (cap as any).metadata,
               cap.category
             );
+            const isArchived =
+              recordScope === 'archived' ||
+              Boolean(cap.isArchived || cap.status === 'Archived');
+            const isDisabled =
+              !isArchived &&
+              (cap.isActive === false || (cap as any).isActive === false || cap.status === 'Disabled');
+            const isDeprecated =
+              !isArchived &&
+              !isDisabled &&
+              Boolean((cap as any).isDeprecated || cap.status === 'Deprecated');
+            const statusLabel = isArchived
+              ? 'Archived'
+              : isDisabled
+                ? 'Disabled'
+                : isDeprecated
+                  ? 'Deprecated'
+                  : 'Active';
 
             return (
               <Card
@@ -646,20 +736,21 @@ export function CapabilitiesTab({
                           </span>
                           <span className="text-xs text-slate-400">•</span>
                           <span className={`text-xs font-semibold ${visual.badgeTextColor}`}>
-                            {visual.category}
+                            {formatCapabilityCategory(cap.category)}
                           </span>
                         </div>
                       </div>
                     </div>
 
                     <span
-                      className={`text-xs font-bold uppercase tracking-wider px-2 py-0.5 rounded-full shrink-0 ${
-                        cap.status === 'Active'
-                          ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/60'
-                          : 'bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/60'
+                      className={`text-xs font-bold uppercase tracking-wider px-2 py-0.5 rounded-full shrink-0 border ${statusLabel === 'Active'
+                        ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300 border-emerald-200/80 dark:border-emerald-800/60'
+                        : statusLabel === 'Archived' || statusLabel === 'Deprecated'
+                          ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300 border-amber-200/80 dark:border-amber-800/60'
+                          : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border-slate-200/80 dark:border-slate-700'
                       }`}
                     >
-                      {cap.status}
+                      {statusLabel}
                     </span>
                   </div>
 
@@ -672,32 +763,19 @@ export function CapabilitiesTab({
                   <div className="pt-2 border-t border-slate-100 dark:border-slate-800/80 space-y-2">
                     <div className="flex items-center justify-between gap-2 p-2 rounded-xl bg-slate-50/90 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-800 hover:border-brand-500/30 transition-colors">
                       <div className="flex items-center gap-2 min-w-0 flex-1">
-                        <span
-                          className={`text-xs font-bold uppercase tracking-wider px-1.5 py-0.5 rounded border shrink-0 ${methodSyntax.badgeColor.bg} ${methodSyntax.badgeColor.text} ${methodSyntax.badgeColor.border}`}
+                        <code
+                          className="font-mono text-xs font-bold text-accent-600 dark:text-accent-400 truncate"
+                          title={methodSyntax.full}
                         >
-                          {methodSyntax.badgeLabel}
-                        </span>
-                        <div className="flex items-baseline gap-1.5 min-w-0 truncate">
-                          <code
-                            className="font-mono text-xs font-bold text-accent-600 dark:text-accent-400 truncate"
-                            title={methodSyntax.full}
-                          >
-                            {methodSyntax.concise}
-                          </code>
-                          <span
-                            className="text-xs font-mono text-slate-400 truncate hidden xl:inline"
-                            title={methodSyntax.full}
-                          >
-                            {methodSyntax.full}
-                          </span>
-                        </div>
+                          {methodSyntax.full}
+                        </code>
                       </div>
 
                       <button
                         type="button"
                         onClick={(e) => handleCopy(e, methodSyntax.full, `method-${cap.id}`)}
                         className="p-1 text-slate-400 hover:text-accent-600 dark:hover:text-accent-400 shrink-0 transition-colors cursor-pointer"
-                        title={`Copy ${methodSyntax.badgeLabel} Method (${methodSyntax.full})`}
+                        title={`Copy invocation (${methodSyntax.full})`}
                       >
                         {copiedKey === `method-${cap.id}` ? (
                           <Check className="w-3.5 h-3.5 text-emerald-500" />
@@ -728,49 +806,47 @@ export function CapabilitiesTab({
                   </div>
                 </div>
 
-                {/* Footer with Allowlist Toggle & View Details Link */}
-                <div className="mt-3.5 pt-2.5 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-xs">
+                {/* Footer with View Details & Actions */}
+                <div className="mt-3.5 pt-2.5 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-end text-xs">
                   <div className="flex items-center gap-2">
-                    {canManageAllowlist && (
-                      <button
-                        type="button"
-                        disabled={isTogglingId === cap.id}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleToggleAllowed(cap.id, cap.isAllowed !== false);
-                        }}
-                        className={`relative inline-flex h-4 w-7 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                          cap.isAllowed !== false
-                            ? 'bg-emerald-600 dark:bg-emerald-500'
-                            : 'bg-slate-300 dark:bg-slate-700'
-                        } ${isTogglingId === cap.id ? 'opacity-50 cursor-not-allowed' : ''}`}
-                        title={`Click to ${cap.isAllowed !== false ? 'disallow' : 'allow'} this capability`}
-                      >
-                        <span
-                          className={`pointer-events-none inline-block h-3 w-3 transform rounded-full bg-white shadow-xs ring-0 transition duration-200 ease-in-out ${
-                            cap.isAllowed !== false ? 'translate-x-3' : 'translate-x-0'
-                          }`}
-                        />
-                      </button>
-                    )}
-                    <span
-                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold border ${
-                        cap.isAllowed !== false
-                          ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
-                          : 'bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300 border-rose-200 dark:border-rose-800'
-                      }`}
+                    <Link
+                      href={detailHref}
+                      className="inline-flex items-center gap-1 font-semibold text-xs text-brand-600 dark:text-brand-400 hover:text-brand-700 dark:hover:text-brand-300 group-hover:translate-x-0.5 transition-transform"
                     >
-                      {cap.isAllowed !== false ? 'Allowed' : 'Disallowed'}
-                    </span>
+                      <span>View</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </Link>
+                    {canManageAllowlist && (
+                      <ActionMenu
+                        ariaLabel={`Actions for ${cap.name}`}
+                        align="right"
+                        items={
+                          isArchived
+                            ? [
+                                {
+                                  label: isActionBusy === `restore-${cap.id}` ? 'Restoring...' : 'Restore capability',
+                                  icon: <RotateCcw className="h-3.5 w-3.5" />,
+                                  variant: 'primary',
+                                  disabled: isActionBusy !== null,
+                                  onClick: () => handleRestoreCapability(cap),
+                                },
+                              ]
+                            : [
+                                {
+                                  label: 'Manage & Edit',
+                                  icon: <Pencil className="h-3.5 w-3.5" />,
+                                  onClick: () => router.push(`/capabilities/${cap.id || cap.key}/governance`),
+                                },
+                                {
+                                  label: cap.isActive === false ? 'Enable capability' : 'Disable capability',
+                                  icon: <Power className="h-3.5 w-3.5" />,
+                                  disabled: isActionBusy !== null,
+                                  onClick: () => handleToggleActive(cap, cap.isActive === false),
+                                },                              ]
+                        }
+                      />
+                    )}
                   </div>
-
-                  <Link
-                    href={detailHref}
-                    className="inline-flex items-center gap-1 font-semibold text-xs text-brand-600 dark:text-brand-400 hover:text-brand-700 dark:hover:text-brand-300 group-hover:translate-x-0.5 transition-transform"
-                  >
-                    <span>View</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </Link>
                 </div>
               </Card>
             );

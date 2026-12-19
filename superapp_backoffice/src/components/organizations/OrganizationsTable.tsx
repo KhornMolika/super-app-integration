@@ -2,7 +2,6 @@
 
 import React, { useMemo } from 'react';
 import { Organization, isRootOrganization } from '@/api/organizations.api';
-import { ShieldCheckIcon, BuildingIcon } from '@/components/ui/Icons';
 import { PaginationProps } from '@/components/ui/Pagination';
 import { DataTable, DataTableColumn } from '@/components/ui/DataTable';
 import { OrganizationActionMenu } from './OrganizationActionMenu';
@@ -33,7 +32,7 @@ export function OrganizationsTable({
     () => [
       {
         key: 'name',
-        header: 'Organization Name',
+        header: 'Organization',
         width: 'w-[40%]',
         sortable: true,
         defaultSort: true,
@@ -48,27 +47,13 @@ export function OrganizationsTable({
                 logo={org.logo}
                 isRoot={isRoot}
                 size="md"
-                className="transition-transform group-hover:scale-105"
               />
               <div className="min-w-0">
-                <div className="font-semibold text-slate-900 dark:text-slate-100 text-sm group-hover:text-brand-600 dark:group-hover:text-brand-400 transition-colors flex items-center gap-2">
-                  <span className="truncate">{org.name}</span>
+                <div className="font-semibold text-slate-900 dark:text-slate-100 text-sm group-hover:text-brand-600 dark:group-hover:text-brand-400 transition-colors flex flex-wrap items-center gap-2">
+                  <span className="break-words">{org.name}</span>
                   {isRoot && (
-                    <span className="shrink-0 px-1.5 py-0.5 rounded text-xs font-bold uppercase tracking-wider bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 inline-flex items-center gap-1">
-                      <svg
-                        className="w-2.5 h-2.5 text-amber-500"
-                        fill="none"
-                        viewBox="0 0 24 24"
-                        stroke="currentColor"
-                      >
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          strokeWidth={2}
-                          d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"
-                        />
-                      </svg>
-                      Primary Authority
+                    <span className="shrink-0 px-1.5 py-0.5 rounded text-[11px] font-semibold bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20">
+                      Root
                     </span>
                   )}
                 </div>
@@ -80,12 +65,12 @@ export function OrganizationsTable({
       {
         key: 'code',
         header: 'Code',
-        width: 'w-[15%]',
+        width: 'w-[14%]',
         sortable: true,
         sortValue: (org) => org.code || '',
         cell: (org) =>
           org.code ? (
-            <span className="font-mono text-xs font-semibold px-2.5 py-1 rounded-lg bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border border-sky-200/70 dark:border-sky-800/50">
+            <span className="font-mono text-xs font-semibold text-slate-700 dark:text-slate-300">
               {org.code}
             </span>
           ) : (
@@ -94,28 +79,18 @@ export function OrganizationsTable({
       },
       {
         key: 'parentAuthority',
-        header: 'Parent Authority',
-        width: 'w-[25%]',
+        header: 'Parent Organization',
+        width: 'w-[26%]',
         sortable: true,
-        sortValue: (org) => org.parent?.name || org.parentAuthority || 'None (Primary Authority)',
+        sortValue: (org) => org.parent?.name || org.parentAuthority || '',
         cell: (org) => {
-          const isRoot = isRootOrganization(org);
           const parentName = org.parent?.name || org.parentAuthority;
-          return (
-            <div className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300 font-medium">
-              <ShieldCheckIcon className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-              {isRoot ? (
-                <span className="italic text-slate-400 dark:text-slate-500">
-                  Primary Authority (Root)
-                </span>
-              ) : parentName ? (
-                <span className="truncate max-w-xs">{parentName}</span>
-              ) : (
-                <span className="italic text-slate-400 dark:text-slate-500">
-                  None (Independent)
-                </span>
-              )}
-            </div>
+          return parentName ? (
+            <span className="text-xs text-slate-700 dark:text-slate-300 font-medium break-words">
+              {parentName}
+            </span>
+          ) : (
+            <span className="text-xs text-slate-400 dark:text-slate-500">—</span>
           );
         },
       },
@@ -174,9 +149,9 @@ export function OrganizationsTable({
       columns={columns}
       keyExtractor={(org) => org.id}
       loading={loading}
-      loadingMessage="Loading regulatory bodies..."
-      emptyMessage="No Organizations Found"
-      emptySubMessage="No regulatory bodies match the selected filter or search keyword."
+      loadingMessage="Loading organizations..."
+      emptyMessage="No organizations found"
+      emptySubMessage="No organizations match the selected filter or search keyword."
       defaultSortKey="name"
       defaultSortDirection="asc"
       paginationProps={paginationProps}

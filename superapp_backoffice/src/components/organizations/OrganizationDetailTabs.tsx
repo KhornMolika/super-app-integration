@@ -4,7 +4,9 @@ import React, { useState, useEffect } from 'react';
 import { usePathname, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { Organization } from '@/api';
+import { useAuth } from '@/lib/auth';
 import { Button } from '@/components/ui/inputs';
+import { UserPlus } from 'lucide-react';
 import { UserGroupIcon, PackageIcon, ExternalLinkIcon, BuildingIcon } from '@/components/ui/Icons';
 import { OrganizationUsersTab } from './OrganizationUsersTab';
 import { OrganizationMiniAppsTab } from './OrganizationMiniAppsTab';
@@ -24,6 +26,8 @@ export function OrganizationDetailTabs({
 }: OrganizationDetailTabsProps) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const { can } = useAuth();
+  const canCreateUser = can('user:manage');
 
   const parseTab = React.useCallback(
     (val: string | null | undefined): TabType => {
@@ -147,6 +151,19 @@ export function OrganizationDetailTabs({
           )}
         </div>
 
+        {/* Quick Action Button for Assigned Users tab */}
+        {activeTab === 'users' && canCreateUser && (
+          <Link
+            href={`/users/new?organizationId=${organization.id}`}
+            className="inline-flex self-start sm:self-auto"
+          >
+            <Button className="text-xs font-semibold gap-1.5 shadow-sm rounded-xl">
+              <UserPlus className="w-3.5 h-3.5" />
+              <span>Create user</span>
+            </Button>
+          </Link>
+        )}
+
         {/* Quick Action Button for Mini Apps tab */}
         {activeTab === 'miniapps' && isActive && miniAppsCount > 0 && (
           <Link href="/miniapps/register" className="inline-flex self-start sm:self-auto">
@@ -164,6 +181,8 @@ export function OrganizationDetailTabs({
           <OrganizationUsersTab
             users={organization.users}
             isSuperOrAdmin={isSuperOrAdmin}
+            organizationId={organization.id}
+            canCreateUser={canCreateUser}
           />
         )}
 

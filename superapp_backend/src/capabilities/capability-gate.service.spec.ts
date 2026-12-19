@@ -68,6 +68,18 @@ describe('capability gate (ADR-004 Section 5: disable, don\'t fail)', () => {
     expect(r.capabilities.map((c) => c.reason)).toEqual(['RETIRED', 'RETIRED', 'RETIRED']);
   });
 
+  it('allows a capability at maxSuperAppVersion and retires it above the max', () => {
+    const atMax = snapshot([def('fax', { maxSuperAppVersion: 'v1.2.0' })], 'v1.2.0');
+    expect(evaluateAgainstCatalog(['fax'], atMax).capabilities[0]).toMatchObject({
+      supported: true,
+    });
+    const aboveMax = snapshot([def('fax', { maxSuperAppVersion: 'v1.2.0' })], 'v1.3.0');
+    expect(evaluateAgainstCatalog(['fax'], aboveMax).capabilities[0]).toMatchObject({
+      supported: false,
+      reason: 'RETIRED',
+    });
+  });
+
   it('switches on automatically once the host version reaches minSuperAppVersion', () => {
     const declared = [{ type: 'biometrics', required: true }];
     expect(evaluateAgainstCatalog(declared, catalog).launchable).toBe(false);

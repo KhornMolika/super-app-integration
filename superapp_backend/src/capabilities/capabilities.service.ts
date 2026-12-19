@@ -149,12 +149,218 @@ export class CapabilitiesService implements OnApplicationBootstrap {
         `Capability with key "${cleanKey}" already exists.`,
       );
     }
+    const providedMeta = (data.metadata || {}) as Record<string, any>;
+    const metadata = {
+      ...providedMeta,
+      source:
+        providedMeta.source ||
+        (providedMeta.sourceProposalId ? 'proposal' : 'manual'),
+      ...(providedMeta.sourceProposalId
+        ? { sourceProposalId: providedMeta.sourceProposalId }
+        : {}),
+    };
     const entity = this.capabilityDefinitionRepository.create({
       ...data,
       key: cleanKey,
       aliases: Array.isArray(data.aliases) ? data.aliases : [],
       detectionRules: data.detectionRules || {},
       storeMapping: data.storeMapping || {},
+      metadata,
+    });
+    return this.capabilityDefinitionRepository.save(entity);
+  }
+
+  /** Soft-archive a catalog capability while keeping history intact. */
+  async archive(
+    id: string,
+    actor?: { email?: string; name?: string; sub?: string; id?: string },
+  ): Promise<CapabilityDefinition> {
+    const perm = await this.findOne(id);
+    const meta = { ...(perm.metadata || {}) };
+    if (meta.archivedAt) return perm;
+    perm.isActive = false;
+    perm.isAllowed = false;
+    perm.isDeprecated = true;
+    perm.metadata = {
+      ...meta,
+      status: 'Archived',
+      archivedAt: new Date().toISOString(),
+      archivedBy: actor?.email || actor?.name || actor?.sub || actor?.id,
+    };
+    return this.capabilityDefinitionRepository.save(perm);
+  }
+
+  /** Restore a soft-archived capability back to active + allowed. */
+  async restore(id: string): Promise<CapabilityDefinition> {
+    const perm = await this.findOne(id);
+    const { archivedAt: _archivedAt, archivedBy: _archivedBy, ...meta } =
+      (perm.metadata || {}) as Record<string, any>;
+    perm.isActive = true;
+    perm.isAllowed = true;
+    perm.isDeprecated = false;
+    (perm as any).deprecatedInVersion = null;
+    perm.metadata = { ...meta, status: 'Active' };
+    return this.capabilityDefinitionRepository.save(perm);
+  }
+
+  /** Archived capabilities for the admin archive view. */
+  async listArchived(): Promise<any[]> {
+    const rows = await this.capabilityDefinitionRepository.find({
+      where: { isActive: false },
+      order: { updatedAt: 'DESC' },
+    });
+    return rows
+      .filter((row) => Boolean((row.metadata || {})?.archivedAt))
+      .map((row) => this.toCapabilityItem(row));
+  }
+
+  /** Resolve a proposal's category into the canonical stored category set. */
+  private resolveProposalCategory(
+    rawCategory: unknown,
+    key: string,
+    name: string,
+    description: string,
+  ): string {
+    const canonical = [
+      'MEDIA_HARDWARE',
+      'LOCATION',
+      'SECURITY',
+      'CONNECTIVITY',
+      'PLATFORM',
+      'DYNAMIC_EXTENSION',
+    ];
+    const normalized = String(rawCategory || '')
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '');
+    if (canonical.includes(normalized)) return normalized;
+    const haystack = `${rawCategory || ''} ${key} ${name} ${description}`.toLowerCase();
+    if (/location|gps|geo/.test(haystack)) return 'LOCATION';
+    if (/biometric|security|auth|storage|vault|keychain|keystore/.test(haystack)) {
+      return 'SECURITY';
+    }
+    if (/bluetooth|wireless|connectivity|network|wifi/.test(haystack)) {
+      return 'CONNECTIVITY';
+    }
+    if (/camera|photo|qr|nfc|hardware|audio|mic|voice|scan|barcode/.test(haystack)) {
+      return 'MEDIA_HARDWARE';
+    }
+    return 'PLATFORM';
+  }
+
+  /**
+   * Create or link the catalog definition for an approved capability proposal.
+   * Existing definitions keep their curated fields and only gain the proposal link.
+   */
+  async upsertFromProposal(
+    proposal: {
+      id: string;
+      capabilityKey?: string;
+      permissionKey?: string;
+      capabilityName?: string;
+      permissionName?: string;
+      description?: string;
+      targetSuperAppVersion?: string;
+      requestedBy?: { id?: string; name?: string; email?: string };
+      metadata?: any;
+    },
+    targetVersion?: string,
+  ): Promise<CapabilityDefinition> {
+    const key = String(
+      proposal.capabilityKey || proposal.permissionKey || '',
+    )
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_]/g, '_');
+    const meta = (proposal.metadata || {}) as Record<string, any>;
+    const target = String(
+      targetVersion || proposal.targetSuperAppVersion || '',
+    ).trim();
+    const existing = await this.capabilityDefinitionRepository.findOne({
+      where: { key },
+    });
+    if (existing) {
+      existing.metadata = {
+        ...(existing.metadata || {}),
+        source: (existing.metadata || {})?.source || 'proposal',
+        sourceProposalId: proposal.id,
+        proposedKey: key,
+        requestedById: proposal.requestedBy?.id,
+      };
+      if (!existing.minSuperAppVersion && target) {
+        existing.minSuperAppVersion = target;
+      }
+      return this.capabilityDefinitionRepository.save(existing);
+    }
+
+    const name =
+      proposal.capabilityName || proposal.permissionName || key;
+    const description = proposal.description || '';
+    const purpose = String(meta.defaultPurpose || description || '').trim();
+    const androidPermissions: string[] = Array.isArray(meta.androidPermissions)
+      ? meta.androidPermissions.map((v: unknown) => String(v).trim()).filter(Boolean)
+      : meta.androidPermission
+        ? [String(meta.androidPermission).trim()].filter(Boolean)
+        : [];
+    const iosPlistKeys: string[] = Array.isArray(meta.iosPlistKeys)
+      ? meta.iosPlistKeys.map((v: unknown) => String(v).trim()).filter(Boolean)
+      : meta.iosPlistKey || meta.iosKey
+        ? [String(meta.iosPlistKey || meta.iosKey).trim()].filter(Boolean)
+        : [];
+    const pubspecPackages: string[] = Array.isArray(meta.pubspecPackages)
+      ? meta.pubspecPackages.map((v: unknown) => String(v).trim()).filter(Boolean)
+      : meta.flutterPlugin
+        ? [
+            String(meta.flutterPlugin)
+              .split(':')[0]
+              .trim(),
+          ].filter(Boolean)
+        : [];
+    const aliases: string[] = Array.isArray(meta.aliases)
+      ? meta.aliases.map((v: unknown) => String(v).trim()).filter(Boolean)
+      : [];
+
+    const entity = this.capabilityDefinitionRepository.create({
+      key,
+      name,
+      description: description || undefined,
+      category: this.resolveProposalCategory(
+        meta.category,
+        key,
+        name,
+        description,
+      ),
+      isActive: true,
+      isAllowed: true,
+      isDeprecated: false,
+      minSuperAppVersion: target || undefined,
+      aliases,
+      detectionRules: {
+        pubspecPackages,
+        androidPermissions,
+        iosPlistKeys,
+        jsBridgeKeywords: Array.isArray(meta.jsBridgeKeywords)
+          ? meta.jsBridgeKeywords
+          : [],
+        ...(purpose ? { defaultPurpose: purpose } : {}),
+      },
+      storeMapping: {
+        ...(iosPlistKeys[0] ? { iosKey: iosPlistKeys[0] } : {}),
+        ...(androidPermissions[0]
+          ? { androidPermission: androidPermissions[0] }
+          : {}),
+        ...(purpose ? { defaultAction: purpose } : {}),
+      },
+      metadata: {
+        ...meta,
+        source: 'proposal',
+        sourceProposalId: proposal.id,
+        proposedKey: key,
+        requestedById: proposal.requestedBy?.id,
+        requestedByName:
+          proposal.requestedBy?.name || proposal.requestedBy?.email,
+      },
     });
     return this.capabilityDefinitionRepository.save(entity);
   }
@@ -382,7 +588,8 @@ export class CapabilitiesService implements OnApplicationBootstrap {
         existing.isActive = true;
         existing.isAllowed = existing.isAllowed !== false;
         existing.isDeprecated = false;
-        existing.minSuperAppVersion = superAppVersion;
+        existing.minSuperAppVersion =
+          existing.minSuperAppVersion || superAppVersion;
         existing.metadata = {
           ...(existing.metadata || {}),
           ...cap,
@@ -427,7 +634,12 @@ export class CapabilitiesService implements OnApplicationBootstrap {
     let deactivatedCount = 0;
     for (const perm of allDbPerms) {
       const isStillPresent = activeSyncedKeys.has(perm.key.toLowerCase());
-      if (!isStillPresent && perm.isActive) {
+      const permMeta = (perm.metadata || {}) as Record<string, any>;
+      const isAdminManaged =
+        permMeta.source === 'manual' ||
+        permMeta.source === 'proposal' ||
+        Boolean(permMeta.sourceProposalId);
+      if (!isStillPresent && perm.isActive && !isAdminManaged) {
         perm.isActive = false;
         perm.isDeprecated = true;
         perm.metadata = {
@@ -461,19 +673,62 @@ export class CapabilitiesService implements OnApplicationBootstrap {
     };
   }
 
+  private toCapabilityItem(perm: CapabilityDefinition): any {
+    const meta = perm.metadata || {};
+    return {
+      id: perm.id,
+      key: perm.key,
+      name: perm.name,
+      description: perm.description,
+      category: perm.category || 'PLATFORM',
+      requiredPermissions: meta.requiredPermissions || [perm.key],
+      aliases: Array.isArray(perm.aliases) ? perm.aliases : [],
+      detectionRules: perm.detectionRules || {},
+      storeMapping: perm.storeMapping || {},
+      platform: meta.platform || 'Cross-Platform',
+      implementationType: meta.implementationType || 'FLUTTER_PLUGIN',
+      providerPackage: meta.providerPackage || perm.key,
+      jsBridgeMethod: meta.jsBridgeMethod || `FSASuperApp.${perm.key}()`,
+      status: meta.archivedAt
+        ? 'Archived'
+        : perm.isActive === false
+          ? 'Disabled'
+          : perm.isDeprecated
+            ? 'Deprecated'
+            : 'Active',
+      isActive: perm.isActive !== false,
+      isAllowed: perm.isAllowed !== false,
+      isDeprecated: Boolean(perm.isDeprecated),
+      isArchived: Boolean(meta.archivedAt),
+      archivedAt: meta.archivedAt,
+      archivedBy: meta.archivedBy,
+      source: meta.source || 'database-registry (synced from gitlab:main)',
+      minSuperAppVersion: perm.minSuperAppVersion || '1.0.0',
+      maxSuperAppVersion: perm.maxSuperAppVersion || undefined,
+      lastSyncedAt: meta.lastSyncedAt,
+      commitSha: meta.commitSha,
+    };
+  }
+
   /**
    * Enterprise Capability Access:
    * Serves SuperApp capabilities from the PostgreSQL Database Capability Registry.
    */
-  async getCapabilities(options?: { refresh?: boolean }) {
+  async getCapabilities(options?: { refresh?: boolean; includeInactive?: boolean }) {
     if (options?.refresh) {
       await this.syncCapabilitiesFromGitLab();
     }
 
-    const allActive = await this.capabilityDefinitionRepository.find({
-      where: { isActive: true },
-      order: { createdAt: 'ASC' },
-    });
+    const allActive = options?.includeInactive
+      ? (
+          await this.capabilityDefinitionRepository.find({
+            order: { createdAt: 'ASC' },
+          })
+        ).filter((perm) => !(perm.metadata || {})?.archivedAt)
+      : await this.capabilityDefinitionRepository.find({
+          where: { isActive: true },
+          order: { createdAt: 'ASC' },
+        });
 
     const dbDefinitions: CapabilityDefinition[] = [];
     for (const perm of allActive) {
@@ -507,6 +762,7 @@ export class CapabilitiesService implements OnApplicationBootstrap {
     }
 
     if (dbDefinitions.length === 0) {
+      if (options?.includeInactive) return [];
       try {
         const syncRes = await this.syncCapabilitiesFromGitLab();
         return syncRes.capabilities;
@@ -516,32 +772,7 @@ export class CapabilitiesService implements OnApplicationBootstrap {
       }
     }
 
-    return dbDefinitions.map((perm) => {
-      const meta = perm.metadata || {};
-      return {
-        id: perm.id,
-        key: perm.key,
-        name: perm.name,
-        description: perm.description,
-        category: perm.category || 'PLATFORM',
-        requiredPermissions: meta.requiredPermissions || [perm.key],
-        aliases: Array.isArray(perm.aliases) ? perm.aliases : [],
-        detectionRules: perm.detectionRules || {},
-        storeMapping: perm.storeMapping || {},
-        platform: meta.platform || 'Cross-Platform',
-        implementationType: meta.implementationType || 'FLUTTER_PLUGIN',
-        providerPackage: meta.providerPackage || perm.key,
-        jsBridgeMethod: meta.jsBridgeMethod || `FSASuperApp.${perm.key}()`,
-        status: perm.isActive ? 'Active' : 'Deprecated',
-        isActive: perm.isActive !== false,
-        isAllowed: perm.isAllowed !== false,
-        isDeprecated: Boolean(perm.isDeprecated),
-        source: meta.source || 'database-registry (synced from gitlab:main)',
-        minSuperAppVersion: perm.minSuperAppVersion || '1.0.0',
-        lastSyncedAt: meta.lastSyncedAt,
-        commitSha: meta.commitSha,
-      };
-    });
+    return dbDefinitions.map((perm) => this.toCapabilityItem(perm));
   }
 
   /**

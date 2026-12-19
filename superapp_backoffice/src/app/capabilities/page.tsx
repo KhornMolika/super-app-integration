@@ -24,6 +24,7 @@ import {
   PlusCircle,
   RefreshCw,
   Eye,
+  ShieldCheck,
 } from 'lucide-react';
 import { renderCapabilityIcon } from '@/lib/capability-visuals';
 import { useLiveRefresh } from '@/lib/realtime';
@@ -50,6 +51,7 @@ function CapabilitiesContent() {
   );
   const [loading, setLoading] = useState(true);
   const [capabilities, setCapabilities] = useState<CapabilityItem[]>([]);
+  const [archivedCapabilities, setArchivedCapabilities] = useState<CapabilityItem[]>([]);
   const [proposals, setProposals] = useState<PermissionProposal[]>([]);
 
   // Sync state if URL changes externally (e.g. back/forward button)
@@ -119,21 +121,46 @@ function CapabilitiesContent() {
   const [isSyncingGitLab, setIsSyncingGitLab] = useState(false);
   const [showCreateModal, setShowCreateModal] = useState(false);
 
+  useEffect(() => {
+    if (searchParams?.get('request') === '1' && view.canRequest) {
+      setShowCreateModal(true);
+    }
+  }, [searchParams, view.canRequest]);
+
+  const closeCreateModal = useCallback(() => {
+    setShowCreateModal(false);
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      if (params.has('request')) {
+        params.delete('request');
+        const q = params.toString();
+        window.history.replaceState(null, '', `${pathname}${q ? `?${q}` : ''}`);
+      }
+    }
+  }, [pathname]);
+
   const loadData = useCallback(async (quiet?: boolean) => {
     try {
       if (quiet !== true) setLoading(true);
-      const [capData, propData] = await Promise.all([
-        permissionsApi.getCapabilities().catch(() => []),
+      const [capData, propData, archivedData] = await Promise.all([
+        (view.canEditCatalog
+          ? permissionsApi.getManagedCapabilities()
+          : permissionsApi.getCapabilities()
+        ).catch(() => []),
         view.canSeeRequests ? permissionsApi.getProposals().catch(() => []) : Promise.resolve([]),
+        view.canEditCatalog
+          ? permissionsApi.getArchivedCapabilities().catch(() => [])
+          : Promise.resolve([]),
       ]);
       setCapabilities(unwrapData(capData));
       setProposals(unwrapData(propData));
+      setArchivedCapabilities(unwrapData(archivedData));
     } catch (err: any) {
       console.error('Failed to load capabilities data:', err);
     } finally {
       setLoading(false);
     }
-  }, [view.canSeeRequests]);
+  }, [view.canSeeRequests, view.canEditCatalog]);
   useLiveRefresh(['capability', 'proposal', 'miniapp'], () => loadData(true));
 
   const handleSyncGitLab = async () => {
@@ -222,6 +249,19 @@ function CapabilitiesContent() {
           }
         />
 
+        <div className="flex items-start gap-2.5 rounded-xl border border-sky-200/80 bg-sky-50/70 px-3.5 py-2.5 text-xs leading-relaxed text-sky-900 dark:border-sky-900/60 dark:bg-sky-950/30 dark:text-sky-200">
+          <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" aria-hidden="true" />
+          <p>
+            <strong>Authentication &amp; Authorization:</strong> the SuperApp host handles login, sessions, and token handoff, while capabilities are authorized host device APIs for WebView, Flutter Package, and Native SDK MiniApps. Deep Link apps use OS permissions and their own authentication.{' '}
+            <Link
+              href="/guidelines#authentication-authorization"
+              className="font-semibold underline underline-offset-2 hover:text-sky-700 dark:hover:text-sky-100"
+            >
+              Read the guidelines
+            </Link>
+          </p>
+        </div>
+
         {/* Streamlined 2-Tab Navigation */}
         <div className="flex border-b border-slate-200 dark:border-slate-800 space-x-6 text-xs sm:text-sm">
           <button
@@ -252,15 +292,9 @@ function CapabilitiesContent() {
           >
             <GitPullRequest className="w-4 h-4" />
             {view.text.requestsTab}
-            {pendingProposalsCount > 0 && view.audience === 'decider' ? (
-              <span className="ml-1 px-1.5 py-0.5 rounded-full text-xs bg-amber-500 text-white font-bold">
-                {pendingProposalsCount}
-              </span>
-            ) : (
-              <span className="ml-1 px-1.5 py-0.5 rounded-md text-xs bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 font-medium">
-                {proposals.length}
-              </span>
-            )}
+            <span className="ml-1 px-1.5 py-0.5 rounded-md text-xs bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 font-medium">
+              {proposals.length}
+            </span>
           </button>
           )}
         </div>
@@ -270,8 +304,10 @@ function CapabilitiesContent() {
           {(activeTab === 'CAPABILITIES' || !view.canSeeRequests) && (
             <CapabilitiesTab
               capabilities={capabilities}
+              archivedCapabilities={archivedCapabilities}
               loading={loading}
               onSyncGitLab={view.canSync ? handleSyncGitLab : undefined}
+              onReload={() => loadData(true)}
               isSyncingGitLab={isSyncingGitLab}
               getPermissionIcon={getPermissionIcon}
             />
@@ -296,7 +332,7 @@ function CapabilitiesContent() {
         {/* Create Proposal Modal */}
         <CreateProposalModal
           isOpen={showCreateModal}
-          onClose={() => setShowCreateModal(false)}
+          onClose={closeCreateModal}
           onCreated={async () => {
             await loadData();
             handleTabChange('PROPOSALS');

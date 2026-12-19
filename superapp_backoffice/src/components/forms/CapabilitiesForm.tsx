@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import Link from 'next/link';
 import { Input, Label, Button, RequiredOptionalToggle } from '@/components/ui/inputs';
 import { miniappsApi } from '@/api';
 import {
@@ -13,7 +14,7 @@ import {
   CheckIcon,
   XIcon,
 } from '@/components/ui/Icons';
-import { PlusCircle } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
 import { getCapabilityVisual } from '@/lib/capability-visuals';
 
 export function normalizeCapabilityKey(
@@ -121,6 +122,23 @@ export function formatCompliantPurpose(
   return `${appLabel} requires access to your ${noun} to ${reason}.`;
 }
 
+/** Turns legacy wrapped purpose sentences into a plain, concise reason. */
+export function cleanPurposeText(rawPurpose: string): string {
+  let text = String(rawPurpose || '').trim();
+  if (!text) return '';
+  const wrapped = text.match(
+    /^.*?requires\s+access\s+to\s+your\s+[^.]*?\s+to\s+(.+)$/i,
+  );
+  if (wrapped?.[1]) text = wrapped[1];
+  text = text
+    .replace(/^(to|for)\s+/i, '')
+    .trim()
+    .replace(/\.+$/, '')
+    .trim();
+  if (!text) return '';
+  return text.charAt(0).toUpperCase() + text.slice(1) + '.';
+}
+
 export function isStoreCompliant(purpose: string, appName?: string): boolean {
   const trimmed = (purpose || '').trim();
   const appLabel = appName?.trim() || '';
@@ -169,8 +187,6 @@ export default function CapabilitiesForm({
   allErrors = {},
   togglePermission,
   handlePermissionFieldChange,
-  customPermission = '',
-  setCustomPermission,
   isEditable = true,
 }: CapabilitiesFormProps) {
   const [isDetecting, setIsDetecting] = useState(false);
@@ -194,81 +210,29 @@ export default function CapabilitiesForm({
   const [hostPermissions, setHostPermissions] = useState<Permission[]>([]);
   const [isLoadingHostCapas, setIsLoadingHostCapas] = useState(false);
 
-  useEffect(() => {
-    let isMounted = true;
-    const fetchRealSuperAppCapabilities = async () => {
-      try {
-        setIsLoadingHostCapas(true);
-        const [capsRes, permsRes] = await Promise.allSettled([
-          permissionsApi.getCapabilities(),
-          permissionsApi.getAll(),
-        ]);
-
-        if (isMounted) {
-          if (capsRes.status === 'fulfilled' && Array.isArray(capsRes.value)) {
-            setHostCapabilities(capsRes.value);
-          }
-          if (permsRes.status === 'fulfilled' && Array.isArray(permsRes.value)) {
-            setHostPermissions(permsRes.value);
-          }
-        }
-      } catch (err) {
-        console.warn('Failed to fetch real SuperApp capabilities from backend:', err);
-      } finally {
-        if (isMounted) setIsLoadingHostCapas(false);
+  const loadHostCapabilities = useCallback(async () => {
+    try {
+      setIsLoadingHostCapas(true);
+      const [capsRes, permsRes] = await Promise.allSettled([
+        permissionsApi.getCapabilities(),
+        permissionsApi.getAll(),
+      ]);
+      if (capsRes.status === 'fulfilled' && Array.isArray(capsRes.value)) {
+        setHostCapabilities(capsRes.value);
       }
-    };
-
-    fetchRealSuperAppCapabilities();
-    return () => {
-      isMounted = false;
-    };
+      if (permsRes.status === 'fulfilled' && Array.isArray(permsRes.value)) {
+        setHostPermissions(permsRes.value);
+      }
+    } catch (err) {
+      console.warn('Failed to fetch real SuperApp capabilities from backend:', err);
+    } finally {
+      setIsLoadingHostCapas(false);
+    }
   }, []);
 
-  const [showCustomForm, setShowCustomForm] = useState(Boolean(customPermission));
-  const [customKey, setCustomKey] = useState(customPermission || '');
-  const [customRequired, setCustomRequired] = useState(true);
-  const [customPurpose, setCustomPurpose] = useState('');
-
-  // A custom capability is reviewed by a Super Admin, so the reason is required
-  // (the field is marked *). Found on prod: an empty reason got a generic filler.
-  const customReasonOk = customPurpose.trim().length >= 10;
-
-  const handleAddCustomCapability = () => {
-    if (!customKey.trim() || !customReasonOk) return;
-    setIsManuallyModified(true);
-    const cleanType = customKey.trim();
-    const canon = normalizeCapabilityKey(cleanType, aliasLookup);
-    const purpose = formatCompliantPurpose(
-      cleanType,
-      customPurpose.trim(),
-      formData.name,
-      storeMetaMap,
-      aliasLookup,
-    );
-
-    const exists = (formData.permissions || []).some(
-      (p: any) => normalizeCapabilityKey(p.type, aliasLookup) === canon,
-    );
-
-    if (!exists) {
-      const newPerm = {
-        type: cleanType,
-        purpose,
-        required: customRequired,
-        termsUrl: '',
-      };
-      setFormData((prev: any) => ({
-        ...prev,
-        permissions: [...(prev.permissions || []), newPerm],
-      }));
-    }
-    setCustomKey('');
-    setCustomPurpose('');
-    setCustomRequired(true);
-    setCustomPermission?.('');
-    setShowCustomForm(false);
-  };
+  useEffect(() => {
+    void loadHostCapabilities();
+  }, [loadHostCapabilities]);
 
   const getPermError = (type: string, field: string) => {
     const canon = normalizeCapabilityKey(type);
@@ -392,16 +356,21 @@ export default function CapabilitiesForm({
           const cardKey = getCardKey(item.type);
           detectedCardKeys.add(cardKey);
           sourcesMap[item.type] = item.source;
-          const formattedPurpose = formatCompliantPurpose(item.type, item.purpose, formData.name);
+          const purposeText =
+            cleanPurposeText(item.purpose) ||
+            `Support ${getPermissionVisual(item.type).title || item.type} in this MiniApp.`;
           const existingIdx = currentPermissions.findIndex(
             (p) => getCardKey(p.type) === cardKey
           );
 
           if (existingIdx !== -1) {
-            // Keep user's existing purpose if valid; if empty or corrupted with duplicate requires, heal it
+            // Keep plain user-entered purposes; clean up legacy wrapped sentences only.
             const existingP = currentPermissions[existingIdx].purpose;
-            if (!existingP || (existingP.match(/\brequires\b/gi) || []).length > 1) {
-              currentPermissions[existingIdx].purpose = formattedPurpose;
+            if (
+              !existingP ||
+              /\brequires\s+access\s+to\s+your\b/i.test(existingP)
+            ) {
+              currentPermissions[existingIdx].purpose = purposeText;
             }
           } else {
             const canon = normalizeCapabilityKey(item.type, aliasLookup);
@@ -411,7 +380,7 @@ export default function CapabilitiesForm({
               liveWhitelistedSet.has(item.type.toLowerCase());
             currentPermissions.push({
               type: item.type,
-              purpose: formattedPurpose,
+              purpose: purposeText,
               termsUrl: '',
               required: isSupported,
             });
@@ -650,24 +619,35 @@ export default function CapabilitiesForm({
             </>
           )}
         </p>
-        <button
-          type="button"
-          onClick={handleAutoDetect}
-          disabled={isDetecting}
-          className="h-8 px-3 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 disabled:opacity-50 transition-colors"
-        >
-          {isDetecting ? (
-            <>
-              <svg className="animate-spin w-3 h-3" fill="none" viewBox="0 0 24 24" aria-hidden="true">
-                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
-              </svg>
-              Detecting...
-            </>
-          ) : (
-            'Detect from code'
-          )}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void loadHostCapabilities()}
+            disabled={isLoadingHostCapas}
+            className="h-8 px-3 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 disabled:opacity-50 transition-colors"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isLoadingHostCapas ? 'animate-spin' : ''}`} />
+            <span>Refresh</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleAutoDetect}
+            disabled={isDetecting}
+            className="h-8 px-3 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 disabled:opacity-50 transition-colors"
+          >
+            {isDetecting ? (
+              <>
+                <svg className="animate-spin w-3 h-3" fill="none" viewBox="0 0 24 24" aria-hidden="true">
+                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
+                </svg>
+                Detecting...
+              </>
+            ) : (
+              'Detect from code'
+            )}
+          </button>
+        </div>
       </div>
 
       {detectionNotice && (
@@ -718,8 +698,6 @@ export default function CapabilitiesForm({
           const isRequired = activePerm ? activePerm.required !== false : true;
           const purposeError = getPermError(type, 'purpose');
           const visual = getPermissionVisual(type);
-          const meta = storeMetaMap[canon] || storeMetaMap[type.toLowerCase()];
-          const compliant = activePerm ? isStoreCompliant(activePerm.purpose, formData.name) : false;
 
           // Resolve dynamic description from real backend definitions
           return (
@@ -796,30 +774,10 @@ export default function CapabilitiesForm({
                     </p>
                   )}
 
-                  <div className="flex items-center justify-between">
-                    <Label className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1">
-                      <span>Why your app needs it</span>
-                      {isEditable && <span className="text-rose-500 font-bold">*</span>}
-                    </Label>
-                    {compliant ? (
-                      <span className="text-xs font-medium text-brand-600 dark:text-brand-400 flex items-center gap-1">
-                        <CheckIcon className="w-3 h-3" />
-                        <span>Store-ready</span>
-                      </span>
-                    ) : isEditable && activePerm.purpose ? (
-                      <button
-                        type="button"
-                        title="Auto-format for store compliance"
-                        onClick={() => {
-                          const formatted = formatCompliantPurpose(type, activePerm.purpose, formData.name);
-                          handleFieldChange(type, 'purpose', formatted);
-                        }}
-                        className="text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition"
-                      >
-                        <span>Tidy wording</span>
-                      </button>
-                    ) : null}
-                  </div>
+                  <Label className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1">
+                    <span>Why does your MiniApp need this capability?</span>
+                    {isEditable && <span className="text-rose-500 font-bold">*</span>}
+                  </Label>
 
                   <Input
                     required
@@ -827,13 +785,7 @@ export default function CapabilitiesForm({
                     value={activePerm.purpose || ''}
                     name={`permission_${type}_purpose`}
                     onChange={(e) => handleFieldChange(type, 'purpose', e.target.value)}
-                    onBlur={() => {
-                      if (activePerm.purpose && !compliant) {
-                        const formatted = formatCompliantPurpose(type, activePerm.purpose, formData.name);
-                        handleFieldChange(type, 'purpose', formatted);
-                      }
-                    }}
-                    placeholder={`e.g. ${formData.name || 'This MiniApp'} requires ${type.toLowerCase()} access to ${meta?.defaultAction || 'provide core application features'}.`}
+                    placeholder="e.g. Scan contactless smart cards to verify identity."
                     className={`h-9 text-sm ${purposeError ? 'border-rose-500 ring-1 ring-rose-500' : 'bg-white dark:bg-slate-900'
                       }`}
                   />
@@ -847,109 +799,22 @@ export default function CapabilitiesForm({
         })}
       </div>
 
-      {/* Request Custom Capability Section — only shown when user clicks Add */}
-      {isEditable && !showCustomForm && (
-        <div className="flex items-center justify-between pt-2">
-          <span className="text-xs text-slate-500 dark:text-slate-400">
-            Need a feature that isn&apos;t listed?
+      {isEditable && (
+        <div className="flex flex-col gap-3 rounded-xl border border-slate-200/80 bg-slate-50/70 p-3.5 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-900/40 dark:text-slate-300 sm:flex-row sm:items-center sm:justify-between">
+          <span>
+            Only capabilities currently supported by the SuperApp host are available to select. Need a
+            capability that isn&apos;t listed? Request it in{' '}
+            <strong className="font-semibold text-slate-800 dark:text-slate-200">
+              Capabilities → Requests
+            </strong>
+            . Once approved and available in the SuperApp, it appears here.
           </span>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => setShowCustomForm(true)}
-            className="h-8 px-3 text-xs inline-flex items-center gap-1.5"
+          <Link
+            href="/capabilities?tab=proposals&request=1"
+            className="inline-flex h-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
           >
-            <PlusCircle className="w-3.5 h-3.5" />
-            <span>Add</span>
-          </Button>
-        </div>
-      )}
-
-      {isEditable && showCustomForm && (
-        <div className="p-4 rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 space-y-3">
-          <div className="flex items-center justify-between">
-            <h4 className="text-sm font-semibold text-slate-800 dark:text-slate-200">
-              Need a feature that isn&apos;t listed?
-            </h4>
-            <button
-              type="button"
-              onClick={() => setShowCustomForm(false)}
-              className="text-xs text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
-            >
-              Cancel
-            </button>
-          </div>
-
-          <div className="space-y-1">
-            <Label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-              Capability Name <span className="text-rose-500 font-bold">*</span>
-            </Label>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              <div className="sm:col-span-2">
-                <Input
-                  value={customKey}
-                  onChange={(e) => {
-                    setCustomKey(e.target.value);
-                    setCustomPermission?.(e.target.value);
-                  }}
-                  placeholder="e.g. NFC, Bluetooth, HealthKit"
-                  className="h-8 text-xs bg-white dark:bg-slate-900"
-                />
-              </div>
-
-              <div className="flex items-center">
-                <RequiredOptionalToggle
-                  fullWidth
-                  value={customRequired}
-                  onChange={(newRequired) => setCustomRequired(newRequired)}
-                  className="w-full"
-                />
-              </div>
-            </div>
-          </div>
-
-          <div className="space-y-1">
-            <div className="flex items-center justify-between">
-              <Label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                Why your app needs it <span className="text-rose-500 font-bold">*</span>
-              </Label>
-              {customKey && (
-                <button
-                  type="button"
-                  title="Auto-format disclosure"
-                  onClick={() => {
-                    const formatted = formatCompliantPurpose(customKey, customPurpose, formData.name);
-                    setCustomPurpose(formatted);
-                  }}
-                  className="text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition"
-                >
-                  <span>Tidy wording</span>
-                </button>
-              )}
-            </div>
-
-            <div className="flex items-center gap-2">
-              <Input
-                value={customPurpose}
-                onChange={(e) => setCustomPurpose(e.target.value)}
-                placeholder="e.g. Tap contactless smart cards to verify identity tokens."
-                className="h-9 text-sm bg-white dark:bg-slate-900 flex-1"
-              />
-
-              <Button
-                type="button"
-                disabled={!customKey.trim() || !customReasonOk}
-                title={customKey.trim() && !customReasonOk ? 'Say why your app needs it (at least 10 characters)' : undefined}
-                onClick={handleAddCustomCapability}
-                size="sm"
-                className="h-8 px-3 bg-brand-600 hover:bg-brand-700 text-white text-xs shrink-0 inline-flex items-center gap-1 font-semibold cursor-pointer"
-              >
-                <PlusCircle className="w-3 h-3" />
-                <span>Add</span>
-              </Button>
-            </div>
-          </div>
+            Request capability
+          </Link>
         </div>
       )}
     </div>

@@ -30,6 +30,10 @@ export interface CleanDropdownProps {
   compact?: boolean;
   /** Highlight the trigger in brand colors when value !== 'ALL'. */
   highlightActive?: boolean;
+  /** Optional form support. */
+  disabled?: boolean;
+  id?: string;
+  ariaLabel?: string;
 }
 
 export function CleanDropdown({
@@ -47,6 +51,9 @@ export function CleanDropdown({
   matchTriggerWidth = false,
   compact = false,
   highlightActive = true,
+  disabled = false,
+  id,
+  ariaLabel,
 }: CleanDropdownProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
@@ -124,8 +131,16 @@ export function CleanDropdown({
       {/* Trigger Button */}
       <button
         type="button"
-        onClick={() => setIsOpen((prev) => !prev)}
-        className={`group flex items-center border transition-all cursor-pointer text-xs shadow-2xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/30 ${
+        id={id}
+        disabled={disabled}
+        aria-label={ariaLabel}
+        onClick={() => {
+          if (disabled) return;
+          setIsOpen((prev) => !prev);
+        }}
+        className={`group flex items-center border transition-all text-xs shadow-2xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/30 ${
+          disabled ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'
+        } ${
           compact
             ? 'gap-1.5 h-9 px-2.5 py-1 rounded-lg font-semibold'
             : 'gap-2 h-10 px-3.5 py-1.5 rounded-xl font-semibold'
@@ -181,6 +196,7 @@ export function CleanDropdown({
 
       {/* Floating Popover Overlay via Portal to avoid overflow-hidden clipping */}
       {isOpen &&
+        !disabled &&
         mounted &&
         createPortal(
           <div

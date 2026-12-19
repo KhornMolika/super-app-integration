@@ -143,6 +143,36 @@ export class CapabilityProposalsController {
     return proposal;
   }
 
+  /** Requester withdraws their own pending request; history is retained. */
+  @Post(':id/withdraw')
+  @RequirePermissions('permission_proposal:create')
+  async withdrawProposal(@Request() req: any, @Param('id') id: string) {
+    const userId = requesterId(req);
+    const proposal = await this.capabilityProposalsService.findOne(id, req.user);
+    if (!proposal) throw new NotFoundException('Proposal not found');
+    if (proposal.status !== 'PENDING_REVIEW') {
+      throw new BadRequestException('Only pending requests can be withdrawn.');
+    }
+    const requester = proposal.requestedBy?.id;
+    const isSupporter = ((proposal.metadata?.supporters || []) as Array<{ userId?: string }>).some(
+      (s) => s?.userId === userId,
+    );
+    if (!userId || (requester ? requester !== userId : !isSupporter)) {
+      throw new ForbiddenException('Only the requester can withdraw this request.');
+    }
+    const metadata = {
+      ...(proposal.metadata || {}),
+      withdrawnAt: new Date().toISOString(),
+      withdrawnBy: userId,
+    };
+    await this.capabilityProposalsService.update(id, {
+      status: 'WITHDRAWN',
+      adminDecisionReason: 'Withdrawn by requester',
+      metadata,
+    });
+    return { success: true, status: 'WITHDRAWN' };
+  }
+
   /** "Did you mean" suggestions for a capability key someone is typing. */
   @Get('suggest-key')
   @RequirePermissions('permission_proposal:read')
@@ -245,6 +275,21 @@ export class CapabilityProposalsController {
     const proposal = await this.capabilityProposalsService.findOne(id);
     if (!proposal) throw new NotFoundException('Proposal not found');
 
+    const rawCapabilityKey =
+      typeof body.capabilityKey === 'string'
+        ? body.capabilityKey
+            .trim()
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '_')
+            .replace(/^_+|_+$/g, '')
+        : '';
+    const previousKey = proposal.capabilityKey;
+    const finalKey = rawCapabilityKey || previousKey;
+    const keyChanged = Boolean(finalKey) && finalKey !== previousKey;
+    if (finalKey) {
+      proposal.capabilityKey = finalKey;
+    }
+
     // Approval is recorded even when the code step fails; the outcome is
     // returned and stored, so the reviewer sees it and can retry.
     let codeChange: StoredCodeChange | null = null;
@@ -252,13 +297,40 @@ export class CapabilityProposalsController {
       codeChange = await this.runCodeChange(proposal, targetVersion, targetBranch);
     }
 
+    let catalogCapability: any = null;
+    if (decision === ProposalDecision.APPROVED) {
+      try {
+        catalogCapability = await this.capabilitiesService.upsertFromProposal(
+          proposal,
+          targetVersion,
+        );
+      } catch (err: any) {
+        this.logger.warn(
+          `Could not upsert catalog capability for proposal ${id}: ${err?.message || err}`,
+        );
+      }
+    }
+
+    const baseMetadata = codeChange
+      ? this.withCodeChange(proposal.metadata, codeChange)
+      : proposal.metadata;
+    const nextMetadataBase = keyChanged
+      ? { ...(baseMetadata || {}), originalProposalKey: previousKey }
+      : baseMetadata;
+    const nextMetadata = catalogCapability
+      ? {
+          ...(nextMetadataBase || {}),
+          catalogCapabilityId: catalogCapability.id,
+          catalogCapabilityKey: catalogCapability.key,
+        }
+      : nextMetadataBase;
+
     await this.capabilityProposalsService.update(id, {
       status: decision,
+      ...(keyChanged ? { capabilityKey: finalKey } : {}),
       adminDecisionReason: reason,
       targetSuperAppVersion: targetVersion,
-      metadata: codeChange
-        ? this.withCodeChange(proposal.metadata, codeChange)
-        : proposal.metadata,
+      metadata: nextMetadata,
     });
 
     const recipients = new Set<string>();

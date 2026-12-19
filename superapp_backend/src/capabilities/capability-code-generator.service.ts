@@ -634,12 +634,13 @@ export class CapabilityCodeGeneratorService {
       return { error: 'Access to the Super App code repository is not configured (MOBILE_GIT_TOKEN is not set).' };
     }
     const name = proposal.capabilityName || findPlatformCapability(key)?.name || key;
-    const miniApp = proposal.miniApp?.name || proposal.metadata?.miniAppName || 'Platform / Host Core Shell';
+    const requestedFor =
+      proposal.miniApp?.name || proposal.metadata?.miniAppName || 'General request';
     const description =
       `A capability was approved in the Backoffice and needs work in the Super App.\n\n` +
       `* **Capability**: ${name} (\`${key}\`)\n` +
       `* **Requested by**: ${proposal.requestedBy?.name || 'MiniApp Developer'}\n` +
-      `* **Mini app**: ${miniApp}\n` +
+      `* **Requested for**: ${requestedFor}\n` +
       `* **Release**: ${proposal.targetSuperAppVersion || 'next'}\n` +
       (mrUrl ? `* **Generated code change**: ${mrUrl}\n` : '') +
       (proposal.description ? `\n> ${proposal.description.replace(/\n/g, '\n> ')}\n` : '') +
@@ -665,8 +666,8 @@ export class CapabilityCodeGeneratorService {
   }
 
   private mergeRequestText(proposal: CapabilityProposal, key: string, targetVersion: string | undefined, targetBranch: string, files: string[]) {
-    const miniAppDisplay =
-      proposal.miniApp?.name || proposal.metadata?.miniAppName || 'Platform / Host Core Shell';
+    const requestedFor =
+      proposal.miniApp?.name || proposal.metadata?.miniAppName || 'General request';
     const steps = this.remainingSteps(key, this.resolveCapabilityMapping(key, proposal.metadata));
     return {
       title: `feat(capability): Add ${key} capability`,
@@ -674,7 +675,7 @@ export class CapabilityCodeGeneratorService {
         `### Capability added from the Backoffice\n\n` +
         `* **Capability Key**: \`${key}\`\n` +
         `* **Requested By**: ${proposal.requestedBy?.name || 'MiniApp Developer'}\n` +
-        `* **MiniApp**: ${miniAppDisplay}\n` +
+        `* **Requested for**: ${requestedFor}\n` +
         `* **Target SuperApp Version**: ${targetVersion || 'next'}\n` +
         `* **Target Branch**: \`${targetBranch}\`\n\n` +
         `#### Changed files:\n` +
